@@ -497,27 +497,39 @@ export function costCenterLabel(job: Job, opportunities: Opportunity[]) {
   return `${pipeline}${job.code ? `${job.code} · ` : ""}${job.name}`;
 }
 
-export function assignedCrewPatch(assigned: string[], staff: { name: string; role: string }[]): Partial<Job> {
+const PM_LEAD_ROLES = new Set(["project_manager", "company_admin", "director", "team_lead", "team_admin"]);
+
+/**
+ * Patch for editing the crew list. Any number of people can be assigned; the
+ * single project-manager / superintendent slots are only touched when they are
+ * empty or when the person holding them was just removed from the crew. A
+ * second assignee is never coerced into the superintendent slot.
+ */
+export function assignedCrewPatch(
+  assigned: string[],
+  staff: { name: string; role: string }[],
+  job?: Pick<Job, "assigned" | "projectManager" | "superintendent">,
+): Partial<Job> {
   const names = uniqueNames(assigned);
-  const members = names
-    .map((name) => staff.find((item) => item.name === name))
-    .filter((item): item is { name: string; role: string } => Boolean(item));
-  const pm =
-    members.find(
-      (item) =>
-        item.role === "project_manager" ||
-        item.role === "company_admin" ||
-        item.role === "director" ||
-        item.role === "team_lead" ||
-        item.role === "team_admin"
-    ) ?? members[0];
-  const superintendent =
-    members.find((item) => item.role === "superintendent") ?? members[1] ?? members[0];
-  return {
-    assigned: names,
-    projectManager: pm?.name ?? names[0] ?? "",
-    superintendent: superintendent?.name ?? names[1] ?? names[0] ?? "",
-  };
+  const roleOf = (name: string) => staff.find((item) => item.name === name)?.role ?? "";
+  const removed = new Set(uniqueNames(job?.assigned ?? []).filter((name) => !names.includes(name)));
+  const patch: Partial<Job> = { assigned: names };
+
+  const currentPm = job?.projectManager?.trim() ?? "";
+  if (!currentPm || removed.has(currentPm)) {
+    const nextPm = names.find((name) => PM_LEAD_ROLES.has(roleOf(name))) ?? names[0] ?? "";
+    if (nextPm !== currentPm) patch.projectManager = nextPm;
+  }
+
+  const currentSuper = job?.superintendent?.trim() ?? "";
+  const nextSuper = names.find((name) => roleOf(name) === "superintendent") ?? "";
+  if (removed.has(currentSuper)) {
+    patch.superintendent = nextSuper;
+  } else if (!currentSuper && nextSuper) {
+    patch.superintendent = nextSuper;
+  }
+
+  return patch;
 }
 
 export const JOB_RECORD_EXTRAS: Record<string, Partial<Job>> = {

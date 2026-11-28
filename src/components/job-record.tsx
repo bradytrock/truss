@@ -1384,8 +1384,8 @@ export function JobRecord({
                     names={job.assigned ?? []}
                     options={crm.teamMembers}
                     empty="Add crew"
-                    onRemove={(name) => patch(assignedCrewPatch(job.assigned.filter((item) => item !== name), crm.staff))}
-                    onAdd={(name) => patch(assignedCrewPatch([...job.assigned, name], crm.staff))}
+                    onRemove={(name) => patch(assignedCrewPatch(job.assigned.filter((item) => item !== name), crm.staff, job))}
+                    onAdd={(name) => patch(assignedCrewPatch([...job.assigned, name], crm.staff, job))}
                   />
                 </DetailRow>
                 <DetailRow label="Tags">
