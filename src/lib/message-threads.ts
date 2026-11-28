@@ -102,6 +102,13 @@ export function personOnProject(
     if (staffIdEquals(job.ownerStaffId, person)) return true;
     if (typeof job.projectManager === "string" && typeof person.name === "string" && namesMatch(job.projectManager, person.name)) return true;
     if (typeof job.superintendent === "string" && typeof person.name === "string" && namesMatch(job.superintendent, person.name)) return true;
+    if (
+      typeof person.name === "string" &&
+      Array.isArray(job.assigned) &&
+      job.assigned.some((name) => typeof name === "string" && namesMatch(name, person.name))
+    ) {
+      return true;
+    }
   }
   return false;
 }

@@ -436,6 +436,7 @@ export function scopeBook(
       : state.jobs.filter((job) => {
           if (staffIds.has(job.ownerStaffId)) return true;
           if (names.has(job.projectManager) || names.has(job.superintendent)) return true;
+          if ((job.assigned ?? []).some((name) => names.has(name))) return true;
           return false;
         });
   const jobIds = new Set(jobs.map((job) => job.id));
