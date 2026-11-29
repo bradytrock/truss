@@ -30,7 +30,7 @@ import { ActivityComposer, ActivityList } from "@/components/activity";
 import { AddPhotoDialog, CreateInvoiceDialog } from "@/components/create-ops-dialogs";
 import { CreateTaskDialog } from "@/components/create-task-dialog";
 import { TaskRow } from "@/components/task-row";
-import { StartEstimateButton, StartEstimateDialogHost } from "@/components/start-estimate-button";
+import { StartEstimateDialogHost } from "@/components/start-estimate-button";
 import { LogExpenseDialog } from "@/components/log-financial-dialogs";
 import { CreatePageDialog } from "@/components/create-page-dialog";
 import { DeleteJobDialog } from "@/components/delete-job-dialog";
@@ -44,6 +44,7 @@ import { JobFinancials } from "@/components/job-financials";
 import { JobCloseout } from "@/components/job-closeout";
 import { JobInsurancePanel } from "@/components/job-insurance-panel";
 import { JobPayAtClosePanel } from "@/components/job-pay-at-close-panel";
+import { JobPaperTab } from "@/components/job-paper-tab";
 import { JobStormChip } from "@/components/job-storm-chip";
 import { claimTotals } from "@/lib/insurance";
 import {
@@ -574,7 +575,6 @@ export function JobRecord({
   const archivedEstimates = archivedPaper(jobEstimates);
   const archivedInvoices = archivedPaper(jobInvoices);
   const archivedMaterialOrders = archivedPaper(jobMaterialOrders);
-  const archivedPaperCount = archivedEstimates.length + archivedInvoices.length + archivedMaterialOrders.length;
   const financialDocs = jobFinancialDocs(job.id, {
     invoices: crm.invoices,
     expenses: crm.expenses,
@@ -1182,7 +1182,14 @@ export function JobRecord({
             </div>
           ) : null}
 
-          <div className="grid gap-6 px-4 py-5 sm:px-5 lg:grid-cols-[17.75rem_minmax(0,1fr)] lg:items-start">
+          <div
+            className={cn(
+              "grid gap-6 px-4 py-5 sm:px-5 lg:items-start",
+              tab !== "paper" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
+            )}
+          >
+            {/* The Paper tab is a full-width money view; the job sidebar stays on every other tab. */}
+            {tab === "paper" ? null : (
             <aside className="min-w-0 space-y-4">
               <section>
                 <p className="mb-2 text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
@@ -1467,6 +1474,7 @@ export function JobRecord({
                 </div>
               ) : null}
             </aside>
+            )}
 
             <div className="min-w-0">
         <TabsContent value="overview" className="mt-0">
@@ -1981,272 +1989,26 @@ export function JobRecord({
         ) : null}
 
         {showPaper ? (
-        <TabsContent value="paper" className="mt-0 space-y-4">
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-[11px] font-semibold tracking-[0.16em] uppercase">Tasks</p>
-              {deleted ? null : (
-                <Button size="sm" variant="ghost" onClick={() => setTaskOpen(true)}>
-                  New
-                </Button>
-              )}
-            </div>
-            {tasks.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No tasks on this job yet.</p>
-            ) : (
-              <ul className="divide-y divide-[#e5e5e5] overflow-hidden rounded-sm border border-[#c9c9c9] bg-white">
-                {tasks.map((task) => (
-                  <TaskRow
-                    key={task.id}
-                    task={task}
-                    onToggle={() => void crm.toggleTask(task.id)}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-[11px] font-semibold tracking-[0.16em] uppercase">Estimates</p>
-              <StartEstimateButton
-                size="sm"
-                variant="ghost"
-                jobId={job.id}
-                opportunityId={job.opportunityId}
-                contactId={job.primaryContactId}
-                clientId={job.clientId}
-              >
-                New
-              </StartEstimateButton>
-            </div>
-            {estimates.length === 0 ? (
-              deleted ? (
-                <p className="text-sm text-muted-foreground">No estimates tied to this job.</p>
-              ) : (
-                <button
-                  type="button"
-                  className="text-left text-sm text-muted-foreground hover:underline"
-                  onClick={promptJobEstimate}
-                >
-                  No estimates yet. Click to create one.
-                </button>
-              )
-            ) : (
-              <ul className="space-y-2">
-                {estimates.map((estimate) => (
-                  <li key={estimate.id}>
-                    <div className="flex items-start justify-between gap-2">
-                      <Link href={`/estimates/${estimate.id}`} className="text-sm font-medium hover:underline">
-                        {estimate.number}
-                      </Link>
-                      {!deleted ? (
-                        <PaperArchiveButton
-                          compact
-                          archivedAt={estimate.archivedAt}
-                          label={estimate.number}
-                          onChange={(archivedAt) => crm.updateEstimate(estimate.id, { archivedAt })}
-                        />
-                      ) : null}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <EstimateStatusBadge status={estimate.status} />
-                      <span className="text-xs tabular-nums text-muted-foreground">
-                        {formatCurrencyFull(
-                          amountForEstimate(
-                            estimate,
-                            crm.estimateLines,
-                            workMarket(job, opportunity),
-                          )
-                        )}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {hasEstimateSignature(estimate)
-                        ? `Signed by ${estimate.signatureName}`
-                        : estimate.status === "declined"
-                          ? "Declined"
-                          : "Open to collect a signature"}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          {showFinancials ? (
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-[11px] font-semibold tracking-[0.16em] uppercase">Invoices</p>
-              <Button size="sm" variant="ghost" onClick={() => setInvoiceOpen(true)}>
-                New
-              </Button>
-            </div>
-            {invoices.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No invoices on this job.</p>
-            ) : (
-              <ul className="space-y-2">
-                {invoices.map((invoice) => (
-                  <li key={invoice.id}>
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          router.replace(jobDocumentHref(job.id, "invoice", invoice.id), { scroll: false })
-                        }
-                        className="text-sm font-medium hover:underline"
-                      >
-                        {invoice.number}
-                      </button>
-                      {!deleted ? (
-                        <PaperArchiveButton
-                          compact
-                          archivedAt={invoice.archivedAt}
-                          label={invoice.number}
-                          onChange={(archivedAt) => crm.updateInvoice(invoice.id, { archivedAt })}
-                        />
-                      ) : null}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <InvoiceStatusBadge
-                        status={derivedInvoiceStatus(invoice, crm.invoiceLines, crm.payments)}
-                      />
-                      <span className="text-xs tabular-nums text-muted-foreground">
-                        {formatCurrencyFull(invoiceBalance(invoice.id, crm.invoiceLines, crm.payments))} due
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      <Link href={`/invoices/${invoice.id}`} className="hover:underline">
-                        Customer invoice
-                      </Link>
-                      {invoice.qbStatus === "returned" ? " · Accounting asked for a change" : ""}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          ) : null}
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-[11px] font-semibold tracking-[0.16em] uppercase">Material orders</p>
-              <div className="flex gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  nativeButton={false}
-                  render={<Link href="/material-orders/templates" />}
-                >
-                  Templates
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={materialPending}
-                  onClick={() => setMaterialTemplateOpen(true)}
-                >
-                  From template
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={materialPending}
-                  onClick={() => void startMaterialOrder(job.id)}
-                >
-                  New
-                </Button>
-              </div>
-            </div>
-            {materialOrders.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No material orders on this job. Build one by hand from the price book — it does not follow
-                the estimate.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {materialOrders.map((order) => {
-                  const lines = materialOrderLinesFor(order.id, crm.materialOrderLines ?? []);
-                  return (
-                    <li key={order.id}>
-                      <div className="flex items-start justify-between gap-2">
-                        <Link href={`/material-orders/${order.id}`} className="text-sm font-medium hover:underline">
-                          {order.number}
-                        </Link>
-                        {!deleted ? (
-                          <PaperArchiveButton
-                            compact
-                            archivedAt={order.archivedAt}
-                            label={order.number}
-                            onChange={(archivedAt) => crm.updateMaterialOrder(order.id, { archivedAt })}
-                          />
-                        ) : null}
-                      </div>
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <span className="text-xs text-muted-foreground">
-                          {order.vendor.trim() || "No supplier yet"}
-                        </span>
-                        {showFinancials ? (
-                          <span className="text-xs tabular-nums text-muted-foreground">
-                            {formatCurrencyFull(materialOrderTotal(lines))} est.
-                          </span>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-          {archivedPaperCount > 0 ? (
-            <div>
-              <p className="mb-2 text-[11px] font-semibold tracking-[0.16em] uppercase">Archived</p>
-              <ul className="space-y-2">
-                {archivedEstimates.map((estimate) => (
-                  <li key={estimate.id} className="flex items-center justify-between gap-2">
-                    <Link href={`/estimates/${estimate.id}`} className="text-sm text-muted-foreground hover:underline">
-                      {estimate.number}
-                    </Link>
-                    {!deleted ? (
-                      <PaperArchiveButton
-                        compact
-                        archivedAt={estimate.archivedAt}
-                        label={estimate.number}
-                        onChange={(archivedAt) => crm.updateEstimate(estimate.id, { archivedAt })}
-                      />
-                    ) : null}
-                  </li>
-                ))}
-                {archivedInvoices.map((invoice) => (
-                  <li key={invoice.id} className="flex items-center justify-between gap-2">
-                    <Link href={`/invoices/${invoice.id}`} className="text-sm text-muted-foreground hover:underline">
-                      {invoice.number}
-                    </Link>
-                    {!deleted ? (
-                      <PaperArchiveButton
-                        compact
-                        archivedAt={invoice.archivedAt}
-                        label={invoice.number}
-                        onChange={(archivedAt) => crm.updateInvoice(invoice.id, { archivedAt })}
-                      />
-                    ) : null}
-                  </li>
-                ))}
-                {archivedMaterialOrders.map((order) => (
-                  <li key={order.id} className="flex items-center justify-between gap-2">
-                    <Link href={`/material-orders/${order.id}`} className="text-sm text-muted-foreground hover:underline">
-                      {order.number}
-                    </Link>
-                    {!deleted ? (
-                      <PaperArchiveButton
-                        compact
-                        archivedAt={order.archivedAt}
-                        label={order.number}
-                        onChange={(archivedAt) => crm.updateMaterialOrder(order.id, { archivedAt })}
-                      />
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+        <TabsContent value="paper" className="mt-0">
+          <JobPaperTab
+            job={job}
+            opportunity={opportunity}
+            estimates={estimates}
+            invoices={invoices}
+            materialOrders={materialOrders}
+            archivedEstimates={archivedEstimates}
+            archivedInvoices={archivedInvoices}
+            archivedMaterialOrders={archivedMaterialOrders}
+            deleted={deleted}
+            allowEstimates={allowEstimates}
+            showFinancials={showFinancials}
+            estimatePending={estimatePending}
+            materialPending={materialPending}
+            onNewEstimate={promptJobEstimate}
+            onBlankInvoice={() => setInvoiceOpen(true)}
+            onNewMaterialOrder={() => void startMaterialOrder(job.id)}
+            onMaterialTemplate={() => setMaterialTemplateOpen(true)}
+          />
         </TabsContent>
         ) : null}
 
