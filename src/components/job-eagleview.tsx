@@ -1,150 +1,291 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { FileText, Ruler, Upload } from "lucide-react";
+import { FileText, PenLine, Ruler, Upload } from "lucide-react";
+import { OrderEagleviewDialog } from "@/components/order-eagleview-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCrm } from "@/lib/crm-store";
-import { amountForEstimate } from "@/lib/estimate-totals";
-import { formatCurrencyFull, formatDate } from "@/lib/format";
+import { amountForEstimate, isSignedEstimate } from "@/lib/estimate-totals";
+import { formatCurrencyFull, formatDate, formatDateShort } from "@/lib/format";
 import { workMarket } from "@/lib/market";
 import {
-  EAGLEVIEW_PRODUCTS,
   EAGLEVIEW_STATUS_LABELS,
   eagleviewProductLabel,
   type EagleviewOrder,
   type EagleviewProductId,
 } from "@/lib/eagleview";
-export function JobEagleviewPanel({
+import {
+  loadRemoteRoofReport,
+  preferRoofReport,
+  readLocalRoofReport,
+  type StoredRoofReport,
+} from "@/lib/roof-measure-store";
+import type { Estimate } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+type ImportResult =
+  | { ok: true; squares: number | null }
+  | { ok: false; needsManualSquares: boolean };
+
+async function importEagleviewReport(input: {
+  jobId: string;
+  file: File;
+  product: EagleviewProductId;
+  claimNumber?: string;
+  estimateId?: string;
+  totalSquares?: string;
+  wastePercent?: string;
+}): Promise<ImportResult> {
+  try {
+    const body = new FormData();
+    body.set("jobId", input.jobId);
+    body.set("file", input.file);
+    body.set("product", input.product);
+    if (input.claimNumber?.trim()) body.set("claimNumber", input.claimNumber.trim());
+    if (input.estimateId) body.set("estimateId", input.estimateId);
+    if (input.totalSquares?.trim()) body.set("totalSquares", input.totalSquares.trim());
+    if (input.wastePercent?.trim()) body.set("wastePercent", input.wastePercent.trim());
+    const response = await fetch("/api/eagleview/import", { method: "POST", body });
+    const data = (await response.json()) as {
+      error?: string;
+      needsManualSquares?: boolean;
+      measurements?: { totalSquares?: number };
+    };
+    if (!response.ok) {
+      toast.error(
+        data.error || (data.needsManualSquares ? "Enter total squares and try again." : "Could not import that report."),
+      );
+      return { ok: false, needsManualSquares: Boolean(data.needsManualSquares) };
+    }
+    const squares = data.measurements?.totalSquares ?? null;
+    toast.success(squares != null ? `Imported EagleView report — ${squares} squares.` : "Imported EagleView report.");
+    return { ok: true, squares };
+  } catch {
+    toast.error("Could not upload that EagleView PDF.");
+    return { ok: false, needsManualSquares: false };
+  }
+}
+
+async function syncEagleviewOrder(orderId: string) {
+  try {
+    const response = await fetch("/api/eagleview/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId }),
+    });
+    const data = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      toast.error(data.error || "Could not pull the report.");
+      return false;
+    }
+    toast.success("Report measurements updated.");
+    return true;
+  } catch {
+    toast.error("Could not pull the report.");
+    return false;
+  }
+}
+
+async function applyEagleviewOrder(input: { orderId: string; estimateId: string; includeWaste: boolean }) {
+  try {
+    const response = await fetch("/api/eagleview/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    const data = (await response.json()) as { error?: string; quantity?: number; updatedLineIds?: string[] };
+    if (!response.ok) {
+      toast.error(data.error || "Could not apply squares.");
+      return false;
+    }
+    const lineCount = data.updatedLineIds?.length ?? 0;
+    toast.success(
+      lineCount > 1
+        ? `Applied EagleView measurements to ${lineCount} estimate lines.`
+        : `Applied ${data.quantity} squares to the estimate.`,
+    );
+    return true;
+  } catch {
+    toast.error("Could not apply squares.");
+    return false;
+  }
+}
+
+function orderNeedsPull(order: EagleviewOrder) {
+  const imported = order.statusDetail.toLowerCase().includes("imported");
+  return !imported && (order.status !== "ready" || order.totalSquares == null);
+}
+
+function orderIsMeasured(order: EagleviewOrder) {
+  return order.status === "ready" && order.totalSquares != null;
+}
+
+/** Traced drawing for this job, whichever of the browser copy or the saved row is newer. */
+function useRoofReport(jobId: string) {
+  const [state, setState] = useState<{ jobId: string; report: StoredRoofReport | null } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      // Read after mount so the server and first client render agree on the badge.
+      await Promise.resolve();
+      const local = readLocalRoofReport(jobId);
+      if (cancelled) return;
+      setState({ jobId, report: local });
+      try {
+        const remote = await loadRemoteRoofReport(jobId);
+        if (cancelled || !remote.ok) return;
+        setState({ jobId, report: preferRoofReport(local, remote.report) });
+      } catch {
+        // Not signed in or the table is missing; the browser copy is all we have.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId]);
+  return state?.jobId === jobId ? state.report : null;
+}
+
+function measurementBadge(orders: EagleviewOrder[], report: StoredRoofReport | null) {
+  const measured = orders.find(orderIsMeasured);
+  if (measured) {
+    return {
+      label: `Measured · ${measured.totalSquares} sq`,
+      className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    };
+  }
+  if (report?.status === "ready") {
+    return { label: "Traced", className: "border-emerald-200 bg-emerald-50 text-emerald-800" };
+  }
+  if (orders.some((order) => order.status === "queued" || order.status === "in_progress")) {
+    return { label: "Report in progress", className: "border-sky-200 bg-sky-50 text-sky-800" };
+  }
+  if (report && report.drawing.edges.length > 0) {
+    return { label: "Trace in progress", className: "border-sky-200 bg-sky-50 text-sky-800" };
+  }
+  return { label: "Not measured yet", className: "border-amber-200 bg-amber-50 text-amber-900" };
+}
+
+function StartTile({
+  icon,
+  title,
+  detail,
+  href,
+  onClick,
+  disabled,
+}: {
+  icon: ReactNode;
+  title: string;
+  detail: string;
+  href?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+}) {
+  const body = (
+    <>
+      <span className="mb-2.5 flex size-5 items-center justify-center text-primary">{icon}</span>
+      <span className="block text-sm font-medium">{title}</span>
+      <span className="mt-0.5 block text-xs text-muted-foreground">{detail}</span>
+    </>
+  );
+  const className =
+    "block min-w-0 rounded-[10px] border bg-background px-3 py-3 text-left transition-colors hover:bg-muted/60 disabled:cursor-default disabled:opacity-60 disabled:hover:bg-background";
+  if (href && !disabled) {
+    return (
+      <Link href={href} className={className}>
+        {body}
+      </Link>
+    );
+  }
+  return (
+    <button type="button" className={className} disabled={disabled} onClick={onClick}>
+      {body}
+    </button>
+  );
+}
+
+/**
+ * Files tab card: the three ways to get a roof measured, with existing EagleView orders underneath.
+ */
+export function RoofMeasurementsCard({
   jobId,
   disabled,
-  embedded = false,
+  className,
 }: {
   jobId: string;
   disabled?: boolean;
-  embedded?: boolean;
+  className?: string;
 }) {
   const crm = useCrm();
   const uploadRef = useRef<HTMLInputElement>(null);
   const job = crm.jobs.find((item) => item.id === jobId);
   const orders = useMemo(
-    () => (crm.eagleviewOrders ?? []).filter((order) => order.jobId === jobId),
+    () =>
+      (crm.eagleviewOrders ?? [])
+        .filter((order) => order.jobId === jobId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [crm.eagleviewOrders, jobId],
   );
   const estimates = useMemo(
     () =>
       crm.estimates.filter(
         (estimate) =>
-          estimate.jobId === jobId ||
-          (job?.opportunityId && estimate.opportunityId === job.opportunityId),
+          !estimate.archivedAt &&
+          (estimate.jobId === jobId || (job?.opportunityId && estimate.opportunityId === job.opportunityId)),
       ),
     [crm.estimates, job, jobId],
   );
+  const report = useRoofReport(jobId);
 
-  const [product, setProduct] = useState<EagleviewProductId>("premium_residential");
-  const [claimNumber, setClaimNumber] = useState("");
-  const [pending, setPending] = useState(false);
-  const [applyEstimateId, setApplyEstimateId] = useState("");
+  const [orderOpen, setOrderOpen] = useState(false);
   const [includeWaste, setIncludeWaste] = useState(true);
+  const [applyEstimateId, setApplyEstimateId] = useState("");
+  const [pending, setPending] = useState(false);
+  const [showManual, setShowManual] = useState(false);
   const [manualSquares, setManualSquares] = useState("");
   const [manualWaste, setManualWaste] = useState("");
-  const [showManual, setShowManual] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
 
-  async function orderReport() {
-    if (!job || disabled) return;
-    if (!job.street.trim() || !job.city.trim() || !job.state.trim() || !job.postalCode.trim()) {
-      toast.error("Add the full property address on the job first.");
-      return;
-    }
-    setPending(true);
-    try {
-      const response = await fetch("/api/eagleview/order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobId,
-          product,
-          claimNumber: claimNumber.trim() || undefined,
-          estimateId: applyEstimateId || estimates[0]?.id || null,
-        }),
-      });
-      const raw = await response.text();
-      let data: { error?: string; mocked?: boolean; order?: EagleviewOrder } = {};
-      try {
-        data = raw ? (JSON.parse(raw) as typeof data) : {};
-      } catch {
-        toast.error(
-          raw.trim()
-            ? `Could not order EagleView (${response.status}).`
-            : "Could not order EagleView.",
-        );
-        return;
-      }
-      if (!response.ok) {
-        toast.error(data.error || `Could not order EagleView (${response.status}).`);
-        return;
-      }
-      toast.success(
-        data.mocked
-          ? "Mock EagleView report ready — PDF attached under Files."
-          : "EagleView order submitted.",
-      );
-      try {
-        await crm.reload();
-      } catch {
-        // Order already saved; refresh can fail without undoing it.
-      }
-    } catch {
-      toast.error("Could not reach Truss to order EagleView.");
-    } finally {
-      setPending(false);
-    }
+  const targetEstimate =
+    estimates.find((estimate) => estimate.id === applyEstimateId) ??
+    estimates.find(isSignedEstimate) ??
+    estimates[0] ??
+    null;
+  const badge = measurementBadge(orders, report);
+  const opportunity = job?.opportunityId ? crm.opportunities.find((item) => item.id === job.opportunityId) : undefined;
+
+  function estimateOptionLabel(estimate: Estimate) {
+    const name = estimate.number || estimate.name || "Estimate";
+    if (!job) return name;
+    return `${name} · ${formatCurrencyFull(amountForEstimate(estimate, crm.estimateLines, workMarket(job, opportunity)))}`;
   }
 
-  async function importReport(file: File | null) {
+  async function runImport(file: File | null) {
     if (!file || disabled) return;
     setPending(true);
     try {
-      const body = new FormData();
-      body.set("jobId", jobId);
-      body.set("file", file);
-      body.set("product", product);
-      if (claimNumber.trim()) body.set("claimNumber", claimNumber.trim());
-      const estimateId = applyEstimateId || estimates[0]?.id || "";
-      if (estimateId) body.set("estimateId", estimateId);
-      if (manualSquares.trim()) body.set("totalSquares", manualSquares.trim());
-      if (manualWaste.trim()) body.set("wastePercent", manualWaste.trim());
-
-      const response = await fetch("/api/eagleview/import", {
-        method: "POST",
-        body,
+      const result = await importEagleviewReport({
+        jobId,
+        file,
+        product: "premium_residential",
+        estimateId: targetEstimate?.id,
+        totalSquares: manualSquares,
+        wastePercent: manualWaste,
       });
-      const data = (await response.json()) as {
-        error?: string;
-        needsManualSquares?: boolean;
-        order?: EagleviewOrder;
-        measurements?: { totalSquares?: number; wastePercent?: number };
-      };
-      if (!response.ok) {
-        if (data.needsManualSquares) {
+      if (!result.ok) {
+        if (result.needsManualSquares) {
+          setPendingFile(file);
           setShowManual(true);
-          toast.error(data.error || "Enter total squares and try again.");
-        } else {
-          toast.error(data.error || "Could not import that report.");
         }
         return;
       }
-      const squares = data.measurements?.totalSquares;
-      toast.success(
-        squares != null
-          ? `Imported EagleView report — ${squares} squares.`
-          : "Imported EagleView report.",
-      );
       setShowManual(false);
+      setPendingFile(null);
       setManualSquares("");
       setManualWaste("");
       try {
@@ -152,162 +293,90 @@ export function JobEagleviewPanel({
       } catch {
         /* order saved */
       }
-    } catch {
-      toast.error("Could not upload that EagleView PDF.");
     } finally {
       setPending(false);
       if (uploadRef.current) uploadRef.current.value = "";
     }
   }
 
-  async function syncOrder(orderId: string) {
+  async function pull(orderId: string) {
     setPending(true);
     try {
-      const response = await fetch("/api/eagleview/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId }),
-      });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        toast.error(data.error || "Could not pull the report.");
-        return;
-      }
-      toast.success("Report measurements updated.");
-      await crm.reload();
-    } catch {
-      toast.error("Could not pull the report.");
+      if (await syncEagleviewOrder(orderId)) await crm.reload();
     } finally {
       setPending(false);
     }
   }
 
-  async function applyOrder(order: EagleviewOrder) {
-    const estimateId = applyEstimateId || estimates[0]?.id || "";
-    if (!estimateId) {
+  async function apply(order: EagleviewOrder) {
+    if (!targetEstimate) {
       toast.error("Create an estimate on this job first.");
       return;
     }
     setPending(true);
     try {
-      const response = await fetch("/api/eagleview/apply", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId: order.id, estimateId, includeWaste }),
-      });
-      const data = (await response.json()) as {
-        error?: string;
-        quantity?: number;
-        updatedLineIds?: string[];
-      };
-      if (!response.ok) {
-        toast.error(data.error || "Could not apply squares.");
-        return;
+      if (await applyEagleviewOrder({ orderId: order.id, estimateId: targetEstimate.id, includeWaste })) {
+        await crm.reload();
       }
-      const lineCount = data.updatedLineIds?.length ?? 0;
-      toast.success(
-        lineCount > 1
-          ? `Applied EagleView measurements to ${lineCount} estimate lines.`
-          : `Applied ${data.quantity} squares to the estimate.`,
-      );
-      await crm.reload();
-    } catch {
-      toast.error("Could not apply squares.");
     } finally {
       setPending(false);
     }
   }
 
-  const opportunity = job?.opportunityId
-    ? crm.opportunities.find((item) => item.id === job.opportunityId)
-    : undefined;
-  const selectedEstimateId = applyEstimateId || estimates[0]?.id || "";
+  if (!job) return null;
 
-  function estimateOptionLabel(estimate: (typeof estimates)[number]) {
-    const name = estimate.number || estimate.name || "Estimate";
-    if (!job) return name;
-    const total = formatCurrencyFull(
-      amountForEstimate(estimate, crm.estimateLines, workMarket(job, opportunity)),
-    );
-    return `${name} · ${total}`;
-  }
-
-  if (embedded) {
-    return (
-      <div className="px-4 py-3">
-        <div className="flex items-start gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
-            <FileText className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">EagleView report</p>
-            <p className="text-sm text-muted-foreground">
-              Ridges, hips, valleys, rakes, eaves, drip edge and flashing save on the job.
-            </p>
-          </div>
-          <p className="shrink-0 text-sm text-muted-foreground">
-            {orders.length === 0 ? "No orders yet" : `${orders.length} order${orders.length === 1 ? "" : "s"}`}
+  return (
+    <section className={cn("flex min-w-0 flex-col rounded-[12px] border bg-card p-4", className)}>
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold">Roof measurements</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {targetEstimate
+              ? `Lengths save on the job and feed ${targetEstimate.number}.`
+              : "Lengths save on the job and feed the estimate."}
           </p>
         </div>
+        <Badge variant="outline" className={cn("shrink-0", badge.className)}>
+          {badge.label}
+        </Badge>
+      </div>
 
-        <div className="mt-3 grid gap-3 rounded-[12px] border bg-muted/20 p-3 sm:grid-cols-3">
-          <label className="block space-y-1.5">
-            <span className="text-xs text-muted-foreground">Product</span>
-            <select
-              id={`ev-product-${jobId}`}
-              className="flex h-9 w-full rounded-lg border border-input bg-card px-2.5 text-sm"
-              value={product}
-              disabled={disabled || pending}
-              onChange={(event) => setProduct(event.target.value as EagleviewProductId)}
-            >
-              {EAGLEVIEW_PRODUCTS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs text-muted-foreground">Apply to estimate</span>
-            <select
-              id={`ev-estimate-${jobId}`}
-              className="flex h-9 w-full rounded-lg border border-input bg-card px-2.5 text-sm"
-              value={selectedEstimateId}
-              disabled={disabled || pending || estimates.length === 0}
-              onChange={(event) => setApplyEstimateId(event.target.value)}
-            >
-              {estimates.length === 0 ? <option value="">No estimate yet</option> : null}
-              {estimates.map((estimate) => (
-                <option key={estimate.id} value={estimate.id}>
-                  {estimateOptionLabel(estimate)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs text-muted-foreground">Claim # (optional)</span>
-            <Input
-              id={`ev-claim-${jobId}`}
-              value={claimNumber}
-              disabled={disabled || pending}
-              onChange={(event) => setClaimNumber(event.target.value)}
-              placeholder="Insurance claim"
-              className="h-9 bg-card"
-            />
-          </label>
-        </div>
+      <input
+        ref={uploadRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(event) => void runImport(event.target.files?.[0] ?? null)}
+      />
+      <div className="grid gap-2 @sm:grid-cols-3">
+        <StartTile
+          icon={<PenLine className="size-4" aria-hidden="true" />}
+          title="Trace it yourself"
+          detail="Satellite photo, free"
+          href={`/jobs/${jobId}/measure`}
+          disabled={disabled}
+        />
+        <StartTile
+          icon={<FileText className="size-4" aria-hidden="true" />}
+          title="Order EagleView"
+          detail={orders.length === 0 ? "No orders yet" : `${orders.length} order${orders.length === 1 ? "" : "s"}`}
+          onClick={() => setOrderOpen(true)}
+          disabled={disabled || pending}
+        />
+        <StartTile
+          icon={<Upload className="size-4" aria-hidden="true" />}
+          title="Upload a report"
+          detail={pending ? "Uploading…" : "Existing PDF"}
+          onClick={() => uploadRef.current?.click()}
+          disabled={disabled || pending}
+        />
+      </div>
 
-        <label className="mt-3 flex items-center gap-2 text-sm">
-          <Checkbox
-            checked={includeWaste}
-            disabled={disabled || pending}
-            onCheckedChange={(value) => setIncludeWaste(value === true)}
-          />
-          Include suggested waste when applying squares
-        </label>
-
-        {showManual ? (
-          <div className="mt-3 grid gap-3 rounded-lg border border-dashed p-3 sm:grid-cols-2">
+      {showManual ? (
+        <div className="mt-3 rounded-[10px] border border-dashed p-3">
+          <p className="text-sm font-medium">That PDF could not be read. Enter the squares by hand.</p>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor={`ev-manual-sq-${jobId}`}>Total squares</Label>
               <Input
@@ -331,90 +400,90 @@ export function JobEagleviewPanel({
               />
             </div>
           </div>
-        ) : null}
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            className="text-sm text-muted-foreground underline-offset-2 hover:underline"
-            onClick={() => setShowManual((value) => !value)}
-          >
-            Scanned PDF? Enter squares by hand after upload.
-          </button>
-          <div className="flex flex-wrap gap-2">
-            <input
-              ref={uploadRef}
-              type="file"
-              accept="application/pdf,.pdf"
-              className="sr-only"
-              tabIndex={-1}
-              onChange={(event) => void importReport(event.target.files?.[0] ?? null)}
-            />
+          <div className="mt-3 flex gap-2">
             <Button
               type="button"
               size="sm"
-              variant="outline"
-              className="bg-card"
-              disabled={disabled || pending}
-              onClick={() => uploadRef.current?.click()}
+              disabled={disabled || pending || !manualSquares.trim()}
+              onClick={() => (pendingFile ? void runImport(pendingFile) : uploadRef.current?.click())}
             >
-              <Upload data-icon="inline-start" />
-              Upload existing PDF
+              {pendingFile ? "Save with these squares" : "Pick the PDF again"}
             </Button>
-            <Button type="button" size="sm" disabled={disabled || pending} onClick={() => void orderReport()}>
-              Order report
+            <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setShowManual(false)}>
+              Cancel
             </Button>
           </div>
         </div>
+      ) : null}
 
-        {orders.length > 0 ? (
-          <ul className="mt-3 space-y-2">
+      {orders.length > 0 ? (
+        <div className="mt-3 space-y-2">
+          {estimates.length > 1 ? (
+            <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              Apply squares to
+              <select
+                className="h-7 max-w-[60%] rounded-md border border-input bg-card px-2 text-xs text-foreground"
+                value={targetEstimate?.id ?? ""}
+                disabled={disabled || pending}
+                onChange={(event) => setApplyEstimateId(event.target.value)}
+              >
+                {estimates.map((estimate) => (
+                  <option key={estimate.id} value={estimate.id}>
+                    {estimateOptionLabel(estimate)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <ul className="divide-y rounded-[10px] border">
             {orders.map((order) => {
-              const file = order.reportFileId
-                ? crm.jobFiles.find((item) => item.id === order.reportFileId)
-                : null;
-              const imported = order.statusDetail.toLowerCase().includes("imported");
+              const file = order.reportFileId ? crm.jobFiles.find((item) => item.id === order.reportFileId) : null;
+              const pdfUrl = file?.url || order.reportUrl;
               return (
-                <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
+                <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                   <div className="min-w-0">
                     <p className="text-sm font-medium">
                       {eagleviewProductLabel(order.product)}
                       {order.totalSquares != null ? ` · ${order.totalSquares} sq` : ""}
+                      {order.mocked ? " · Mock" : ""}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {EAGLEVIEW_STATUS_LABELS[order.status]} · {formatDate(order.createdAt)}
+                      {EAGLEVIEW_STATUS_LABELS[order.status]}
+                      {order.appliedAt ? ` · applied ${formatDateShort(order.appliedAt)}` : ""}
+                      {" · "}
+                      {formatDateShort(order.createdAt)}
                     </p>
                   </div>
                   <div className="flex gap-1.5">
-                    {file?.url || order.reportUrl ? (
+                    {pdfUrl ? (
                       <Button
                         nativeButton={false}
                         size="sm"
                         variant="outline"
-                        render={<a href={file?.url || order.reportUrl} target="_blank" rel="noreferrer" />}
+                        render={<a href={pdfUrl} target="_blank" rel="noreferrer" />}
                       >
                         PDF
                       </Button>
                     ) : null}
-                    {!imported && (order.status !== "ready" || order.totalSquares == null) ? (
+                    {orderNeedsPull(order) ? (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
                         disabled={disabled || pending}
-                        onClick={() => void syncOrder(order.id)}
+                        onClick={() => void pull(order.id)}
                       >
                         Pull report
                       </Button>
                     ) : null}
-                    {order.status === "ready" && order.totalSquares != null ? (
+                    {orderIsMeasured(order) ? (
                       <Button
                         type="button"
                         size="sm"
-                        disabled={disabled || pending || estimates.length === 0}
-                        onClick={() => void applyOrder(order)}
+                        disabled={disabled || pending || !targetEstimate}
+                        onClick={() => void apply(order)}
                       >
-                        Apply
+                        {order.appliedAt ? "Apply again" : "Apply"}
                       </Button>
                     ) : null}
                   </div>
@@ -422,9 +491,101 @@ export function JobEagleviewPanel({
               );
             })}
           </ul>
-        ) : null}
-      </div>
-    );
+        </div>
+      ) : null}
+
+      <OrderEagleviewDialog
+        open={orderOpen}
+        onOpenChange={setOrderOpen}
+        job={job}
+        estimateId={targetEstimate?.id ?? null}
+        includeWaste={includeWaste}
+        onIncludeWasteChange={setIncludeWaste}
+      />
+    </section>
+  );
+}
+
+/** Full EagleView panel used inside the roof measure editor's side sheet. */
+export function JobEagleviewPanel({ jobId, disabled }: { jobId: string; disabled?: boolean }) {
+  const crm = useCrm();
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const job = crm.jobs.find((item) => item.id === jobId);
+  const orders = useMemo(
+    () => (crm.eagleviewOrders ?? []).filter((order) => order.jobId === jobId),
+    [crm.eagleviewOrders, jobId],
+  );
+  const estimates = useMemo(
+    () =>
+      crm.estimates.filter(
+        (estimate) =>
+          estimate.jobId === jobId ||
+          (job?.opportunityId && estimate.opportunityId === job.opportunityId),
+      ),
+    [crm.estimates, job, jobId],
+  );
+
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [claimNumber, setClaimNumber] = useState("");
+  const [pending, setPending] = useState(false);
+  const [applyEstimateId, setApplyEstimateId] = useState("");
+  const [includeWaste, setIncludeWaste] = useState(true);
+  const [manualSquares, setManualSquares] = useState("");
+  const [manualWaste, setManualWaste] = useState("");
+  const [showManual, setShowManual] = useState(false);
+  const estimateId = applyEstimateId || estimates[0]?.id || "";
+
+  async function importReport(file: File | null) {
+    if (!file || disabled) return;
+    setPending(true);
+    try {
+      const result = await importEagleviewReport({
+        jobId,
+        file,
+        product: "premium_residential",
+        claimNumber,
+        estimateId: estimateId || undefined,
+        totalSquares: manualSquares,
+        wastePercent: manualWaste,
+      });
+      if (!result.ok) {
+        if (result.needsManualSquares) setShowManual(true);
+        return;
+      }
+      setShowManual(false);
+      setManualSquares("");
+      setManualWaste("");
+      try {
+        await crm.reload();
+      } catch {
+        /* order saved */
+      }
+    } finally {
+      setPending(false);
+      if (uploadRef.current) uploadRef.current.value = "";
+    }
+  }
+
+  async function syncOrder(orderId: string) {
+    setPending(true);
+    try {
+      if (await syncEagleviewOrder(orderId)) await crm.reload();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function applyOrder(order: EagleviewOrder) {
+    if (!estimateId) {
+      toast.error("Create an estimate on this job first.");
+      return;
+    }
+    setPending(true);
+    try {
+      if (await applyEagleviewOrder({ orderId: order.id, estimateId, includeWaste })) await crm.reload();
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -444,42 +605,13 @@ export function JobEagleviewPanel({
       </div>
 
       <div className="space-y-3 rounded-md border p-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor={`ev-product-${jobId}`}>Product</Label>
-            <select
-              id={`ev-product-${jobId}`}
-              className="flex h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm"
-              value={product}
-              disabled={disabled || pending}
-              onChange={(event) => setProduct(event.target.value as EagleviewProductId)}
-            >
-              {EAGLEVIEW_PRODUCTS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={`ev-claim-${jobId}`}>Claim # (optional)</Label>
-            <Input
-              id={`ev-claim-${jobId}`}
-              value={claimNumber}
-              disabled={disabled || pending}
-              onChange={(event) => setClaimNumber(event.target.value)}
-              placeholder="Insurance claim"
-            />
-          </div>
-        </div>
-
         {estimates.length > 0 ? (
           <div className="space-y-1.5">
             <Label htmlFor={`ev-estimate-${jobId}`}>Estimate for apply</Label>
             <select
               id={`ev-estimate-${jobId}`}
               className="flex h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm"
-              value={applyEstimateId || estimates[0]?.id || ""}
+              value={estimateId}
               disabled={disabled || pending}
               onChange={(event) => setApplyEstimateId(event.target.value)}
             >
@@ -495,6 +627,17 @@ export function JobEagleviewPanel({
             Add an estimate on this job to apply report squares later.
           </p>
         )}
+
+        <div className="space-y-1.5">
+          <Label htmlFor={`ev-claim-${jobId}`}>Claim # on an uploaded report (optional)</Label>
+          <Input
+            id={`ev-claim-${jobId}`}
+            value={claimNumber}
+            disabled={disabled || pending}
+            onChange={(event) => setClaimNumber(event.target.value)}
+            placeholder="Insurance claim"
+          />
+        </div>
 
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -546,7 +689,7 @@ export function JobEagleviewPanel({
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" disabled={disabled || pending} onClick={() => void orderReport()}>
+          <Button type="button" size="sm" disabled={disabled || pending || !job} onClick={() => setOrderOpen(true)}>
             <Ruler data-icon="inline-start" />
             Order report
           </Button>
@@ -621,7 +764,7 @@ export function JobEagleviewPanel({
                         PDF
                       </Button>
                     ) : null}
-                    {!imported && (order.status !== "ready" || order.totalSquares == null) ? (
+                    {orderNeedsPull(order) ? (
                       <Button
                         type="button"
                         size="sm"
@@ -632,7 +775,7 @@ export function JobEagleviewPanel({
                         Pull report
                       </Button>
                     ) : null}
-                    {order.status === "ready" && order.totalSquares != null ? (
+                    {orderIsMeasured(order) ? (
                       <Button
                         type="button"
                         size="sm"
@@ -649,6 +792,17 @@ export function JobEagleviewPanel({
           })}
         </ul>
       )}
+
+      {job ? (
+        <OrderEagleviewDialog
+          open={orderOpen}
+          onOpenChange={setOrderOpen}
+          job={job}
+          estimateId={estimateId || null}
+          includeWaste={includeWaste}
+          onIncludeWasteChange={setIncludeWaste}
+        />
+      ) : null}
     </section>
   );
 }
