@@ -8,7 +8,6 @@ import {
   ChevronDown,
   Copy,
   Ellipsis,
-  FileText,
   ImageIcon,
   Mail,
   MapPin,
@@ -34,9 +33,7 @@ import { StartEstimateDialogHost } from "@/components/start-estimate-button";
 import { LogExpenseDialog } from "@/components/log-financial-dialogs";
 import { CreatePageDialog } from "@/components/create-page-dialog";
 import { DeleteJobDialog } from "@/components/delete-job-dialog";
-import { JobFilesPanel } from "@/components/job-files";
-import { JobEagleviewPanel } from "@/components/job-eagleview";
-import { RoofMeasureEntry } from "@/components/roof-measure-entry";
+import { JobFilesTab } from "@/components/job-files-tab";
 import { JobCompanyCamPanel } from "@/components/job-companycam";
 import { JobPhotosPanel } from "@/components/job-photos-panel";
 import { PhotoViewer } from "@/components/photo-viewer";
@@ -82,7 +79,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { TradesMenu } from "@/components/trades-field";
-import { EstimateStatusBadge, InvoiceStatusBadge, QbStatusBadge } from "@/components/status-badge";
+import { EstimateStatusBadge, InvoiceStatusBadge } from "@/components/status-badge";
 import { useCrm } from "@/lib/crm-store";
 import { formatCurrencyFull, formatDate, formatInboxTime, formatPhone } from "@/lib/format";
 import { sortPhotos } from "@/lib/photos-feed";
@@ -97,14 +94,13 @@ import {
 } from "@/lib/job-code";
 import {
   isWaitingOnPm,
-  itemKindLabel,
   itemTitle,
   jobDocumentHref,
   jobFinancialDocs,
   latestReturnNote,
   reviewItemStatus,
 } from "@/lib/qb-review";
-import { createPhotoReport, PAGE_TEMPLATE_OPTIONS } from "@/lib/photo-report";
+import { createPhotoReport } from "@/lib/photo-report";
 import { livePhotos, primaryJobPhoto } from "@/lib/photo-trash";
 import { shareUrl } from "@/lib/share";
 import { leadSourceChoices, leadSourceLabel } from "@/lib/leads";
@@ -262,14 +258,6 @@ const COLUMN_DOT: Record<WorkColumn, string> = {
   lost: "bg-rose-600",
   deleted: "bg-zinc-500",
 };
-
-const QUICK_PAGE_TEMPLATES: Array<{ id: PageTemplateId; title: string }> = [
-  { id: "work_order", title: "Work order" },
-  { id: "photos", title: "Photo documentation" },
-  { id: "inspection", title: "Inspection" },
-  { id: "completion", title: "Closeout" },
-  { id: "claim", title: "Claim packet" },
-];
 
 function WorkRow({
   label,
@@ -566,6 +554,11 @@ export function JobRecord({
   const cityLine = [job.city, [job.state, job.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const jobFiles = (crm.jobFiles ?? []).filter((file) => file.jobId === job.id);
   const fileCount = jobFiles.length + reports.length;
+  // The Files tab also lists vendor bills and measurement reports, so its count matches the "All" pill inside.
+  const filesTabCount =
+    fileCount +
+    (crm.eagleviewOrders ?? []).filter((order) => order.jobId === job.id).length +
+    (showFinancials ? crm.expenses.filter((expense) => expense.jobId === job.id).length : 0);
   const jobEstimates = crm.estimates.filter((estimate) => estimate.jobId === job.id);
   const jobInvoices = crm.invoices.filter((invoice) => invoice.jobId === job.id);
   const jobMaterialOrders = (crm.materialOrders ?? []).filter((order) => order.jobId === job.id);
@@ -1059,7 +1052,7 @@ export function JobRecord({
             </TabsTrigger>
             <TabsTrigger value="files" className="flex-none px-0 after:bg-primary">
               Files
-              <span className="text-primary tabular-nums">{fileCount}</span>
+              <span className="text-primary tabular-nums">{filesTabCount}</span>
             </TabsTrigger>
             {showPaper ? (
               <TabsTrigger value="paper" className="flex-none px-0 after:bg-primary">
@@ -1185,11 +1178,11 @@ export function JobRecord({
           <div
             className={cn(
               "grid gap-6 px-4 py-5 sm:px-5 lg:items-start",
-              tab !== "paper" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
+              tab !== "paper" && tab !== "files" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
             )}
           >
-            {/* The Paper tab is a full-width money view; the job sidebar stays on every other tab. */}
-            {tab === "paper" ? null : (
+            {/* Paper and Files are full-width views; the job sidebar stays on every other tab. */}
+            {tab === "paper" || tab === "files" ? null : (
             <aside className="min-w-0 space-y-4">
               <section>
                 <p className="mb-2 text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
@@ -1832,136 +1825,29 @@ export function JobRecord({
           />
         </TabsContent>
 
-        <TabsContent value="files" className="mt-0 space-y-4">
-          <section className="overflow-hidden rounded-[12px] border bg-card">
-            <div className="border-b px-4 py-3">
-              <p className="text-sm font-medium">Roof measurements</p>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                Measured lengths save on the job and feed the estimate.
-              </p>
-            </div>
-            <RoofMeasureEntry jobId={job.id} disabled={deleted} embedded />
-            <JobEagleviewPanel jobId={job.id} disabled={deleted} embedded />
-          </section>
-          <JobFilesPanel jobId={job.id} disabled={deleted} />
-          {showFinancials ? (
-          <section className="rounded-[12px] border bg-card p-4">
-            <div className="mb-3">
-              <p className="text-sm font-medium">Invoices, receipts and payments</p>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                Open a file to see comments from accounting. Reply there, not on Approve.
-              </p>
-            </div>
-            {financialDocs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing from accounting on this job yet.</p>
-            ) : (
-              <ul className="space-y-1.5">
-                {financialDocs.map((item) => {
-                  const status = reviewItemStatus(item);
-                  return (
-                    <li key={`${item.kind}-${item.id}`}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          router.replace(jobDocumentHref(job.id, item.kind, item.id), { scroll: false })
-                        }
-                        className="flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left hover:bg-muted/50"
-                      >
-                        <FileText className="size-4 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{itemTitle(item)}</span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">
-                            {itemKindLabel(item.kind, item)}
-                          </span>
-                        </span>
-                        <QbStatusBadge status={status} />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-          ) : null}
-          <section className="rounded-[12px] border bg-card p-4">
-            <div className="mb-3 flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">Pages you send out</p>
-                <p className="mt-0.5 text-sm text-muted-foreground">
-                  Branded job documents. Share a link or download a PDF.
-                </p>
-              </div>
-              {allowPages && !deleted ? (
-                <Button size="sm" onClick={() => setPageCreateOpen(true)}>
-                  <Plus data-icon="inline-start" />
-                  New page
-                </Button>
-              ) : null}
-            </div>
-            {reports.length > 0 ? (
-              <ul className="space-y-1.5">
-                {reports.map((item) => {
-                  const templateLabel =
-                    PAGE_TEMPLATE_OPTIONS.find((option) => option.id === item.template)?.title ?? "Page";
-                  return (
-                    <li key={item.id} className="flex items-center gap-2 rounded-md border px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => setReportId(item.id)}
-                        className="min-w-0 flex-1 text-left"
-                      >
-                        <span className="block truncate text-sm font-medium">{item.title || "Untitled page"}</span>
-                        <span className="mt-0.5 block text-xs text-muted-foreground">
-                          {templateLabel} · {item.pages.length} sheet{item.pages.length === 1 ? "" : "s"}
-                        </span>
-                      </button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="shrink-0"
-                        onClick={() => {
-                          void (async () => {
-                            try {
-                              const token = await crm.ensurePageShareToken(item.id);
-                              copyText(shareUrl("p", token), "Client link");
-                            } catch {
-                              toast.error("Could not create a share link.");
-                            }
-                          })();
-                        }}
-                      >
-                        Share
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <div>
-                <p className="text-sm text-muted-foreground">
-                  {allowPages ? "No pages yet. Start from a template:" : "No pages on this job yet."}
-                </p>
-                {allowPages && !deleted ? (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {QUICK_PAGE_TEMPLATES.map((template) => (
-                      <Button
-                        key={template.id}
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="rounded-full bg-card"
-                        disabled={pageCreating}
-                        onClick={() => void startPage(template.id, "four")}
-                      >
-                        {template.title}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </section>
+        <TabsContent value="files" className="mt-0">
+          <JobFilesTab
+            job={job}
+            deleted={deleted}
+            photoCount={photos.length}
+            reports={reports}
+            allowPages={allowPages}
+            pageCreating={pageCreating}
+            onStartPage={(template, layout) => void startPage(template, layout)}
+            onOpenPage={(id) => setReportId(id)}
+            onSharePage={(id) => {
+              void (async () => {
+                try {
+                  const token = await crm.ensurePageShareToken(id);
+                  copyText(shareUrl("p", token), "Client link");
+                } catch {
+                  toast.error("Could not create a share link.");
+                }
+              })();
+            }}
+            showBills={showFinancials}
+            onOpenExpense={(id) => router.push(jobDocumentHref(job.id, "expense", id), { scroll: false })}
+          />
         </TabsContent>
 
         {showInsurance ? (
