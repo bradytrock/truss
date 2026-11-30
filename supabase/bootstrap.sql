@@ -25639,6 +25639,9 @@ notify pgrst, 'reload schema';
 -- Older /{company}/card/{short} links still resolve and the app redirects them.
 -- Safe to re-run.
 
+alter table public.team_members
+  add column if not exists card_slug_aliases text not null default '';
+
 create or replace function public.next_person_card_slug(
   p_company uuid,
   p_desired text,
@@ -25682,8 +25685,9 @@ begin
 end;
 $$;
 
--- When two companies already share a first.last, keep the earliest seat
--- and suffix the rest. The old slug is saved as an alias so a printed
+-- When two companies already share a first.last, keep the earliest
+-- unlocked seat and suffix the rest. A locked seat does not hold the
+-- public short. The old slug is saved as an alias so a printed
 -- /{company}/card/{old} link still finds them.
 do $$
 declare
@@ -25706,7 +25710,7 @@ begin
       select distinct on (lower(card_slug)) id
       from public.team_members
       where btrim(card_slug) <> ''
-      order by lower(card_slug), created_at, id
+      order by lower(card_slug), locked, created_at, id
     )
     order by tm.created_at, tm.id
   loop
@@ -25939,5 +25943,29 @@ $$;
 alter function public.resolve_card_alias_by_short(text) owner to postgres;
 revoke all on function public.resolve_card_alias_by_short(text) from public;
 grant execute on function public.resolve_card_alias_by_short(text) to anon, authenticated;
+
+create or replace function public.resolve_card_alias(p_company text, p_person text)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select tm.card_slug
+  from public.companies c
+  join public.team_members tm on tm.company_id = c.id
+  where lower(c.slug) = lower(btrim(p_company))
+    and btrim(coalesce(tm.card_slug_aliases, '')) <> ''
+    and exists (
+      select 1
+      from unnest(string_to_array(tm.card_slug_aliases, ',')) as alias
+      where lower(btrim(alias)) = lower(btrim(p_person))
+    )
+  limit 1;
+$$;
+
+alter function public.resolve_card_alias(text, text) owner to postgres;
+revoke all on function public.resolve_card_alias(text, text) from public;
+grant execute on function public.resolve_card_alias(text, text) to anon, authenticated;
 
 notify pgrst, 'reload schema';
