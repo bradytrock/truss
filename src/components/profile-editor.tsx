@@ -369,8 +369,7 @@ export function ProfileEditor({
   const phoneMismatch =
     draft?.signature.trim() ? mismatchedSignaturePhone(draft.signature, draft.phone) : null;
   const snippet = origin ? chatEmbedDisplay(origin, companySlug, member?.id ?? "") : "";
-  const cardPrefix =
-    origin && companySlug ? `${origin.replace(/^https?:\/\//, "")}/${companySlug}/card/` : "[card link]/";
+  const cardPrefix = origin ? `${origin.replace(/^https?:\/\//, "")}/c/` : "/c/";
 
   return (
     <>
@@ -515,7 +514,6 @@ export function ProfileEditor({
                     <CardTab
                       member={member}
                       draft={draft}
-                      companySlug={companySlug}
                       origin={origin}
                       prefix={cardPrefix}
                       locations={googleLocations}
@@ -937,7 +935,6 @@ function CardTab({
   onDrop,
   onCancelUpload,
   onRemovePhoto,
-  companySlug,
   origin,
 }: {
   member: StaffMember;
@@ -956,7 +953,6 @@ function CardTab({
   onDrop: (event: DragEvent) => void;
   onCancelUpload: () => void;
   onRemovePhoto: () => void;
-  companySlug: string;
   origin: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1009,8 +1005,8 @@ function CardTab({
             aria-label="Copy card link"
             onClick={() => {
               const slug = normalizePersonCardSlug(draft.cardSlug);
-              if (!slug || !companySlug) return;
-              void copyText(cardUrl(companySlug, slug, origin));
+              if (!slug) return;
+              void copyText(cardUrl(slug, origin));
             }}
           >
             <Copy className="size-4" />
@@ -1020,11 +1016,11 @@ function CardTab({
         {slugChanged && !error ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-950">
             <p>
-              <span className="font-semibold">Printed cards still point to /{previousSlug}.</span> Anyone who taps an old card will hit a dead link.
+              <span className="font-semibold">Printed cards still point to /c/{previousSlug}.</span> Anyone who taps an old card will hit a dead link.
             </p>
             <label className="mt-2 flex items-center gap-2">
               <Checkbox checked={keepRedirect} onCheckedChange={(checked) => onKeepRedirect(checked === true)} />
-              <span>Keep /{previousSlug} redirecting to the new link</span>
+              <span>Keep /c/{previousSlug} redirecting to the new link</span>
             </label>
           </div>
         ) : null}

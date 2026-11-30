@@ -15297,7 +15297,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       }
       const requestedSlug = next.slug?.trim() ?? "";
       if (requestedSlug && companySlugIsReserved(normalizeCompanySlug(requestedSlug))) {
-        toast.error("That card URL is reserved for the app. Pick another.");
+        toast.error("That company link is reserved. Pick another.");
         return null;
       }
       const slug = mintCompanySlug(name, requestedSlug);
@@ -15590,9 +15590,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           error?.message?.includes("Could not find the");
         toast.error(
           isReservedCompanySlugError(error)
-            ? "That card URL is reserved for the app. Pick another."
+            ? "That company link is reserved. Pick another."
             : isDuplicateCardSlug(error)
-              ? "That card URL is already in use by another company."
+              ? "That company link is already in use."
               : isCardSlugPrivilegeError(error)
                 ? cardSlugPrivilegeMessage()
                 : missingColumn
@@ -15849,7 +15849,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           description: isDuplicateStaffEmail(error)
             ? "That email already belongs to someone on this company."
             : isDuplicateCardSlug(error)
-              ? "That card URL already belongs to someone on this company."
+              ? "That card URL is already in use."
               : isCardSlugPrivilegeError(error)
                 ? cardSlugPrivilegeMessage()
                 : isMissingAccountManagement(error)
@@ -16177,7 +16177,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         requestedSlug !== currentSlug &&
         takenCardSlugs(state.staff, id).has(requestedSlug)
       ) {
-        toast.error("That card URL already belongs to someone on this company.");
+        toast.error("That card URL is already in use.");
         return false;
       }
       const next: StaffMember = {

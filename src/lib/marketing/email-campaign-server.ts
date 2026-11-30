@@ -212,7 +212,6 @@ export async function sendEmailCampaign(input: {
 
   const origin = await appOrigin();
   const staffCardUrl = campaignStaffCardUrl({
-    companySlug: company.slug,
     staff,
     origin,
   });

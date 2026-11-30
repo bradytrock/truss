@@ -230,7 +230,7 @@ export default function ProfilePage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 pt-4">
-            <CardLinkRow companySlug={crm.company.slug} member={seat} onMint={async (cardSlug) => {
+            <CardLinkRow member={seat} onMint={async (cardSlug) => {
               await crm.updateStaffAccount(seat.id, { cardSlug });
             }} />
           </CardContent>
@@ -314,27 +314,20 @@ export default function ProfilePage() {
 }
 
 function CardLinkRow({
-  companySlug,
   member,
   onMint,
 }: {
-  companySlug: string;
   member: { id: string; name: string; cardSlug: string; locked: boolean };
   onMint: (cardSlug: string) => Promise<void>;
 }) {
   const [pending, setPending] = useState(false);
-  const url =
-    companySlug && member.cardSlug
-      ? cardUrl(companySlug, member.cardSlug, typeof window !== "undefined" ? window.location.origin : "")
-      : "";
+  const url = member.cardSlug
+    ? cardUrl(member.cardSlug, typeof window !== "undefined" ? window.location.origin : "")
+    : "";
 
   async function copy() {
     if (member.locked) {
       toast.error("Locked seats do not have a live card.");
-      return;
-    }
-    if (!companySlug) {
-      toast.error("A company admin needs to set the company card URL under Settings → Company.");
       return;
     }
     let personSlug = member.cardSlug.trim();
@@ -347,7 +340,7 @@ function CardLinkRow({
         setPending(false);
       }
     }
-    const live = cardUrl(companySlug, personSlug, window.location.origin);
+    const live = cardUrl(personSlug, window.location.origin);
     const ok = await copyText(live);
     if (ok) toast.success("Card link copied.");
     else toast.error("Could not copy the link. Select it and copy it yourself.");
@@ -360,7 +353,7 @@ function CardLinkRow({
         <Input
           id="profile-card-url"
           readOnly
-          value={url || (companySlug ? `/${companySlug}/card/${member.cardSlug || "first.last"}` : "Not set yet")}
+          value={url || `/c/${member.cardSlug || "first.last"}`}
           onFocus={(event) => event.target.select()}
         />
         <Button type="button" variant="outline" disabled={pending || member.locked} onClick={() => void copy()}>

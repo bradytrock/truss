@@ -138,6 +138,65 @@ export async function resolveCardAlias(company: string, person: string): Promise
   }
 }
 
+export async function loadSharedCardByShort(short: string): Promise<SharedCardPayload | null> {
+  const personSlug = short.trim().toLowerCase();
+  if (!personSlug || !isSupabaseConfigured()) return null;
+  try {
+    const supabase = createAnonClient();
+    const { data, error } = await supabase.rpc("shared_card_by_short", {
+      p_short: personSlug,
+    });
+    if (error) {
+      logShareRpc("shared_card_by_short", personSlug, error);
+      return null;
+    }
+    return parseSharedCard(data);
+  } catch (error) {
+    logShareRpc("shared_card_by_short", personSlug, {
+      message: error instanceof Error ? error.message : "threw",
+    });
+    return null;
+  }
+}
+
+export async function resolveCardAliasByShort(short: string): Promise<string | null> {
+  const personSlug = short.trim().toLowerCase();
+  if (!personSlug || !isSupabaseConfigured()) return null;
+  try {
+    const supabase = createAnonClient();
+    const { data, error } = await supabase.rpc("resolve_card_alias_by_short", {
+      p_short: personSlug,
+    });
+    if (error || typeof data !== "string") return null;
+    const slug = data.trim().toLowerCase();
+    if (!slug || slug === personSlug) return null;
+    return slug;
+  } catch {
+    return null;
+  }
+}
+
+/** Load /c/{short}. `redirectSlug` is set when the address should canonicalise. */
+export async function loadPublicCard(short: string): Promise<{
+  card: SharedCardPayload | null;
+  redirectSlug: string | null;
+}> {
+  const requested = short.trim();
+  const card = await loadSharedCardByShort(requested);
+  if (card?.available && card.person) {
+    const canonical = card.person.cardSlug.trim().toLowerCase();
+    return {
+      card,
+      redirectSlug: canonical && canonical !== requested ? canonical : null,
+    };
+  }
+  const alias = await resolveCardAliasByShort(requested);
+  if (!alias) return { card, redirectSlug: null };
+  const followed = await loadSharedCardByShort(alias);
+  if (!followed) return { card, redirectSlug: null };
+  return { card: followed, redirectSlug: alias };
+}
+
 export async function loadSharedCard(
   company: string,
   person: string,

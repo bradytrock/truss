@@ -59,7 +59,7 @@ function QuickSend() {
         companyName: crm.company.name,
         staffName: crm.effectiveStaff?.name || crm.user.name,
         staffPhone: crm.effectiveStaff?.phone || crm.company.phone,
-        staffCardUrl: campaignStaffCardUrl({ companySlug: crm.company.slug, staff: crm.effectiveStaff, origin }),
+        staffCardUrl: campaignStaffCardUrl({ staff: crm.effectiveStaff, origin }),
       }
     : null;
   const counts = Object.fromEntries(

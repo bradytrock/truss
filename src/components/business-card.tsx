@@ -159,7 +159,7 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
   const live = person;
   const call = telHref(live.phone);
   const text = smsHref(live.phone);
-  const url = cardUrl(company.slug, live.cardSlug);
+  const url = cardUrl(live.cardSlug);
   const phoneLabel = live.phone.trim() ? formatPhone(live.phone) : "";
   const showPhone = Boolean(phoneLabel && phoneLabel !== "—");
   const address = cardAddressLines(company);

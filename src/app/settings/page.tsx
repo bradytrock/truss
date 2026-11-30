@@ -77,17 +77,20 @@ function CompanySettingsForm() {
           <div className="grid gap-1.5">
             <Field
               id="company-slug"
-              label="Card URL"
+              label="Company link"
               value={form.slug}
               onChange={(value) => patch("slug", value)}
               placeholder="northline-construction"
             />
             <p className="text-xs text-muted-foreground">
-              Public cards live at{" "}
+              Website chat uses{" "}
+              <span className="font-mono">/chat/{form.slug.trim() || "your-company"}</span>. Digital
+              cards live at <span className="font-mono">/c/first.last</span> and do not use this name.
+              Cards already printed as{" "}
               <span className="font-mono">
                 /{form.slug.trim() || "your-company"}/card/first.last
-              </span>
-              . Changing this breaks existing NFC and QR links.
+              </span>{" "}
+              still open, so changing this breaks those and the chat embed.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

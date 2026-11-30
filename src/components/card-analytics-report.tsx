@@ -163,7 +163,7 @@ export function CardAnalyticsReport({
               {people.length === 0 ? <EmptyRow cols={8} message="No people on this card report." /> : null}
               {people.map((row) => {
                 const member = crm.staff.find((item) => item.id === row.staffId);
-                const url = member ? cardUrlForSeat({ slug: crm.company.slug }, member) : "";
+                const url = member ? cardUrlForSeat(member) : "";
                 return (
                   <TableRow key={row.staffId}>
                     <TableCell className="pl-4">

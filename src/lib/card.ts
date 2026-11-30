@@ -1,7 +1,9 @@
 import { digitsOnly, toE164 } from "@/lib/phone";
 import { socialLinks } from "@/lib/social";
 import { resolveStoredFileUrl } from "@/lib/storage/urls";
-import type { CompanySettings, StaffMember } from "@/lib/types";
+import type { CompanySettings } from "@/lib/types";
+
+export { cardPath, cardUrl, cardUrlForSeat } from "@/lib/card-slug";
 
 export type SharedCardCompany = {
   name: string;
@@ -50,17 +52,6 @@ export type SharedCardPayload = {
   company: SharedCardCompany;
   person: SharedCardPerson | null;
 };
-
-export function cardPath(companySlug: string, personSlug: string) {
-  return `/${companySlug}/card/${personSlug}`;
-}
-
-export function cardUrl(companySlug: string, personSlug: string, origin = "") {
-  const path = cardPath(companySlug, personSlug);
-  if (origin) return `${origin.replace(/\/+$/, "")}${path}`;
-  if (typeof window !== "undefined") return `${window.location.origin}${path}`;
-  return path;
-}
 
 export function websiteHref(value: string) {
   const trimmed = value.trim();
@@ -173,17 +164,6 @@ export function downloadVcard(filename: string, contents: string) {
 /** Wide card logo when one is set, otherwise the document logo. */
 export function cardHeaderLogo(company: Pick<SharedCardCompany, "cardLogoUrl" | "logoUrl"> | Pick<CompanySettings, "cardLogoUrl" | "logoUrl">) {
   return (company.cardLogoUrl ?? "").trim() || (company.logoUrl ?? "").trim();
-}
-
-export function cardUrlForSeat(
-  company: Pick<CompanySettings, "slug"> | null | undefined,
-  member: Pick<StaffMember, "cardSlug"> | null | undefined,
-  origin = "",
-) {
-  const companySlug = company?.slug?.trim() ?? "";
-  const personSlug = member?.cardSlug?.trim() ?? "";
-  if (!companySlug || !personSlug) return "";
-  return cardUrl(companySlug, personSlug, origin);
 }
 
 function asString(value: unknown) {

@@ -63,7 +63,7 @@ assert.equal(taken.has("sam"), true);
 assert.equal(suggestFreeCardSlug("sam.rogers", taken), "sam.rogers2");
 assert.equal(
   cardSlugTakenMessage("sam.rogers", "sam.rogers2"),
-  "Someone already uses /sam.rogers. Try /sam.rogers2 or a nickname.",
+  "Someone already uses /c/sam.rogers. Try /c/sam.rogers2 or a nickname.",
 );
 
 assert.deepEqual(

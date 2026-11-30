@@ -261,10 +261,6 @@ export function PeopleSettings({
   }
 
   async function copyCard(member: StaffMember) {
-    if (!companySlug) {
-      toast.error("Set a company card URL under Settings → Company first.");
-      return;
-    }
     if (member.locked) {
       toast.error("Locked seats do not have a live card.");
       return;
@@ -279,7 +275,7 @@ export function PeopleSettings({
       const ok = await onUpdate(member.id, { cardSlug: personSlug });
       if (!ok) return;
     }
-    const url = cardUrl(companySlug, personSlug, window.location.origin);
+    const url = cardUrl(personSlug, window.location.origin);
     const ok = await copyText(url);
     if (ok) toast.success("Card link copied.");
     else toast.error("Could not copy the link. Select it and copy it yourself.");

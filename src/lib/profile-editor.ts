@@ -136,7 +136,7 @@ export function suggestFreeCardSlug(desired: string, taken: Iterable<string>) {
 }
 
 export function cardSlugTakenMessage(slug: string, suggestion: string) {
-  return `Someone already uses /${slug}. Try /${suggestion} or a nickname.`;
+  return `Someone already uses /c/${slug}. Try /c/${suggestion} or a nickname.`;
 }
 
 export function cardSlugAliasesAfterSave(input: {

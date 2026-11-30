@@ -116,3 +116,25 @@ export function mintPersonCardSlug(name: string, desired = "", taken: Iterable<s
   const requested = desired.trim() ? normalizePersonCardSlug(desired) : slugPersonName(name);
   return uniqueSlug(requested, taken);
 }
+
+/** Public digital card. `short` is the person's card slug, like first.last. */
+export function cardPath(short: string) {
+  const slug = short.trim().toLowerCase();
+  if (!slug) return "";
+  return `/c/${slug}`;
+}
+
+export function cardUrl(short: string, origin = "") {
+  const path = cardPath(short);
+  if (!path) return "";
+  if (origin) return `${origin.replace(/\/+$/, "")}${path}`;
+  if (typeof window !== "undefined") return `${window.location.origin}${path}`;
+  return path;
+}
+
+export function cardUrlForSeat(
+  member: { cardSlug?: string | null } | null | undefined,
+  origin = "",
+) {
+  return cardUrl(member?.cardSlug ?? "", origin);
+}

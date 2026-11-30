@@ -4465,6 +4465,14 @@ export type Database = {
         Args: { p_company: string; p_person: string };
         Returns: string;
       };
+      shared_card_by_short: {
+        Args: { p_short: string };
+        Returns: Json;
+      };
+      resolve_card_alias_by_short: {
+        Args: { p_short: string };
+        Returns: string;
+      };
       record_card_event: {
         Args: {
           p_company: string;

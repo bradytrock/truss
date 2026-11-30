@@ -1,3 +1,5 @@
+import { isPublicCardPath } from "./auth-paths.ts";
+
 /** Marketing site where an unpaid company books a walkthrough. */
 export const DEMO_SCHEDULE_URL = "https://theroofingcrm.com/";
 
@@ -12,13 +14,6 @@ export function companySubscriptionActive(row: unknown) {
 
 function normalizePath(pathname: string) {
   return (pathname.split("?")[0] ?? "").replace(/\/+$/, "") || "/";
-}
-
-function isPublicCardPath(pathname: string) {
-  const parts = pathname.split("/").filter(Boolean);
-  if (parts[1] !== "card") return false;
-  if (parts.length === 3) return true;
-  return parts.length === 4 && (parts[3] === "opengraph-image" || parts[3] === "twitter-image");
 }
 
 export function isSubscriptionExemptPath(pathname: string) {

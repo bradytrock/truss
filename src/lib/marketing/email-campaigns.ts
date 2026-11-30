@@ -146,14 +146,10 @@ export function resolveEmailCampaignAudience(
 }
 
 export function campaignStaffCardUrl(input: {
-  companySlug?: string;
   staff?: Pick<StaffMember, "cardSlug"> | null;
   origin?: string;
 }) {
-  const slug = input.companySlug?.trim() ?? "";
-  const person = input.staff?.cardSlug?.trim() ?? "";
-  if (!slug || !person) return "";
-  return cardUrl(slug, person, input.origin || "");
+  return cardUrl(input.staff?.cardSlug ?? "", input.origin || "");
 }
 
 export function applyEmailCampaignMerge(

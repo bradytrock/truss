@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
 import { BusinessCardMissing, BusinessCardView } from "@/components/business-card";
 import { appOrigin } from "@/lib/app-origin";
 import { cardPath } from "@/lib/card";
-import { loadSharedCard, resolveCardAlias } from "@/lib/share-server";
+import { loadPublicCard, loadSharedCard, resolveCardAlias } from "@/lib/share-server";
 
 async function loadCard(company: string, person: string) {
   const card = await loadSharedCard(company, person);
@@ -45,7 +45,7 @@ export async function generateMetadata({
   const description = [role ? `${card.person.name}, ${role}` : card.person.name, companyName]
     .filter(Boolean)
     .join(" at ");
-  const url = `${origin}${cardPath(card.company.slug, card.person.cardSlug)}`;
+  const url = `${origin}/${company}/card/${card.person.cardSlug}`;
   // Pinned to the requested host. Left to metadataBase, Next resolves this against
   // localhost and the preview breaks everywhere but a dev machine.
   const image = {
@@ -74,7 +74,15 @@ export async function generateMetadata({
 export default async function PublicCardPage({ params }: { params: Promise<CardParams> }) {
   const { company, person } = await params;
   const loaded = await loadCard(company, person);
-  if (loaded.redirectSlug) redirect(cardPath(company, loaded.redirectSlug));
+  const short = loaded.redirectSlug || loaded.card?.person?.cardSlug || "";
+  if (short) {
+    // Stay on this address until /c/{short} can resolve the seat. That lookup
+    // arrives with the card-short migration, so printed cards keep working
+    // before the SQL runs.
+    const live = await loadPublicCard(short);
+    const canonical = live.redirectSlug || (live.card ? short : "");
+    if (canonical) permanentRedirect(cardPath(canonical));
+  }
   if (!loaded.card) return <BusinessCardMissing />;
   return <BusinessCardView card={loaded.card} />;
 }

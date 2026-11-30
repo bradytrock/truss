@@ -1351,7 +1351,7 @@ export function isDuplicateCardSlug(error: { message?: string; code?: string } |
 }
 
 export function missingBusinessCardsMessage() {
-  return `Saved in this browser. Run ${BUSINESS_CARDS_SQL} in the SQL editor so public cards at /company/card/first.last stay in Postgres.`;
+  return `Saved in this browser. Run ${BUSINESS_CARDS_SQL} in the SQL editor so public cards at /c/first.last stay in Postgres.`;
 }
 
 export const CARD_PHOTOS_SQL = "supabase/migrations/20260903150000_card_photos.sql";

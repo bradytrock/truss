@@ -42,10 +42,7 @@ export function buildMarketingMerge(input: {
   const address = job
     ? [job.street, job.city, job.state, job.postalCode].filter(Boolean).join(", ") || job.location
     : "";
-  const card =
-    company.slug && staff?.cardSlug
-      ? cardUrl(company.slug, staff.cardSlug, input.origin || "")
-      : "";
+  const card = staff?.cardSlug?.trim() ? cardUrl(staff.cardSlug, input.origin || "") : "";
 
   return {
     companyName: company.name || "Your company",
