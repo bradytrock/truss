@@ -32,7 +32,7 @@ import {
 } from "@/lib/company-audit";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { retireDemoStaff, scrubNorthlineCrewFromJobs } from "@/lib/supabase/retire-demo-staff";
-import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, missingContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
+import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, missingContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
 import {
   eventTimesAreInvitable,
   externalInvitees,
@@ -472,8 +472,8 @@ import { teamsAfterLeavingLead } from "@/lib/teams";
 
 export type LiveStatus = "offline" | "connecting" | "live";
 
-/** Which logo a company upload replaces: paperwork or the top of a digital card. */
-export type CompanyLogoSlot = "document" | "card";
+/** Which company image an upload replaces: paperwork, the card logo, or the card header. */
+export type CompanyLogoSlot = "document" | "card" | "header";
 
 function loadErrorMessage(error: unknown) {
   const raw =
@@ -1126,6 +1126,8 @@ type CrmContextValue = CrmState & {
         | "monthlySalesQuota"
           | "photoUrl"
         | "photoStoragePath"
+        | "cardHeaderUrl"
+        | "cardHeaderStoragePath"
         | "googleLocationId"
         | "locked"
         | "restricted"
@@ -1143,6 +1145,8 @@ type CrmContextValue = CrmState & {
   testAutomation: (id: string, jobId: string) => Promise<string | null>;
   uploadStaffPhoto: (staffId: string, file: File) => Promise<boolean>;
   removeStaffPhoto: (staffId: string) => Promise<boolean>;
+  uploadStaffCardHeader: (staffId: string, file: File) => Promise<boolean>;
+  removeStaffCardHeader: (staffId: string) => Promise<boolean>;
   addGoogleLocation: (input: { name: string; reviewUrl: string }) => Promise<GoogleLocation | null>;
   updateGoogleLocation: (
     id: string,
@@ -15312,6 +15316,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         logoStoragePath: next.logoStoragePath?.trim() ?? "",
         cardLogoUrl: next.cardLogoUrl?.trim() ?? "",
         cardLogoStoragePath: next.cardLogoStoragePath?.trim() ?? "",
+        cardHeaderUrl: next.cardHeaderUrl?.trim() ?? "",
+        cardHeaderStoragePath: next.cardHeaderStoragePath?.trim() ?? "",
         paymentVenmo: next.paymentVenmo?.trim() ?? "",
         paymentZelle: next.paymentZelle?.trim() ?? "",
         paymentCashapp: next.paymentCashapp?.trim() ?? "",
@@ -15395,6 +15401,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         logo_storage_path: settings.logoStoragePath,
         card_logo_url: settings.cardLogoUrl ?? "",
         card_logo_storage_path: settings.cardLogoStoragePath ?? "",
+        card_header_url: settings.cardHeaderUrl ?? "",
+        card_header_storage_path: settings.cardHeaderStoragePath ?? "",
         payment_venmo: settings.paymentVenmo ?? "",
         payment_zelle: settings.paymentZelle ?? "",
         payment_cashapp: settings.paymentCashapp ?? "",
@@ -15524,6 +15532,19 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         error = retry.error;
         if (!error) toast.message(missingCardPhotoMessage());
       }
+      if (error && isMissingCardHeaderColumns(error)) {
+        const { card_header_url: _cardHeader, card_header_storage_path: _cardHeaderPath, ...rest } = attempted;
+        attempted = rest;
+        const retry = await supabase
+          .from("companies")
+          .update(rest as typeof payload)
+          .eq("id", user.companyId)
+          .select("*")
+          .single();
+        data = retry.data;
+        error = retry.error;
+        if (!error) toast.message(missingCardHeaderMessage());
+      }
       if (error && isMissingPaymentReviewColumns(error)) {
         const {
           payment_venmo: _venmo,
@@ -15588,6 +15609,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         logoStoragePath: settings.logoStoragePath,
         cardLogoUrl: settings.cardLogoUrl,
         cardLogoStoragePath: settings.cardLogoStoragePath,
+        cardHeaderUrl: settings.cardHeaderUrl,
+        cardHeaderStoragePath: settings.cardHeaderStoragePath,
         paymentVenmo: settings.paymentVenmo,
         paymentZelle: settings.paymentZelle,
         paymentCashapp: settings.paymentCashapp,
@@ -15657,7 +15680,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   const uploadCompanyLogo = useCallback(
     async (file: File, slot: CompanyLogoSlot = "document") => {
-      const invalid = validateLogoFile(file);
+      const invalid = validateLogoFile(file, slot === "header" ? "image" : "logo");
       if (invalid) {
         toast.error(invalid);
         return null;
@@ -15666,20 +15689,31 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.error("Only a company admin can change business settings.");
         return null;
       }
-      const card = slot === "card";
       const previousPath =
-        (card ? companySettings.cardLogoStoragePath : companySettings.logoStoragePath)?.trim() ?? "";
-      const stored = await uploadCompanyAsset(file, card ? "card-logo" : "logo", previousPath);
+        (slot === "header"
+          ? companySettings.cardHeaderStoragePath
+          : slot === "card"
+            ? companySettings.cardLogoStoragePath
+            : companySettings.logoStoragePath
+        )?.trim() ?? "";
+      const folder = slot === "header" ? "card-header" : slot === "card" ? "card-logo" : "logo";
+      const stored = await uploadCompanyAsset(file, folder, previousPath);
       if (!stored) return null;
       const saved = await persistCompany(
-        card
-          ? { ...companySettings, cardLogoUrl: stored.url, cardLogoStoragePath: stored.path }
-          : { ...companySettings, logoUrl: stored.url, logoStoragePath: stored.path },
+        slot === "header"
+          ? { ...companySettings, cardHeaderUrl: stored.url, cardHeaderStoragePath: stored.path }
+          : slot === "card"
+            ? { ...companySettings, cardLogoUrl: stored.url, cardLogoStoragePath: stored.path }
+            : { ...companySettings, logoUrl: stored.url, logoStoragePath: stored.path },
         true,
       );
       if (saved) {
         toast.success(
-          card ? "Card logo added to digital cards." : "Logo added to estimates, invoices, and reports.",
+          slot === "header"
+            ? "Header image added to digital cards."
+            : slot === "card"
+              ? "Card logo added to digital cards."
+              : "Logo added to estimates, invoices, and reports.",
         );
       }
       return saved;
@@ -15693,19 +15727,33 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.error("Only a company admin can change business settings.");
         return false;
       }
-      const card = slot === "card";
       const previousPath =
-        (card ? companySettings.cardLogoStoragePath : companySettings.logoStoragePath)?.trim() ?? "";
+        (slot === "header"
+          ? companySettings.cardHeaderStoragePath
+          : slot === "card"
+            ? companySettings.cardLogoStoragePath
+            : companySettings.logoStoragePath
+        )?.trim() ?? "";
       if (previousPath) {
         void deleteViaApi(previousPath, "company-assets").catch(() => undefined);
       }
       const saved = await persistCompany(
-        card
-          ? { ...companySettings, cardLogoUrl: "", cardLogoStoragePath: "" }
-          : { ...companySettings, logoUrl: "", logoStoragePath: "" },
+        slot === "header"
+          ? { ...companySettings, cardHeaderUrl: "", cardHeaderStoragePath: "" }
+          : slot === "card"
+            ? { ...companySettings, cardLogoUrl: "", cardLogoStoragePath: "" }
+            : { ...companySettings, logoUrl: "", logoStoragePath: "" },
         true,
       );
-      if (saved) toast.success(card ? "Card logo removed." : "Logo removed.");
+      if (saved) {
+        toast.success(
+          slot === "header"
+            ? "Header image removed. Cards use the red header again."
+            : slot === "card"
+              ? "Card logo removed."
+              : "Logo removed.",
+        );
+      }
       return Boolean(saved);
     },
     [canEditCompany, companySettings, persistCompany],
@@ -15734,6 +15782,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         card_slug_aliases: serializeCardSlugAliases(member.cardSlugAliases ?? []),
         photo_url: member.photoUrl ?? "",
         photo_storage_path: member.photoStoragePath ?? "",
+        card_header_url: member.cardHeaderUrl ?? "",
+        card_header_storage_path: member.cardHeaderStoragePath ?? "",
         google_location_id: looksLikeUuid(member.googleLocationId) ? member.googleLocationId : null,
         email_signature: member.emailSignature ?? "",
         monthly_sales_quota: member.monthlySalesQuota ?? null,
@@ -15776,6 +15826,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         const retry = await supabase.from("team_members").upsert(withoutPhoto);
         error = retry.error;
         if (!retry.error) toast.message(missingCardPhotoMessage());
+      }
+      if (error && isMissingCardHeaderColumns(error)) {
+        const { card_header_url: _header, card_header_storage_path: _headerPath, ...withoutHeader } = payload;
+        const retry = await supabase.from("team_members").upsert(withoutHeader);
+        error = retry.error;
+        if (!retry.error) toast.message(missingCardHeaderMessage());
       }
       if (error && isMissingPaymentReviewColumns(error)) {
         const { google_location_id: _review, ...withoutReview } = payload;
@@ -16074,6 +16130,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           | "monthlySalesQuota"
           | "photoUrl"
           | "photoStoragePath"
+          | "cardHeaderUrl"
+          | "cardHeaderStoragePath"
           | "googleLocationId"
           | "locked"
           | "restricted"
@@ -16265,6 +16323,74 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       return persistStaffPhoto(staffId, "", "", "Photo removed. The card falls back to initials.");
     },
     [persistStaffPhoto, state.staff],
+  );
+
+  const persistStaffCardHeader = useCallback(
+    async (staffId: string, cardHeaderUrl: string, cardHeaderStoragePath: string, message: string) => {
+      const current = state.staff.find((member) => member.id === staffId);
+      if (!current) return false;
+      if (!canEditCompany && staffId !== viewer?.id) {
+        toast.error("Only a company admin can change other accounts.");
+        return false;
+      }
+      const next: StaffMember = { ...current, cardHeaderUrl, cardHeaderStoragePath };
+      const ok = await persistStaffFields(next);
+      if (!ok) return false;
+      setState((book) => ({
+        ...book,
+        staff: book.staff.map((member) => (member.id === staffId ? next : member)),
+      }));
+      toast.success(message);
+      return true;
+    },
+    [canEditCompany, persistStaffFields, state.staff, viewer?.id],
+  );
+
+  const uploadStaffCardHeader = useCallback(
+    async (staffId: string, file: File) => {
+      const invalid = validateLogoFile(file, "image");
+      if (invalid) {
+        toast.error(invalid);
+        return false;
+      }
+      const current = state.staff.find((member) => member.id === staffId);
+      if (!current) return false;
+      if (!canEditCompany && staffId !== viewer?.id) {
+        toast.error("Only a company admin can change other accounts.");
+        return false;
+      }
+      const stored = await uploadCompanyAsset(
+        file,
+        "card-header",
+        current.cardHeaderStoragePath?.trim() ?? "",
+      );
+      if (!stored) return false;
+      return persistStaffCardHeader(
+        staffId,
+        stored.url,
+        stored.path,
+        "Header image added to their card.",
+      );
+    },
+    [canEditCompany, persistStaffCardHeader, state.staff, uploadCompanyAsset, viewer?.id],
+  );
+
+  const removeStaffCardHeader = useCallback(
+    async (staffId: string) => {
+      const current = state.staff.find((member) => member.id === staffId);
+      if (!current) return false;
+      const previousPath = current.cardHeaderStoragePath?.trim() ?? "";
+      if (previousPath) {
+        void deleteViaApi(previousPath, "company-assets").catch(() => undefined);
+      }
+      return persistStaffCardHeader(
+        staffId,
+        "",
+        "",
+        "Header image removed. This card uses the company header again.",
+      );
+    },
+    [persistStaffCardHeader, state.staff],
   );
 
   const refreshStaffInvite = useCallback(
@@ -16740,6 +16866,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       updateStaffAccount,
       uploadStaffPhoto,
       removeStaffPhoto,
+      uploadStaffCardHeader,
+      removeStaffCardHeader,
       addGoogleLocation,
       updateGoogleLocation,
       removeGoogleLocation,
@@ -16965,6 +17093,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       updateStaffAccount,
       uploadStaffPhoto,
       removeStaffPhoto,
+      uploadStaffCardHeader,
+      removeStaffCardHeader,
       addGoogleLocation,
       updateGoogleLocation,
       removeGoogleLocation,

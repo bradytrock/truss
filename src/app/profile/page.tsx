@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ErrorBanner, LoadingScreen, PageHeader } from "@/components/page-chrome";
 import { CardAnalyticsReport } from "@/components/card-analytics-report";
 import { GoogleLocationSelect } from "@/components/google-locations-settings";
+import { CardHeaderImageField } from "@/components/card-header-field";
 import { StaffPhotoField } from "@/components/staff-photo-field";
 import { ASSISTANT_NAME } from "@/lib/product";
 import { cardUrl } from "@/lib/card";
@@ -100,8 +101,20 @@ export default function ProfilePage() {
           <CardContent className="pt-4">
             <StaffPhotoField
               member={seat}
-              description="Homeowners see this at the top of your card, and it rides along when they save your contact."
+              description="Homeowners see this on your card, and it rides along when they save your contact."
             />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="border-b">
+            <CardTitle>Header image</CardTitle>
+            <CardDescription>
+              The photo across the top of your card. Leave it off to use the company header from
+              Settings. Saves on its own.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <CardHeaderImageField member={seat} />
           </CardContent>
         </Card>
         <Card>

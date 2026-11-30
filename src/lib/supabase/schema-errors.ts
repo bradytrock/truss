@@ -1371,6 +1371,18 @@ export function missingCardPhotoMessage() {
   return `Saved in this browser. Run ${CARD_PHOTOS_SQL} in the SQL editor (or a fresh bootstrap) so card logos and seat photos persist.`;
 }
 
+export const CARD_HEADER_SQL = "supabase/migrations/20261130120000_card_header_images.sql";
+
+export function isMissingCardHeaderColumns(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  return message.includes("card_header_url") || message.includes("card_header_storage_path");
+}
+
+export function missingCardHeaderMessage() {
+  return `Saved in this browser. Run ${CARD_HEADER_SQL} in the SQL editor (or a fresh bootstrap) so card header images persist.`;
+}
+
 export const PAYMENTS_REVIEWS_SQL = "supabase/migrations/20260903170000_payments_reviews.sql";
 export const GOOGLE_LOCATIONS_SQL = "supabase/migrations/20260903190000_google_locations.sql";
 

@@ -243,6 +243,13 @@ export function mapCompany(row: Pick<CompanyRow, "name"> & Partial<CompanyRow>):
     }),
     cardLogoStoragePath:
       "card_logo_storage_path" in row ? String(row.card_logo_storage_path ?? "") : "",
+    cardHeaderUrl: resolveStoredFileUrl({
+      storagePath: "card_header_storage_path" in row ? row.card_header_storage_path : "",
+      url: "card_header_url" in row ? row.card_header_url : "",
+      kind: "company-assets",
+    }),
+    cardHeaderStoragePath:
+      "card_header_storage_path" in row ? String(row.card_header_storage_path ?? "") : "",
     paymentVenmo: "payment_venmo" in row ? String(row.payment_venmo ?? "") : "",
     paymentZelle: "payment_zelle" in row ? String(row.payment_zelle ?? "") : "",
     paymentCashapp: "payment_cashapp" in row ? String(row.payment_cashapp ?? "") : "",
@@ -291,6 +298,15 @@ export function mapStaff(row: StaffRow): StaffMember {
     }),
     photoStoragePath: normalizeObjectKey(
       "photo_storage_path" in row ? String(row.photo_storage_path ?? "") : "",
+      "company-assets",
+    ),
+    cardHeaderUrl: resolveStoredFileUrl({
+      storagePath: "card_header_storage_path" in row ? row.card_header_storage_path : "",
+      url: "card_header_url" in row ? row.card_header_url : "",
+      kind: "company-assets",
+    }),
+    cardHeaderStoragePath: normalizeObjectKey(
+      "card_header_storage_path" in row ? String(row.card_header_storage_path ?? "") : "",
       "company-assets",
     ),
     googleLocationId:

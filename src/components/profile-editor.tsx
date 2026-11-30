@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { CardHeaderImageField } from "@/components/card-header-field";
 import { GoogleLocationSelect } from "@/components/google-locations-settings";
 import { NotificationSettings } from "@/components/notification-settings";
 import { PhoneInput } from "@/components/phone-input";
@@ -977,6 +978,10 @@ function CardTab({
         onCancelUpload={onCancelUpload}
         onRemove={onRemovePhoto}
       />
+      <div className="grid gap-2 border-t border-[#f0eeeb] pt-4">
+        <p className="text-sm font-medium">Header image</p>
+        <CardHeaderImageField member={member} />
+      </div>
       <div className="grid gap-1.5">
         <Label htmlFor="profile-card-slug">Card URL</Label>
         <div

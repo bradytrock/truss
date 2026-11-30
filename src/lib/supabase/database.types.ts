@@ -20,6 +20,8 @@ export type Database = {
           slug: string;
           card_logo_url: string;
           card_logo_storage_path: string;
+          card_header_url: string;
+          card_header_storage_path: string;
           payment_venmo: string;
           payment_zelle: string;
           payment_cashapp: string;
@@ -58,6 +60,8 @@ export type Database = {
           slug?: string;
           card_logo_url?: string;
           card_logo_storage_path?: string;
+          card_header_url?: string;
+          card_header_storage_path?: string;
           payment_venmo?: string;
           payment_zelle?: string;
           payment_cashapp?: string;
@@ -96,6 +100,8 @@ export type Database = {
           slug?: string;
           card_logo_url?: string;
           card_logo_storage_path?: string;
+          card_header_url?: string;
+          card_header_storage_path?: string;
           payment_venmo?: string;
           payment_zelle?: string;
           payment_cashapp?: string;
@@ -214,6 +220,8 @@ export type Database = {
           card_slug_aliases: string;
           photo_url: string;
           photo_storage_path: string;
+          card_header_url: string;
+          card_header_storage_path: string;
           google_review_url: string;
           google_location_id: string | null;
           email_signature: string;
@@ -240,6 +248,8 @@ export type Database = {
           card_slug_aliases?: string;
           photo_url?: string;
           photo_storage_path?: string;
+          card_header_url?: string;
+          card_header_storage_path?: string;
           google_review_url?: string;
           google_location_id?: string | null;
           email_signature?: string;

@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Copy, Globe, Mail, MapPin, MessageSquare, PenLine, Phone, Star, UserPlus } from "lucide-react";
+import { Globe, Mail, PenLine, Phone, Star, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { recordCardEvent, type CardEventKind } from "@/lib/card-analytics";
 import {
   cardAddressLines,
   cardCheckRow,
+  cardHeaderImage,
   cardMapsHref,
   cardWebsiteHost,
 } from "@/lib/card-display";
@@ -25,15 +26,15 @@ import { formatPhone } from "@/lib/format";
 import { paymentOptions, resolveGoogleReviewUrl, type PaymentOption, type PaymentRail } from "@/lib/payments";
 import { copyText } from "@/lib/share";
 import { socialLinks, type SocialLink } from "@/lib/social";
+import { cn } from "@/lib/utils";
 
-const RED = "#d7182a";
-const HERO = "#1a1a1c";
-const TILE = "#2a2a2d";
-const CANVAS = "#f1f0ed";
-const CARD_SHADOW = "0 1px 2px rgba(0,0,0,0.05), 0 0 0 1px rgba(0,0,0,0.04)";
+const RED = "#d71c27";
+const INK = "#1a1a1c";
+const CANVAS = "#f6f5f3";
+const CARD_SHADOW = "0 1px 2px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.05)";
 
 const PAY_MARK: Record<PaymentRail, { bg: string; mark: string }> = {
-  venmo: { bg: "#028cff", mark: "V" },
+  venmo: { bg: "#008cff", mark: "V" },
   zelle: { bg: "#6d1ed4", mark: "Z" },
   cashapp: { bg: "#00c244", mark: "$" },
   paypal: { bg: "#003087", mark: "P" },
@@ -41,34 +42,74 @@ const PAY_MARK: Record<PaymentRail, { bg: string; mark: string }> = {
 
 function CardFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-1 justify-center bg-[#e6e4e0] sm:px-4 sm:py-8">
-      <div className="flex w-full max-w-[430px] min-h-dvh flex-col bg-[#f1f0ed] sm:min-h-[720px] sm:overflow-hidden sm:rounded-[28px] sm:shadow-[0_18px_50px_rgba(0,0,0,0.14)]">
+    <div className="flex min-h-dvh flex-1 justify-center bg-[#e7e5e1] sm:px-4 sm:py-8">
+      <div className="flex w-full max-w-[420px] min-h-dvh flex-col bg-[#f6f5f3] sm:min-h-[760px] sm:overflow-hidden sm:rounded-[28px] sm:shadow-[0_18px_50px_rgba(0,0,0,0.16)]">
         {children}
       </div>
     </div>
   );
 }
 
-function LogoBand({ logo, name }: { logo: string; name: string }) {
-  if (!logo && !name) return null;
+function HeaderBand({
+  image,
+  logo,
+  name,
+}: {
+  image: string;
+  logo: string;
+  name: string;
+}) {
   return (
-    <div className="flex h-20 shrink-0 items-center justify-center bg-white px-8">
-      {logo ? (
+    <div className="relative h-[228px] overflow-hidden" style={{ background: RED }}>
+      {image ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={logo} alt={name} className="max-h-12 w-auto max-w-[220px] object-contain" />
+        <img src={image} alt="" className="absolute inset-0 size-full object-cover" />
+      ) : null}
+      <div className="relative z-10 flex items-start px-5 pt-5">
+        {logo ? (
+          <span className="inline-flex max-w-[168px] items-center rounded-lg bg-white px-2.5 py-1.5 shadow-sm">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={logo} alt={name} className="h-8 w-auto max-w-[148px] object-contain" />
+          </span>
+        ) : image ? null : (
+          <p className="max-w-[200px] text-[15px] leading-tight font-bold text-white">{name}</p>
+        )}
+      </div>
+      <svg
+        viewBox="0 0 420 72"
+        preserveAspectRatio="none"
+        className="absolute inset-x-0 bottom-0 z-10 h-[72px] w-full"
+        aria-hidden
+      >
+        <path d="M0 72 L0 40 L210 0 L420 40 L420 72 Z" fill={CANVAS} />
+      </svg>
+    </div>
+  );
+}
+
+function Portrait({ photo, initials, name }: { photo: string; initials: string; name: string }) {
+  return (
+    <div className="absolute bottom-0 left-1/2 z-20 -translate-x-1/2 translate-y-1/2">
+      {photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={photo}
+          alt={name}
+          className="size-[124px] rounded-full border-4 border-white object-cover shadow-[0_8px_24px_rgba(0,0,0,0.18)]"
+        />
       ) : (
-        <p className="text-center text-[13px] font-bold tracking-[0.16em] text-[#1a1a1c] uppercase">
-          {name}
-        </p>
+        <div className="flex size-[124px] items-center justify-center rounded-full border-4 border-white bg-[#2a2a2d] text-3xl font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.18)]">
+          {initials}
+        </div>
       )}
     </div>
   );
 }
 
-function Unavailable({ logo, name, detail }: { logo: string; name: string; detail: string }) {
+function Unavailable({ image, logo, name, detail }: { image: string; logo: string; name: string; detail: string }) {
   return (
     <CardFrame>
-      <LogoBand logo={logo} name={name} />
+      <HeaderBand image={image} logo={logo} name={name} />
       <div className="flex flex-1 flex-col items-center justify-center px-8 py-16 text-center">
         <h1 className="text-2xl font-bold tracking-tight text-[#1a1a1c]">This card isn’t available</h1>
         <p className="mt-3 max-w-xs text-sm leading-relaxed text-[#6f6f6f]">{detail}</p>
@@ -81,6 +122,7 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
   const company = card.company;
   const person = card.person;
   const headerLogo = cardHeaderLogo(company);
+  const headerImage = cardHeaderImage(company, person);
   const personSlug = person?.cardSlug ?? "";
   const viewSent = useRef(false);
   const [savingContact, setSavingContact] = useState(false);
@@ -102,6 +144,7 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
   if (!card.available || !person) {
     return (
       <Unavailable
+        image={headerImage}
         logo={headerLogo}
         name={company.name}
         detail={
@@ -127,6 +170,7 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
   const follow = socialLinks(company);
   const siteHost = cardWebsiteHost(company.website);
   const siteHref = websiteHref(company.website);
+  const roleLine = [live.title.trim(), company.name.trim()].filter(Boolean).join(" · ");
 
   async function saveContact() {
     if (savingContact) return;
@@ -148,131 +192,93 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
     }
   }
 
-  const actions: ReactNode[] = [];
-  if (call) {
-    actions.push(
-      <ActionTile key="call" href={call} tone="primary" label="Call" onClick={() => track("call")}>
-        <Phone className="size-[22px]" strokeWidth={2.25} />
-      </ActionTile>,
-    );
-  }
-  if (text) {
-    actions.push(
-      <ActionTile key="text" href={text} label="Text" onClick={() => track("text")}>
-        <MessageSquare className="size-[22px]" strokeWidth={2.25} />
-      </ActionTile>,
-    );
-  }
-  if (live.email) {
-    actions.push(
-      <ActionTile
-        key="email"
-        href={`mailto:${live.email}`}
-        label="Email"
-        onClick={() => track("email")}
-      >
-        <Mail className="size-[22px]" strokeWidth={2.25} />
-      </ActionTile>,
-    );
-  }
-  actions.push(
-    <ActionTile
-      key="save"
-      label={savingContact ? "Saving…" : "Save"}
-      disabled={savingContact}
-      onClick={() => void saveContact()}
-    >
-      <UserPlus className="size-[22px]" strokeWidth={2.25} />
-    </ActionTile>,
-  );
-
   return (
     <CardFrame>
-      <article className="flex min-h-full flex-1 flex-col">
-        <LogoBand logo={headerLogo} name={company.name} />
-        <header className="px-5 pt-8 pb-7 text-center" style={{ background: HERO }}>
-          {live.photoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={live.photoUrl}
-              alt=""
-              className="mx-auto size-[128px] rounded-full border-[3px] object-cover"
-              style={{ borderColor: RED }}
-            />
-          ) : (
-            <div
-              className="mx-auto flex size-[128px] items-center justify-center rounded-full border-[3px] text-3xl font-semibold text-white"
-              style={{ borderColor: RED, background: TILE }}
-            >
-              {live.initials}
-            </div>
-          )}
-          <h1 className="mt-6 text-[1.85rem] leading-none font-bold tracking-[0.02em] text-balance text-white uppercase">
-            {live.name}
-          </h1>
-          {live.title ? (
-            <p
-              className="mt-2.5 text-[12px] font-bold tracking-[0.18em] text-balance uppercase"
-              style={{ color: RED }}
-            >
-              {live.title}
-            </p>
-          ) : null}
-          <div
-            className="mt-6 grid gap-2"
-            style={{
-              gridTemplateColumns: `repeat(${actions.length}, minmax(0, 1fr))`,
-              // One action stays a tile. Stretching it across the hero reads as a banner.
-              ...(actions.length === 1 ? { width: 88, marginInline: "auto" } : {}),
-            }}
-          >
-            {actions}
-          </div>
-          {showPhone ? (
-            <p className="mt-4 text-[15px] font-medium tracking-wide text-white">{phoneLabel}</p>
-          ) : null}
-        </header>
+      <article className="flex min-h-full flex-1 flex-col" style={{ background: CANVAS }}>
+        <div className="relative">
+          <HeaderBand image={headerImage} logo={headerLogo} name={company.name} />
+          <Portrait photo={live.photoUrl} initials={live.initials} name={live.name} />
+        </div>
 
-        <div className="flex flex-1 flex-col px-5 pt-4 pb-8" style={{ background: CANVAS }}>
+        <div className="flex flex-1 flex-col px-5 pt-[78px] pb-8">
+          <header className="text-center">
+            <h1 className="text-[1.85rem] leading-none font-bold tracking-tight text-balance text-[#1a1a1c]">
+              {live.name}
+            </h1>
+            {roleLine ? (
+              <p className="mt-2 text-[15px] text-balance text-[#6b6b6b]">{roleLine}</p>
+            ) : null}
+            {showPhone ? (
+              <p className="mt-1.5 text-[18px] font-bold tracking-tight" style={{ color: RED }}>
+                {phoneLabel}
+              </p>
+            ) : null}
+          </header>
+
+          <div className="mt-5 grid grid-cols-2 gap-2.5">
+            {call ? (
+              <ActionButton href={call} tone="primary" label="Call" onClick={() => track("call")}>
+                <Phone className="size-5" strokeWidth={2.25} style={{ color: RED }} />
+              </ActionButton>
+            ) : null}
+            {text ? (
+              <ActionButton href={text} label="Text" onClick={() => track("text")}>
+                <MessageIcon />
+              </ActionButton>
+            ) : null}
+            {live.email ? (
+              <ActionButton href={`mailto:${live.email}`} label="Email" onClick={() => track("email")}>
+                <Mail className="size-5" strokeWidth={2.25} style={{ color: RED }} />
+              </ActionButton>
+            ) : null}
+            <ActionButton
+              label={savingContact ? "Saving…" : "Save"}
+              disabled={savingContact}
+              onClick={() => void saveContact()}
+            >
+              <UserPlus className="size-5" strokeWidth={2.25} style={{ color: RED }} />
+            </ActionButton>
+          </div>
+
           {reviewUrl ? (
             <a
               href={reviewUrl}
               target="_blank"
               rel="noreferrer"
               onClick={() => track("review")}
-              className="flex items-center gap-3 rounded-[16px] bg-white px-4 py-3.5 transition-colors hover:bg-[#fafafa]"
-              style={{ boxShadow: CARD_SHADOW }}
+              className="mt-4 flex items-center gap-3 rounded-2xl px-4 py-3.5 text-white"
+              style={{ background: INK }}
             >
               <span className="min-w-0 flex-1 text-left">
-                <span className="flex gap-0.5" aria-hidden>
-                  {Array.from({ length: 5 }, (_, index) => (
-                    <Star key={index} className="size-[18px] fill-[#e8a51d] text-[#e8a51d]" strokeWidth={0} />
-                  ))}
-                </span>
-                <span className="mt-1.5 block text-[15px] leading-tight font-bold tracking-wide text-[#1a1a1c] uppercase">
-                  How&apos;d we do?
-                </span>
-                <span className="mt-1 block text-[13px] leading-snug text-[#6f6f6f]">
-                  Leave a Google review — it takes 30 seconds.
+                <span className="block text-[16px] leading-tight font-bold">How&apos;d we do?</span>
+                <span className="mt-0.5 block text-[13px] leading-snug text-white/70">
+                  Leave a Google review in 30 seconds
                 </span>
               </span>
-              <ChevronRight className="size-5 shrink-0 text-[#c5c5c5]" />
+              <span className="flex shrink-0 gap-0.5" aria-hidden>
+                {Array.from({ length: 5 }, (_, index) => (
+                  <Star key={index} className="size-[16px] fill-[#f5b400] text-[#f5b400]" strokeWidth={0} />
+                ))}
+              </span>
             </a>
           ) : null}
 
           {payments.length > 0 || note ? (
-            <section className={reviewUrl ? "mt-5" : ""}>
-              <h2 className="px-1 text-[11px] font-semibold tracking-[0.16em] text-[#8d8d8d] uppercase">
-                Pay {company.name || "us"}
+            <section className="mt-5">
+              <h2 className="px-1 text-[11px] font-semibold tracking-[0.16em] text-[#9a9a9a] uppercase">
+                Make a payment
               </h2>
-              <ul className="mt-2.5 grid gap-2.5">
+              <ul
+                className="mt-2 overflow-hidden rounded-2xl bg-white"
+                style={{ boxShadow: CARD_SHADOW }}
+              >
                 {payments.map((option) => (
-                  <li key={option.rail}>
+                  <li key={option.rail} className="border-t border-[#f0eeeb] first:border-t-0">
                     <PaymentRow option={option} onUse={() => track("payment", option.rail)} />
                   </li>
                 ))}
                 {note ? (
-                  <li>
+                  <li className="border-t border-[#f0eeeb] first:border-t-0">
                     <NoteRow title={note.title} detail={note.detail} />
                   </li>
                 ) : null}
@@ -281,19 +287,19 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
           ) : null}
 
           {follow.length > 0 ? (
-            <ul className="mt-3 grid grid-cols-3 gap-2.5">
+            <ul className="mt-6 flex flex-wrap items-center justify-center gap-3">
               {follow.map((link) => (
                 <li key={link.key}>
                   <a
                     href={link.href}
                     target="_blank"
                     rel="noreferrer"
+                    aria-label={link.label}
                     onClick={() => track(link.key === "website" ? "website" : "social", link.key)}
-                    className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-[16px] bg-white px-2 text-[13px] font-medium text-[#1a1a1c] transition-colors hover:bg-[#fafafa]"
-                    style={{ boxShadow: CARD_SHADOW }}
+                    className="flex size-11 items-center justify-center rounded-full text-white"
+                    style={{ background: INK }}
                   >
                     <SocialGlyph network={link.key} />
-                    <span className="truncate">{link.label}</span>
                   </a>
                 </li>
               ))}
@@ -301,22 +307,13 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
           ) : null}
 
           {mapsHref ? (
-            <a
-              href={mapsHref}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-5 flex items-center gap-3 px-0.5"
-            >
-              <span
-                className="flex size-9 shrink-0 items-center justify-center rounded-full text-white"
-                style={{ background: HERO }}
-              >
-                <MapPin className="size-4" strokeWidth={2.25} />
-              </span>
-              <span className="min-w-0 text-left text-[14px] leading-snug text-[#2a2a2a]">
-                {address.street ? <span className="block">{address.street}</span> : null}
-                {address.locality ? <span className="block">{address.locality}</span> : null}
-              </span>
+            <a href={mapsHref} target="_blank" rel="noreferrer" className="mt-5 block text-center">
+              {address.street ? (
+                <span className="block text-[13px] leading-snug text-[#8a8a8a]">{address.street}</span>
+              ) : null}
+              {address.locality ? (
+                <span className="block text-[13px] leading-snug text-[#8a8a8a]">{address.locality}</span>
+              ) : null}
             </a>
           ) : null}
 
@@ -326,7 +323,8 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
               target="_blank"
               rel="noreferrer"
               onClick={() => track("website")}
-              className="mt-8 block text-center text-[11px] font-semibold tracking-[0.22em] text-[#a3a3a3] uppercase"
+              className="mt-3 block text-center text-[13px] font-bold tracking-[0.16em] uppercase"
+              style={{ color: RED }}
             >
               {siteHost}
             </a>
@@ -337,7 +335,7 @@ export function BusinessCardView({ card }: { card: SharedCardPayload }) {
   );
 }
 
-function ActionTile({
+function ActionButton({
   href,
   label,
   tone = "quiet",
@@ -352,22 +350,43 @@ function ActionTile({
   onClick?: () => void;
   children: ReactNode;
 }) {
-  const className =
-    "flex h-[74px] flex-col items-center justify-center gap-1.5 rounded-[12px] text-[13px] font-medium text-white transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white active:scale-[0.98] disabled:opacity-60";
-  const style = { background: tone === "primary" ? RED : TILE };
+  const className = cn(
+    "flex h-14 items-center justify-center gap-2 rounded-2xl text-[15px] font-semibold transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a1a1c] active:scale-[0.98] disabled:opacity-60",
+    tone === "primary"
+      ? "bg-[#171717] text-white shadow-sm"
+      : "bg-white text-[#1c1c1c] shadow-[0_1px_2px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.05)]",
+  );
+  const body = (
+    <>
+      {children}
+      <span>{label}</span>
+    </>
+  );
   if (href) {
     return (
-      <a href={href} onClick={onClick} className={className} style={style}>
-        {children}
-        <span>{label}</span>
+      <a href={href} onClick={onClick} className={className}>
+        {body}
       </a>
     );
   }
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className={className} style={style}>
-      {children}
-      <span>{label}</span>
+    <button type="button" onClick={onClick} disabled={disabled} className={className}>
+      {body}
     </button>
+  );
+}
+
+function MessageIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" aria-hidden style={{ color: RED }}>
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+        d="M5 6.5h14v9H8.5L5 18.5z"
+      />
+    </svg>
   );
 }
 
@@ -392,10 +411,7 @@ function PaymentRow({ option, onUse }: { option: PaymentOption; onUse: () => voi
   );
 
   return (
-    <div
-      className="flex items-center gap-1 rounded-[16px] bg-white py-2.5 pr-1.5 pl-3.5"
-      style={{ boxShadow: CARD_SHADOW }}
-    >
+    <div className="flex items-center gap-2 py-2.5 pr-3 pl-3.5">
       {option.href ? (
         <a
           href={option.href}
@@ -407,17 +423,16 @@ function PaymentRow({ option, onUse }: { option: PaymentOption; onUse: () => voi
           {body}
         </a>
       ) : (
-        <button type="button" onClick={copyHandle} className="flex min-w-0 flex-1 items-center gap-3">
+        <button type="button" onClick={copyHandle} className="flex min-w-0 flex-1 items-center gap-3 text-left">
           {body}
         </button>
       )}
       <button
         type="button"
         onClick={copyHandle}
-        aria-label={`Copy ${option.label}`}
-        className="flex size-10 shrink-0 items-center justify-center rounded-xl text-[#b5b5b5] hover:bg-[#f4f3f1] hover:text-[#1a1a1c]"
+        className="shrink-0 rounded-full bg-[#f3f1ee] px-3 py-1 text-[12px] font-semibold text-[#6a6a6a]"
       >
-        <Copy className="size-[18px]" />
+        Copy
       </button>
     </div>
   );
@@ -427,7 +442,7 @@ function PayMark({ rail }: { rail: PaymentRail }) {
   const mark = PAY_MARK[rail];
   return (
     <span
-      className="flex size-11 shrink-0 items-center justify-center rounded-full text-[18px] font-bold text-white"
+      className="flex size-9 shrink-0 items-center justify-center rounded-lg text-[16px] font-bold text-white"
       style={{ background: mark.bg }}
       aria-hidden
     >
@@ -438,12 +453,9 @@ function PayMark({ rail }: { rail: PaymentRail }) {
 
 function NoteRow({ title, detail }: { title: string; detail: string }) {
   return (
-    <div
-      className="flex items-center gap-3 rounded-[16px] bg-white px-3.5 py-3"
-      style={{ boxShadow: CARD_SHADOW }}
-    >
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#eceae6] text-[#5c5c5c]">
-        <PenLine className="size-5" strokeWidth={2} />
+    <div className="flex items-center gap-3 px-3.5 py-3">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#f3f1ee] text-[#5c5c5c]">
+        <PenLine className="size-[18px]" strokeWidth={2} />
       </span>
       <span className="min-w-0 text-left">
         <span className="block text-[15px] leading-tight font-semibold text-[#1a1a1c]">{title}</span>
@@ -495,6 +507,7 @@ function SocialGlyph({ network }: { network: SocialLink["key"] }) {
 export function BusinessCardMissing() {
   return (
     <Unavailable
+      image=""
       logo=""
       name=""
       detail="This person is no longer with the company, or the link is out of date."

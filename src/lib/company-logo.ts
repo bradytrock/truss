@@ -15,12 +15,12 @@ export function logoExtension(file: File) {
   return "png";
 }
 
-export function validateLogoFile(file: File) {
+export function validateLogoFile(file: File, noun = "logo") {
   if (!LOGO_TYPES.has(file.type)) {
     return "Use a PNG, JPG, WebP, or GIF.";
   }
   if (file.size > LOGO_MAX_BYTES) {
-    return "Keep the logo under 2 MB.";
+    return `Keep the ${noun} under 2 MB.`;
   }
   return null;
 }

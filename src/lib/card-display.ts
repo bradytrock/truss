@@ -32,6 +32,19 @@ export function cardAddressLines(company: {
   return { street, locality };
 }
 
+/**
+ * Header art for the red band. A person's own image wins; otherwise the company
+ * image. Blank means the card paints the brand red.
+ */
+export function cardHeaderImage(
+  company: { cardHeaderUrl?: string | null },
+  person?: { cardHeaderUrl?: string | null } | null,
+) {
+  const own = person?.cardHeaderUrl?.trim() ?? "";
+  if (own) return own;
+  return company.cardHeaderUrl?.trim() ?? "";
+}
+
 export function cardMapsHref(lines: CardAddressLines) {
   const query = [lines.street, lines.locality].filter(Boolean).join(", ");
   if (!query) return "";

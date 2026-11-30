@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import { appOrigin } from "@/lib/app-origin";
 import { cardHeaderLogo } from "@/lib/card";
-import { cardWebsiteHost } from "@/lib/card-display";
+import { cardHeaderImage, cardWebsiteHost } from "@/lib/card-display";
 import { formatPhone } from "@/lib/format";
 import { loadSharedCard } from "@/lib/share-server";
 
@@ -11,9 +11,9 @@ export const contentType = "image/png";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RED = "#d7182a";
-const HERO = "#1a1a1c";
-const PAPER = "#ffffff";
+const RED = "#d71c27";
+const INK = "#1a1a1c";
+const PAPER = "#f6f5f3";
 
 function absolutize(url: string, origin: string) {
   const trimmed = url.trim();
@@ -34,11 +34,14 @@ export default async function CardPreviewImage({
   const company = card?.company;
   const person = card?.available ? card.person : null;
   const logo = company ? absolutize(cardHeaderLogo(company), origin) : "";
+  const header = company ? absolutize(cardHeaderImage(company, person), origin) : "";
   const photo = person?.photoUrl ? absolutize(person.photoUrl, origin) : "";
   const companyName = company?.name?.trim() ?? "";
   const phone = person?.phone?.trim() ? formatPhone(person.phone) : "";
   const phoneLabel = phone === "—" ? "" : phone;
   const host = cardWebsiteHost(company?.website ?? "");
+
+  const roleLine = [person?.title?.trim(), companyName].filter(Boolean).join(" · ");
 
   return new ImageResponse(
     (
@@ -47,33 +50,33 @@ export default async function CardPreviewImage({
           width: "100%",
           height: "100%",
           display: "flex",
-          flexDirection: "column",
-          background: HERO,
+          background: PAPER,
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            height: 150,
-            background: PAPER,
-          }}
-        >
-          {logo ? (
-            <img src={logo} alt="" width={520} height={110} style={{ objectFit: "contain" }} />
+        <div style={{ width: 460, height: 630, display: "flex", background: RED }}>
+          {header ? (
+            <img src={header} alt="" width={460} height={630} style={{ objectFit: "cover" }} />
           ) : (
             <div
               style={{
+                width: 460,
+                height: 630,
                 display: "flex",
-                fontSize: 42,
-                fontWeight: 700,
-                letterSpacing: 4,
-                textTransform: "uppercase",
-                color: HERO,
+                alignItems: "center",
+                justifyContent: "center",
+                background: RED,
+                padding: 36,
               }}
             >
-              {companyName || "Digital card"}
+              {logo ? (
+                <div style={{ display: "flex", background: "#ffffff", borderRadius: 16, padding: "18px 22px" }}>
+                  <img src={logo} alt="" width={280} height={90} style={{ objectFit: "contain" }} />
+                </div>
+              ) : (
+                <div style={{ display: "flex", fontSize: 40, fontWeight: 700, color: "#ffffff" }}>
+                  {companyName || "Digital card"}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -81,55 +84,45 @@ export default async function CardPreviewImage({
           style={{
             flex: 1,
             display: "flex",
-            alignItems: "center",
+            flexDirection: "column",
             justifyContent: "center",
-            gap: 48,
-            padding: "36px 80px",
+            padding: "48px 64px",
           }}
         >
           {person && photo ? (
             <img
               src={photo}
               alt=""
-              width={250}
-              height={250}
-              style={{ objectFit: "cover", borderRadius: 125, border: `8px solid ${RED}` }}
+              width={120}
+              height={120}
+              style={{ objectFit: "cover", borderRadius: 60, border: "6px solid #ffffff" }}
             />
           ) : null}
-          <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", marginTop: person && photo ? 20 : 0, fontSize: 64, fontWeight: 700, color: INK, lineHeight: 1.05 }}>
+            {person?.name || companyName || "Card isn’t available"}
+          </div>
+          {roleLine ? (
+            <div style={{ display: "flex", marginTop: 16, fontSize: 28, color: "#6b6b6b" }}>{roleLine}</div>
+          ) : null}
+          {phoneLabel ? (
+            <div style={{ display: "flex", marginTop: 18, fontSize: 32, fontWeight: 700, color: RED }}>
+              {phoneLabel}
+            </div>
+          ) : null}
+          {host ? (
             <div
               style={{
                 display: "flex",
-                fontSize: person ? 64 : 56,
+                marginTop: 28,
+                fontSize: 22,
                 fontWeight: 700,
-                color: PAPER,
-                letterSpacing: 1,
-                textTransform: "uppercase",
+                letterSpacing: 3,
+                color: RED,
               }}
             >
-              {person?.name || companyName || "Card isn’t available"}
+              {host}
             </div>
-            {person?.title ? (
-              <div
-                style={{
-                  display: "flex",
-                  marginTop: 12,
-                  fontSize: 28,
-                  fontWeight: 700,
-                  color: RED,
-                  letterSpacing: 4,
-                  textTransform: "uppercase",
-                }}
-              >
-                {person.title}
-              </div>
-            ) : null}
-            {phoneLabel || host ? (
-              <div style={{ display: "flex", marginTop: 22, fontSize: 28, color: PAPER }}>
-                {[phoneLabel, host].filter(Boolean).join("   ·   ")}
-              </div>
-            ) : null}
-          </div>
+          ) : null}
         </div>
       </div>
     ),

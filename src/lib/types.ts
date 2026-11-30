@@ -241,6 +241,9 @@ export interface CompanySettings {
   /** Wide logo for the top of a digital card. Blank falls back to logoUrl. */
   cardLogoUrl?: string;
   cardLogoStoragePath?: string;
+  /** Photo across the top of every digital card. Blank paints the brand red. */
+  cardHeaderUrl?: string;
+  cardHeaderStoragePath?: string;
   /** Handles or profile links homeowners can pay through. */
   paymentVenmo?: string;
   paymentZelle?: string;
@@ -282,6 +285,8 @@ export const NORTHLINE_COMPANY: CompanySettings = {
   licenseNumber: "CO-GC-44821",
   cardLogoUrl: "",
   cardLogoStoragePath: "",
+  cardHeaderUrl: "",
+  cardHeaderStoragePath: "",
   paymentVenmo: "",
   paymentZelle: "",
   paymentCashapp: "",
@@ -317,6 +322,9 @@ export interface StaffMember {
   /** Headshot on the digital card. Blank falls back to initials. */
   photoUrl?: string;
   photoStoragePath?: string;
+  /** This person's header art. Blank uses the company header. */
+  cardHeaderUrl?: string;
+  cardHeaderStoragePath?: string;
   /** Which office listing their reviews go to. Null uses the default location. */
   googleLocationId?: string | null;
   /** Own sign-off. Empty means use the company default. */

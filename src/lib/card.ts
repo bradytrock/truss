@@ -15,6 +15,8 @@ export type SharedCardCompany = {
   logoUrl: string;
   /** Wide logo for the card header. Blank falls back to logoUrl. */
   cardLogoUrl: string;
+  /** Company header art. Blank paints the brand red. */
+  cardHeaderUrl: string;
   googleReviewUrl: string;
   paymentVenmo: string;
   paymentZelle: string;
@@ -36,6 +38,8 @@ export type SharedCardPerson = {
   email: string;
   phone: string;
   photoUrl: string;
+  /** This person's header art. Blank uses the company header. */
+  cardHeaderUrl: string;
   /** This seat's office listing. Blank falls back to the company link. */
   googleReviewUrl: string;
   cardSlug: string;
@@ -213,6 +217,11 @@ export function parseSharedCard(raw: unknown): SharedCardPayload | null {
       url: asString(companyRaw.cardLogoUrl).trim(),
       kind: "company-assets",
     }),
+    cardHeaderUrl: resolveStoredFileUrl({
+      storagePath: asString(companyRaw.cardHeaderStoragePath),
+      url: asString(companyRaw.cardHeaderUrl).trim(),
+      kind: "company-assets",
+    }),
     googleReviewUrl: asString(companyRaw.googleReviewUrl).trim(),
     paymentVenmo: asString(companyRaw.paymentVenmo).trim(),
     paymentZelle: asString(companyRaw.paymentZelle).trim(),
@@ -241,6 +250,11 @@ export function parseSharedCard(raw: unknown): SharedCardPayload | null {
     photoUrl: resolveStoredFileUrl({
       storagePath: asString(personRaw.photoStoragePath),
       url: asString(personRaw.photoUrl).trim(),
+      kind: "company-assets",
+    }),
+    cardHeaderUrl: resolveStoredFileUrl({
+      storagePath: asString(personRaw.cardHeaderStoragePath),
+      url: asString(personRaw.cardHeaderUrl).trim(),
       kind: "company-assets",
     }),
     googleReviewUrl: asString(personRaw.googleReviewUrl).trim(),

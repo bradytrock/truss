@@ -34,6 +34,7 @@ function CompanySettingsForm() {
     pending,
     logoBusy,
     cardLogoBusy,
+    cardHeaderBusy,
     patch,
     save,
     discard,
@@ -41,6 +42,8 @@ function CompanySettingsForm() {
     removeLogo,
     uploadCardLogo,
     removeCardLogo,
+    uploadCardHeader,
+    removeCardHeader,
   } = useCompanySettingsDraft();
 
   return (
@@ -145,8 +148,8 @@ function CompanySettingsForm() {
         <CardHeader className="border-b">
           <CardTitle>Card logo</CardTitle>
           <CardDescription>
-            Sits across the top of every digital business card. Use the wide, horizontal version of
-            the logo — it prints much larger than the one on paperwork.
+            Sits in the top-left of every digital business card, on the header. Use a horizontal
+            lockup. Blank falls back to the paperwork logo.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 pt-4">
@@ -157,7 +160,29 @@ function CompanySettingsForm() {
             onRemove={removeCardLogo}
             wide
             emptyLabel="Using the paperwork logo"
-            hint="Wide PNG with a transparent background reads best. Under 2 MB. Blank falls back to the logo above."
+            hint="Wide PNG with a transparent background reads best. Under 2 MB. Blank falls back to the logo above. Leave this blank if the header image already includes the logo."
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="border-b">
+          <CardTitle>Card header</CardTitle>
+          <CardDescription>
+            The image across the top of every digital business card, where the red band is. A
+            person’s own header, set under People, replaces this on their card.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 pt-4">
+          <LogoField
+            url={crm.company.cardHeaderUrl || form.cardHeaderUrl}
+            busy={cardHeaderBusy}
+            onPick={uploadCardHeader}
+            onRemove={removeCardHeader}
+            banner
+            pickLabel="image"
+            emptyLabel="Solid red until you add an image"
+            hint="A wide photo, about 2.4:1, fills the band. PNG, JPG, WebP, or GIF under 2 MB. The card logo sits on top of it."
           />
         </CardContent>
       </Card>

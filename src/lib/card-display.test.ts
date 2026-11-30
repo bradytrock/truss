@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cardAddressLines, cardCheckRow, cardMapsHref, cardWebsiteHost } from "./card-display.ts";
+import { cardAddressLines, cardCheckRow, cardHeaderImage, cardMapsHref, cardWebsiteHost } from "./card-display.ts";
 
 assert.equal(cardWebsiteHost("https://www.dallasroofer.com/about"), "DALLASROOFER.COM");
 assert.equal(cardWebsiteHost("dallasroofer.com"), "DALLASROOFER.COM");
@@ -33,3 +33,14 @@ assert.deepEqual(cardCheckRow("Cash or card in the office."), {
   detail: "Cash or card in the office",
 });
 assert.equal(cardCheckRow("   "), null);
+
+assert.equal(
+  cardHeaderImage({ cardHeaderUrl: "https://cdn.example/company.jpg" }, { cardHeaderUrl: "https://cdn.example/brady.jpg" }),
+  "https://cdn.example/brady.jpg",
+);
+assert.equal(
+  cardHeaderImage({ cardHeaderUrl: "https://cdn.example/company.jpg" }, { cardHeaderUrl: "  " }),
+  "https://cdn.example/company.jpg",
+);
+assert.equal(cardHeaderImage({ cardHeaderUrl: "" }, null), "");
+assert.equal(cardHeaderImage({}), "");

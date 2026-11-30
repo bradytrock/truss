@@ -17,6 +17,7 @@ export function useCompanySettingsDraft() {
   const [pending, setPending] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
   const [cardLogoBusy, setCardLogoBusy] = useState(false);
+  const [cardHeaderBusy, setCardHeaderBusy] = useState(false);
   const form = draft ?? crm.company;
   const dirty = useMemo(
     () => draft !== null && JSON.stringify(draft) !== JSON.stringify(crm.company),
@@ -102,6 +103,40 @@ export function useCompanySettingsDraft() {
     }
   }
 
+  async function uploadCardHeader(file: File) {
+    setCardHeaderBusy(true);
+    try {
+      const next = await crm.uploadCompanyLogo(file, "header");
+      if (next) {
+        setDraft((current) =>
+          current
+            ? {
+                ...current,
+                cardHeaderUrl: next.cardHeaderUrl,
+                cardHeaderStoragePath: next.cardHeaderStoragePath,
+              }
+            : null,
+        );
+      }
+    } finally {
+      setCardHeaderBusy(false);
+    }
+  }
+
+  async function removeCardHeader() {
+    setCardHeaderBusy(true);
+    try {
+      const ok = await crm.removeCompanyLogo("header");
+      if (ok) {
+        setDraft((current) =>
+          current ? { ...current, cardHeaderUrl: "", cardHeaderStoragePath: "" } : null,
+        );
+      }
+    } finally {
+      setCardHeaderBusy(false);
+    }
+  }
+
   return {
     crm,
     form,
@@ -109,6 +144,7 @@ export function useCompanySettingsDraft() {
     pending,
     logoBusy,
     cardLogoBusy,
+    cardHeaderBusy,
     patch,
     save,
     discard: () => setDraft(null),
@@ -116,6 +152,8 @@ export function useCompanySettingsDraft() {
     removeLogo,
     uploadCardLogo,
     removeCardLogo,
+    uploadCardHeader,
+    removeCardHeader,
   };
 }
 
@@ -190,8 +228,10 @@ export function LogoField({
   onPick,
   onRemove,
   wide = false,
+  banner = false,
   emptyLabel = "No logo yet",
   hint = "PNG, JPG, WebP, or GIF. Under 2 MB.",
+  pickLabel = "logo",
 }: {
   url?: string;
   busy: boolean;
@@ -199,8 +239,11 @@ export function LogoField({
   onRemove: () => Promise<void>;
   /** Preview shaped for a horizontal lockup instead of a square mark. */
   wide?: boolean;
+  /** Preview cropped the way the card header crops a photo. */
+  banner?: boolean;
   emptyLabel?: string;
   hint?: string;
+  pickLabel?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const preview = url?.trim() ?? "";
@@ -208,19 +251,24 @@ export function LogoField({
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
       <div
         className={cn(
-          "flex items-center justify-center border bg-muted/40",
-          wide ? "h-20 w-full sm:w-64" : "h-20 w-36",
+          "flex items-center justify-center overflow-hidden border bg-muted/40",
+          banner ? "aspect-[2.4/1] w-full shrink-0 bg-[#d71c27] sm:w-72" : wide ? "h-20 w-full sm:w-64" : "h-20 w-36",
         )}
       >
         {preview ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={preview}
-            alt="Company logo"
-            className={cn("object-contain", wide ? "max-h-16 max-w-60" : "max-h-16 max-w-32")}
+            alt=""
+            className={cn(
+              banner ? "size-full object-cover" : "object-contain",
+              !banner && (wide ? "max-h-16 max-w-60" : "max-h-16 max-w-32"),
+            )}
           />
         ) : (
-          <p className="px-2 text-center text-xs text-muted-foreground">{emptyLabel}</p>
+          <p className={cn("px-2 text-center text-xs", banner ? "text-white/80" : "text-muted-foreground")}>
+            {emptyLabel}
+          </p>
         )}
       </div>
       <div className="flex flex-wrap gap-2">
@@ -236,7 +284,7 @@ export function LogoField({
           }}
         />
         <Button type="button" variant="outline" disabled={busy} onClick={() => inputRef.current?.click()}>
-          {busy ? "Uploading…" : preview ? "Replace logo" : "Upload logo"}
+          {busy ? "Uploading…" : preview ? `Replace ${pickLabel}` : `Upload ${pickLabel}`}
         </Button>
         {preview ? (
           <Button type="button" variant="ghost" disabled={busy} onClick={() => void onRemove()}>
