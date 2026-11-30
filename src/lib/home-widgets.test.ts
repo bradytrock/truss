@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   HOME_TEMPLATES,
   HOME_WIDGETS,
+  activeHomeTemplate,
   addHomeWidget,
   availableHomeWidgets,
   defaultHomeLayout,
@@ -59,6 +60,9 @@ function memoryStore() {
   assert.equal(added.widgets.at(-1)?.size, "S");
   assert.equal(addHomeWidget(added, "hotSignals"), added, "adding twice is a no-op");
   assert.equal(homeViewLabel(added), "Custom");
+  assert.equal(activeHomeTemplate(base.widgets), "production");
+  assert.equal(activeHomeTemplate(added.widgets), null, "custom layouts highlight no template");
+  assert.equal(activeHomeTemplate([]), "blank");
 
   const removed = removeHomeWidget(added, "thisWeek");
   assert.ok(!removed.widgets.some((widget) => widget.id === "thisWeek"));

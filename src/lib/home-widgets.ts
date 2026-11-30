@@ -434,6 +434,13 @@ export function matchingTemplate(widgets: HomeWidgetPlacement[]): HomeTemplateId
   return "blank";
 }
 
+/** Template to highlight in the UI: null for a custom layout, "blank" only when empty. */
+export function activeHomeTemplate(widgets: HomeWidgetPlacement[]): HomeTemplateId | null {
+  const matched = matchingTemplate(widgets);
+  if (matched === "blank" && widgets.length > 0) return null;
+  return matched;
+}
+
 export function sameWidgets(left: HomeWidgetPlacement[], right: HomeWidgetPlacement[]) {
   if (left.length !== right.length) return false;
   return left.every((item, index) => item.id === right[index]?.id && item.size === right[index]?.size);

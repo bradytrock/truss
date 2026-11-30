@@ -50,6 +50,7 @@ import {
   filterHomeLibrary,
   homeLayoutScopesFor,
   homeViewLabel,
+  activeHomeTemplate,
   homeWidget,
   homeWidgetSizeClass,
   loadHomeLayout,
@@ -166,7 +167,7 @@ export function HomeDashboard({
                 {HOME_TEMPLATES.map((template) => (
                   <DropdownMenuItem key={template.id} onClick={() => chooseTemplate(template.id)}>
                     <span className="flex-1">{template.label}</span>
-                    {matchingTemplate(layout.widgets) === template.id ? <Check className="size-3.5" /> : null}
+                    {activeHomeTemplate(layout.widgets) === template.id ? <Check className="size-3.5" /> : null}
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuSeparator />
@@ -187,7 +188,7 @@ export function HomeDashboard({
       {editing && draft ? (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
-            <TemplateRow active={matchingTemplate(draft.widgets)} onChoose={chooseTemplate} />
+            <TemplateRow active={activeHomeTemplate(draft.widgets)} onChoose={chooseTemplate} />
             <EditGrid
               layout={draft}
               onChange={setDraft}
@@ -385,7 +386,7 @@ function EditBar({
 const darkGhost =
   "inline-flex h-8 items-center rounded-lg bg-white/10 px-3 text-[13px] font-medium text-white hover:bg-white/20";
 
-function TemplateRow({ active, onChoose }: { active: HomeTemplateId; onChoose: (id: HomeTemplateId) => void }) {
+function TemplateRow({ active, onChoose }: { active: HomeTemplateId | null; onChoose: (id: HomeTemplateId) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="mr-1 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Start from a template</span>
@@ -493,8 +494,8 @@ function EditCard({
         >
           <GripVertical className="size-4" />
         </button>
-        <p className="min-w-0 flex-1 truncate text-[14px] font-semibold text-foreground">{definition.label}</p>
-        <div className="flex items-center gap-1.5">
+        <p className="min-w-[8rem] flex-1 truncate text-[14px] font-semibold text-foreground">{definition.label}</p>
+        <div className="flex items-center gap-1.5 pl-9 sm:pl-0">
           <div className="inline-flex rounded-lg bg-muted p-0.5" role="group" aria-label={`${definition.label} size`}>
             {HOME_WIDGET_SIZES.map((size) => {
               const allowed = definition.sizes.includes(size);
