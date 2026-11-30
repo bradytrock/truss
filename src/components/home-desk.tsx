@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { Sparkles, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { formatCurrency, formatCurrencyFull } from "@/lib/format";
-import { HomeActivity } from "@/components/home-activity";
-import type { HomeActivityFeed } from "@/lib/home-activity";
+import { formatCurrencyFull } from "@/lib/format";
 import type { DeskAction, DeskBadge, HomeDeskModel, HomeDeskRow } from "@/lib/home-desk";
 import { digitsOnly } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -31,23 +29,23 @@ const BAR_CLASS: Record<HomeDeskModel["stages"][number]["tone"], string> = {
 
 type FilterId = "all" | "calls" | "reviews" | "money";
 
-export function HomeDesk({
-  desk,
-  activity,
-  busyId,
-  onCompleteTask,
-  onClearRow,
-  onReturning,
-  onJobCode,
-}: {
-  desk: HomeDeskModel;
-  activity: HomeActivityFeed;
+export type NeedsYouHandlers = {
   busyId?: string | null;
   onCompleteTask: (taskId: string) => void;
   onClearRow: (row: { id: string; title: string; relatedId: string }) => void;
   onReturning: (noticeId: string, decision: "take" | "decline" | "dismiss" | "reassigned" | "kept") => void;
   onJobCode: (jobId: string, decision: "redo" | "keep" | "change", code?: string) => void;
-}) {
+};
+
+/** Callbacks, overdue tasks, reviews and approvals — the list body without its card. */
+export function NeedsYouBody({
+  desk,
+  busyId,
+  onCompleteTask,
+  onClearRow,
+  onReturning,
+  onJobCode,
+}: { desk: HomeDeskModel } & NeedsYouHandlers) {
   const [filter, setFilter] = useState<FilterId>("all");
   const [expanded, setExpanded] = useState(false);
   const [changingJobId, setChangingJobId] = useState<string | null>(null);
@@ -55,7 +53,6 @@ export function HomeDesk({
   const filtered = desk.rows.filter((row) => filter === "all" || row.buckets.includes(filter));
   const visible = expanded ? filtered : filtered.slice(0, PREVIEW);
   const hidden = filtered.slice(PREVIEW);
-  const maxStage = Math.max(...desk.stages.map((stage) => stage.value), 1);
 
   function choose(next: FilterId) {
     setFilter(next);
@@ -63,212 +60,221 @@ export function HomeDesk({
   }
 
   return (
-    <div className="space-y-4">
-      <header>
-        <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-          <Sparkles className="size-3.5 text-primary" />
-          {desk.briefLabel}
-        </p>
-        <h1 className="mt-1 font-heading text-[2.35rem] leading-none font-normal tracking-tight text-foreground sm:text-[2.7rem]">
-          {desk.greeting}
-        </h1>
-      </header>
-
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(18rem,0.82fr)]">
-        <section className="rounded-2xl bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.08)]">
-          <div className="px-5 pt-5 pb-3">
-            <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Needs you today</h2>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">
-              Your callbacks, overdue tasks, reviews and approvals — most urgent first.
-            </p>
-            <div className="mt-3 inline-flex flex-wrap rounded-full bg-muted p-0.5 text-[12.5px]">
-              <FilterChip active={filter === "all"} onClick={() => choose("all")}>
-                All {desk.counts.all}
-              </FilterChip>
-              <FilterChip active={filter === "calls"} onClick={() => choose("calls")}>
-                Calls {desk.counts.calls}
-              </FilterChip>
-              <FilterChip active={filter === "reviews"} onClick={() => choose("reviews")}>
-                Reviews {desk.counts.reviews}
-              </FilterChip>
-              <FilterChip active={filter === "money"} onClick={() => choose("money")}>
-                Money {desk.counts.money}
-              </FilterChip>
-            </div>
-          </div>
-          {visible.length === 0 ? (
-            <p className="border-t border-black/5 px-5 py-8 text-sm text-muted-foreground">Nothing in this list.</p>
-          ) : (
-            <ul>
-              {visible.map((row) => (
-                <li key={row.id} className="border-t border-black/5 px-4 py-3 sm:px-5">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <span
-                      className={cn(
-                        "w-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.08em]",
-                        BADGE_CLASS[row.badge],
-                      )}
-                    >
-                      {row.badge}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      {row.titleHref ? (
-                        <Link href={row.titleHref} className="block truncate text-[14px] font-semibold text-foreground hover:underline">
-                          {row.title}
-                        </Link>
-                      ) : (
-                        <p className="truncate text-[14px] font-semibold text-foreground">{row.title}</p>
-                      )}
-                      {row.detail ? <p className="truncate text-[12.5px] text-muted-foreground">{row.detail}</p> : null}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      <span
-                        className={cn(
-                          "text-[12.5px]",
-                          row.statusTone === "late" ? "font-medium text-primary" : "text-muted-foreground",
-                        )}
-                      >
-                        {row.status}
-                      </span>
-                      <RowActions
-                        row={row}
-                        busyId={busyId}
-                        onCompleteTask={onCompleteTask}
-                        onClearRow={onClearRow}
-                        onReturning={onReturning}
-                        onJobCode={onJobCode}
-                        changingJobId={changingJobId}
-                        onStartChange={(jobId, suggested) => {
-                          setChangingJobId(jobId);
-                          setChangeCode(suggested);
-                        }}
-                      />
-                    </div>
-                  </div>
-                  {changingJobId && row.actions.some((action) => action.type === "change-code" && action.jobId === changingJobId) ? (
-                    <form
-                      className="mt-2 flex flex-wrap items-center gap-2 sm:pl-[6.2rem]"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        if (!changeCode.trim()) return;
-                        onJobCode(changingJobId, "change", changeCode.trim());
-                        setChangingJobId(null);
-                      }}
-                    >
-                      <Input
-                        value={changeCode}
-                        onChange={(event) => setChangeCode(event.target.value)}
-                        aria-label="New job code"
-                        className="h-8 w-40"
-                      />
-                      <button type="submit" className={solidButton} disabled={!changeCode.trim() || busyId === changingJobId}>
-                        Save code
-                      </button>
-                      <button type="button" className={ghostButton} onClick={() => setChangingJobId(null)}>
-                        Cancel
-                      </button>
-                    </form>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="flex items-center gap-3 border-t border-black/5 px-5 py-3 text-[13px]">
-            {hidden.length > 0 ? (
-              <button type="button" className="font-medium text-primary hover:underline" onClick={() => setExpanded(true)}>
-                Show {hidden.length} more{hidden.every((row) => row.badge === "CALLBACK") ? " callbacks" : ""}
-              </button>
-            ) : expanded && filtered.length > PREVIEW ? (
-              <button type="button" className="font-medium text-muted-foreground hover:underline" onClick={() => setExpanded(false)}>
-                Show less
-              </button>
-            ) : (
-              <span />
-            )}
-            <Link href="/tasks" className="text-muted-foreground hover:text-foreground hover:underline">
-              All tasks
-            </Link>
-          </div>
-        </section>
-
-        <TodayCard desk={desk} />
+    <>
+      <div className="px-5 pb-3">
+        <div className="inline-flex flex-wrap rounded-full bg-muted p-0.5 text-[12.5px]">
+          <FilterChip active={filter === "all"} onClick={() => choose("all")}>
+            All {desk.counts.all}
+          </FilterChip>
+          <FilterChip active={filter === "calls"} onClick={() => choose("calls")}>
+            Calls {desk.counts.calls}
+          </FilterChip>
+          <FilterChip active={filter === "reviews"} onClick={() => choose("reviews")}>
+            Reviews {desk.counts.reviews}
+          </FilterChip>
+          <FilterChip active={filter === "money"} onClick={() => choose("money")}>
+            Money {desk.counts.money}
+          </FilterChip>
+        </div>
       </div>
+      {visible.length === 0 ? (
+        <p className="border-t border-black/5 px-5 py-8 text-sm text-muted-foreground">Nothing in this list.</p>
+      ) : (
+        <ul>
+          {visible.map((row) => (
+            <DeskRow
+              key={row.id}
+              row={row}
+              busyId={busyId}
+              onCompleteTask={onCompleteTask}
+              onClearRow={onClearRow}
+              onReturning={onReturning}
+              onJobCode={onJobCode}
+              changingJobId={changingJobId}
+              changeCode={changeCode}
+              onChangeCode={setChangeCode}
+              onStartChange={(jobId, suggested) => {
+                setChangingJobId(jobId);
+                setChangeCode(suggested);
+              }}
+              onStopChange={() => setChangingJobId(null)}
+            />
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-3 border-t border-black/5 px-5 py-3 text-[13px]">
+        {hidden.length > 0 ? (
+          <button type="button" className="font-medium text-primary hover:underline" onClick={() => setExpanded(true)}>
+            Show {hidden.length} more{hidden.every((row) => row.badge === "CALLBACK") ? " callbacks" : ""}
+          </button>
+        ) : expanded && filtered.length > PREVIEW ? (
+          <button type="button" className="font-medium text-muted-foreground hover:underline" onClick={() => setExpanded(false)}>
+            Show less
+          </button>
+        ) : (
+          <span />
+        )}
+        <Link href="/tasks" className="text-muted-foreground hover:text-foreground hover:underline">
+          All tasks
+        </Link>
+      </div>
+    </>
+  );
+}
 
-      <section>
-        <div className="mb-2 flex items-baseline justify-between px-1">
-          <h2 className="text-[15px] font-semibold tracking-tight text-foreground">{desk.monthLabel}</h2>
-          <Link href="/reports" className="text-[13px] font-medium text-primary hover:underline">
-            Open reports
-          </Link>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            label="Signed this month"
-            value={formatCurrency(desk.signed.amount)}
-            hint={`${desk.signed.count} contract${desk.signed.count === 1 ? "" : "s"}${desk.signed.count ? ` · avg ${formatCurrency(desk.signed.avg)}` : ""}`}
-          >
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-foreground" style={{ width: `${desk.signed.percent}%` }} />
-            </div>
-            <p className="mt-2 text-[12.5px] text-muted-foreground">
-              {desk.signed.quota > 0 ? (
-                <>
-                  {desk.signed.percent}% of {formatCurrency(desk.signed.quota)} goal · {desk.signed.daysLeft} days left
-                </>
-              ) : (
-                <Link href="/settings" className="font-medium text-primary hover:underline">
-                  Set a monthly goal
-                </Link>
-              )}
-            </p>
-          </StatCard>
-          <StatCard
-            label="Proposals out"
-            value={String(desk.proposals.count)}
-            hint={desk.proposals.count ? `${formatCurrencyFull(desk.proposals.amount)} unsigned` : "Nothing waiting on a signature"}
-          >
-            {desk.proposals.count > 0 ? (
-              <Link href="/estimates" className="mt-3 inline-block text-[13px] font-medium text-primary hover:underline">
-                Nudge all {desk.proposals.count} →
+/** Rows of the money bucket only: approvals, items sent back, proposals to nudge. */
+export function MoneyQueueBody({
+  desk,
+  busyId,
+  onCompleteTask,
+  onClearRow,
+  onReturning,
+  onJobCode,
+}: { desk: HomeDeskModel } & NeedsYouHandlers) {
+  const rows = moneyQueueRows(desk);
+  if (rows.length === 0) {
+    return <p className="px-5 py-8 text-sm text-muted-foreground">Nothing waiting on approval.</p>;
+  }
+  return (
+    <ul>
+      {rows.map((row) => (
+        <li key={row.id} className="flex items-center gap-3 border-t border-black/5 px-5 py-3 first:border-t-0">
+          <div className="min-w-0 flex-1">
+            {row.titleHref ? (
+              <Link href={row.titleHref} className="block truncate text-[14px] font-semibold text-foreground hover:underline">
+                {row.title}
               </Link>
-            ) : null}
-          </StatCard>
-          <StatCard
-            label="Open leads"
-            value={String(desk.leads.count)}
-            hint={desk.leads.value > 0 ? `${formatCurrencyFull(desk.leads.value)} estimated` : "No estimated value yet"}
-          >
-            {desk.leads.sources ? <p className="mt-3 text-[12.5px] text-muted-foreground">{desk.leads.sources}</p> : null}
-          </StatCard>
-          <StatCard
-            label="Active jobs"
-            value={String(desk.jobs.count)}
-            hint={`${desk.jobs.precon} precon · ${desk.jobs.inProgress} in progress · ${desk.jobs.punch} punch list`}
-          >
-            {desk.jobs.missingContract > 0 ? (
-              <p className="mt-3 text-[12.5px] font-medium text-primary">
-                {desk.jobs.missingContract} missing a contract value
-              </p>
             ) : (
-              <p className="mt-3 text-[12.5px] text-muted-foreground">Contract values are linked</p>
+              <p className="truncate text-[14px] font-semibold text-foreground">{row.title}</p>
             )}
-          </StatCard>
-        </div>
-      </section>
-
-      <section className="rounded-2xl bg-white px-5 py-5 shadow-[0_0_0_1px_rgba(0,0,0,0.08)]">
-        <div className="flex items-baseline justify-between gap-3">
-          <div>
-            <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Pipeline by stage</h2>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">
-              Unweighted contract value. Jobs without a contract use their live proposal.
-            </p>
+            {row.detail ? <p className="truncate text-[12.5px] text-muted-foreground">{row.detail}</p> : null}
           </div>
-          <Link href="/jobs" className="shrink-0 text-[13px] font-medium text-primary hover:underline">
-            Open board
-          </Link>
+          <RowActions
+            row={{ ...row, actions: row.actions.filter((action) => action.type !== "done" && action.type !== "clear").slice(-1) }}
+            busyId={busyId}
+            onCompleteTask={onCompleteTask}
+            onClearRow={onClearRow}
+            onReturning={onReturning}
+            onJobCode={onJobCode}
+            changingJobId={null}
+            onStartChange={() => undefined}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function moneyQueueRows(desk: HomeDeskModel) {
+  return desk.rows.filter((row) => row.buckets.includes("money") || row.id.startsWith("acct-"));
+}
+
+function DeskRow({
+  row,
+  busyId,
+  onCompleteTask,
+  onClearRow,
+  onReturning,
+  onJobCode,
+  changingJobId,
+  changeCode,
+  onChangeCode,
+  onStartChange,
+  onStopChange,
+}: {
+  row: HomeDeskRow;
+  changingJobId: string | null;
+  changeCode: string;
+  onChangeCode: (value: string) => void;
+  onStartChange: (jobId: string, suggested: string) => void;
+  onStopChange: () => void;
+} & NeedsYouHandlers) {
+  return (
+    <li className="border-t border-black/5 px-4 py-3 sm:px-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <span
+          className={cn(
+            "w-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.08em]",
+            BADGE_CLASS[row.badge],
+          )}
+        >
+          {row.badge}
+        </span>
+        <div className="min-w-0 flex-1">
+          {row.titleHref ? (
+            <Link href={row.titleHref} className="block truncate text-[14px] font-semibold text-foreground hover:underline">
+              {row.title}
+            </Link>
+          ) : (
+            <p className="truncate text-[14px] font-semibold text-foreground">{row.title}</p>
+          )}
+          {row.detail ? <p className="truncate text-[12.5px] text-muted-foreground">{row.detail}</p> : null}
         </div>
-        <ul className="mt-4 space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <span
+            className={cn(
+              "text-[12.5px]",
+              row.statusTone === "late" ? "font-medium text-primary" : "text-muted-foreground",
+            )}
+          >
+            {row.status}
+          </span>
+          <RowActions
+            row={row}
+            busyId={busyId}
+            onCompleteTask={onCompleteTask}
+            onClearRow={onClearRow}
+            onReturning={onReturning}
+            onJobCode={onJobCode}
+            changingJobId={changingJobId}
+            onStartChange={onStartChange}
+          />
+        </div>
+      </div>
+      {changingJobId && row.actions.some((action) => action.type === "change-code" && action.jobId === changingJobId) ? (
+        <form
+          className="mt-2 flex flex-wrap items-center gap-2 sm:pl-[6.2rem]"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!changeCode.trim()) return;
+            onJobCode(changingJobId, "change", changeCode.trim());
+            onStopChange();
+          }}
+        >
+          <Input
+            value={changeCode}
+            onChange={(event) => onChangeCode(event.target.value)}
+            aria-label="New job code"
+            className="h-8 w-40"
+          />
+          <button type="submit" className={solidButton} disabled={!changeCode.trim() || busyId === changingJobId}>
+            Save code
+          </button>
+          <button type="button" className={ghostButton} onClick={onStopChange}>
+            Cancel
+          </button>
+        </form>
+      ) : null}
+    </li>
+  );
+}
+
+/** Unweighted contract value per board column. */
+export function PipelineStagesBody({ desk, compact = false }: { desk: HomeDeskModel; compact?: boolean }) {
+  const maxStage = Math.max(...desk.stages.map((stage) => stage.value), 1);
+  return (
+    <div className="px-5 pb-5">
+      {compact ? (
+        <ul className="space-y-2">
+          {desk.stages.map((stage) => (
+            <li key={stage.id} className="flex items-center justify-between gap-3 text-[13px]">
+              <span className="text-foreground/80">{stage.label}</span>
+              <span className="font-semibold tabular-nums text-foreground">{formatCurrencyFull(stage.value)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="space-y-2.5">
           {desk.stages.map((stage) => (
             <li key={stage.id} className="grid grid-cols-[7.5rem_minmax(0,1fr)_5.5rem] items-center gap-3 text-[13px] sm:grid-cols-[8.5rem_minmax(0,1fr)_6.5rem]">
               <span className="text-foreground/80">{stage.label}</span>
@@ -284,93 +290,87 @@ export function HomeDesk({
             </li>
           ))}
         </ul>
-        {desk.pipelineWarning ? (
-          <div className="mt-4 flex flex-col gap-2 rounded-xl bg-[#fbf4e8] px-3 py-2.5 text-[13px] text-[#6d5330] sm:flex-row sm:items-center">
-            <TriangleAlert className="size-4 shrink-0 text-[#b5812f]" />
-            <p className="min-w-0 flex-1">{desk.pipelineWarning.text}</p>
-            <Link href={desk.pipelineWarning.href} className="shrink-0 font-semibold text-primary hover:underline">
-              {desk.pipelineWarning.action} →
-            </Link>
-          </div>
-        ) : null}
-      </section>
-
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.95fr)]">
-        <section className="rounded-2xl bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.08)]">
-          <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
-            <div>
-              <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Jobs needing attention</h2>
-              <p className="mt-0.5 text-[13px] text-muted-foreground">
-                Missing data, possible duplicates and mismatches. Every job lives in Jobs.
-              </p>
-            </div>
-            <Link href="/jobs" className="shrink-0 text-[13px] font-medium text-primary hover:underline">
-              All jobs
-            </Link>
-          </div>
-          {desk.attention.length === 0 ? (
-            <p className="border-t border-black/5 px-5 py-8 text-sm text-muted-foreground">No duplicates, missing addresses, or customer mismatches.</p>
-          ) : (
-            <div className="overflow-x-auto border-t border-black/5">
-              <table className="w-full min-w-[40rem] text-left text-[13px]">
-                <thead className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                  <tr>
-                    <th className="px-5 py-2 font-semibold">Job</th>
-                    <th className="px-2 py-2 font-semibold">Stage</th>
-                    <th className="px-2 py-2 font-semibold">Issue</th>
-                    <th className="px-2 py-2 font-semibold">PM</th>
-                    <th className="px-5 py-2 font-semibold" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {desk.attention.map((row) => (
-                    <tr key={row.id} className="border-t border-black/5 align-middle">
-                      <td className="px-5 py-3">
-                        <Link href={row.href} className="font-semibold text-foreground hover:underline">
-                          {row.title}
-                          {row.missingAddress ? <span className="font-medium text-primary"> (no address)</span> : null}
-                        </Link>
-                        {row.code ? <div className="text-[12px] text-muted-foreground">{row.code}</div> : null}
-                      </td>
-                      <td className="px-2 py-3">
-                        <span className="inline-flex whitespace-nowrap rounded-full border border-black/10 px-2 py-0.5 text-[12px] text-foreground/80">
-                          {row.stage}
-                        </span>
-                      </td>
-                      <td className="px-2 py-3 text-primary">{row.issue}</td>
-                      <td className="px-2 py-3 whitespace-nowrap text-foreground/80">{row.pm}</td>
-                      <td className="px-5 py-3 text-right">
-                        {row.action.type === "link" ? (
-                          <Link href={row.action.href} className={ghostButton}>
-                            {row.action.label}
-                          </Link>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <HomeActivity feed={activity} />
-      </div>
+      )}
+      {desk.pipelineWarning ? (
+        <div className="mt-4 flex flex-col gap-2 rounded-xl bg-[#fbf4e8] px-3 py-2.5 text-[13px] text-[#6d5330] sm:flex-row sm:items-center">
+          <TriangleAlert className="size-4 shrink-0 text-[#b5812f]" />
+          <p className="min-w-0 flex-1">{desk.pipelineWarning.text}</p>
+          <Link href={desk.pipelineWarning.href} className="shrink-0 font-semibold text-primary hover:underline">
+            {desk.pipelineWarning.action} →
+          </Link>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function TodayCard({ desk }: { desk: HomeDeskModel }) {
+/** Missing data, possible duplicates and mismatches. */
+export function AttentionTableBody({ desk, limit }: { desk: HomeDeskModel; limit?: number }) {
+  const rows = limit ? desk.attention.slice(0, limit) : desk.attention;
+  const more = desk.attention.length - rows.length;
+  if (desk.attention.length === 0) {
+    return <p className="px-5 py-8 text-sm text-muted-foreground">No duplicates, missing addresses, or customer mismatches.</p>;
+  }
   return (
-    <section className="rounded-2xl bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.08)]">
-      <div className="flex items-baseline justify-between px-5 pt-5 pb-2">
-        <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Today</h2>
-        <Link href="/calendar" className="text-[13px] font-medium text-primary hover:underline">
-          Calendar
-        </Link>
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[40rem] text-left text-[13px]">
+          <thead className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+            <tr>
+              <th className="px-5 py-2 font-semibold">Job</th>
+              <th className="px-2 py-2 font-semibold">Stage</th>
+              <th className="px-2 py-2 font-semibold">Issue</th>
+              <th className="px-2 py-2 font-semibold">PM</th>
+              <th className="px-5 py-2 font-semibold" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id} className="border-t border-black/5 align-middle">
+                <td className="px-5 py-3">
+                  <Link href={row.href} className="font-semibold text-foreground hover:underline">
+                    {row.title}
+                    {row.missingAddress ? <span className="font-medium text-primary"> (no address)</span> : null}
+                  </Link>
+                  {row.code ? <div className="text-[12px] text-muted-foreground">{row.code}</div> : null}
+                </td>
+                <td className="px-2 py-3">
+                  <span className="inline-flex whitespace-nowrap rounded-full border border-black/10 px-2 py-0.5 text-[12px] text-foreground/80">
+                    {row.stage}
+                  </span>
+                </td>
+                <td className="px-2 py-3 text-primary">{row.issue}</td>
+                <td className="px-2 py-3 whitespace-nowrap text-foreground/80">{row.pm}</td>
+                <td className="px-5 py-3 text-right">
+                  {row.action.type === "link" ? (
+                    <Link href={row.action.href} className={ghostButton}>
+                      {row.action.label}
+                    </Link>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
+      {more > 0 ? (
+        <p className="border-t border-black/5 px-5 py-3 text-[13px] text-muted-foreground">
+          +{more} more ·{" "}
+          <Link href="/jobs" className="font-medium text-primary hover:underline">
+            All jobs
+          </Link>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** Earlier, now, upcoming and tomorrow — the agenda body without its card. */
+export function TodayBody({ desk }: { desk: HomeDeskModel }) {
+  return (
+    <>
       {desk.earlier.length > 0 ? (
-        <div className="px-5 pt-2">
+        <div className="px-5 pt-1">
           <p className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Earlier</p>
           <ul className="mt-2 space-y-3">
             {desk.earlier.map((event) => (
@@ -379,7 +379,7 @@ function TodayCard({ desk }: { desk: HomeDeskModel }) {
           </ul>
         </div>
       ) : null}
-      <p className="mx-5 mt-4 flex items-center gap-2 text-[12px] font-semibold tracking-wide text-primary">
+      <p className="mx-5 mt-3 flex items-center gap-2 text-[12px] font-semibold tracking-wide text-primary">
         <span className="size-1.5 rounded-full bg-primary" />
         {desk.nowLabel}
       </p>
@@ -415,7 +415,7 @@ function TodayCard({ desk }: { desk: HomeDeskModel }) {
       ) : (
         <div className="h-4" />
       )}
-    </section>
+    </>
   );
 }
 
@@ -439,28 +439,7 @@ function EventLine({
   );
 }
 
-function StatCard({
-  label,
-  value,
-  hint,
-  children,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-36 flex-col rounded-2xl bg-white p-4 shadow-[0_0_0_1px_rgba(0,0,0,0.08)]">
-      <p className="text-[13px] text-muted-foreground">{label}</p>
-      <p className="mt-2 text-[2rem] leading-none font-semibold tracking-tight text-foreground tabular-nums">{value}</p>
-      <p className="mt-1 text-[12.5px] text-muted-foreground">{hint}</p>
-      <div className="mt-auto">{children}</div>
-    </div>
-  );
-}
-
-function FilterChip({
+export function FilterChip({
   active,
   onClick,
   children,
@@ -629,7 +608,7 @@ function actionSolid(action: DeskAction) {
   return "solid" in action && Boolean(action.solid);
 }
 
-const solidButton =
+export const solidButton =
   "inline-flex h-7 items-center rounded-lg bg-foreground px-2.5 text-[12.5px] font-medium whitespace-nowrap text-white no-underline hover:bg-black disabled:opacity-50";
-const ghostButton =
+export const ghostButton =
   "inline-flex h-7 items-center rounded-lg border border-black/10 bg-white px-2.5 text-[12.5px] font-medium whitespace-nowrap text-foreground no-underline hover:bg-muted disabled:opacity-50";

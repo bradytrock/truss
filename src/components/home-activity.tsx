@@ -62,7 +62,7 @@ const ICON_CLASS: Record<HomeActivityIcon, string> = {
   work: "bg-[#f3f4f6] text-[#4e5460]",
 };
 
-export function HomeActivity({ feed }: { feed: HomeActivityFeed }) {
+export function HomeActivity({ feed, embedded = false }: { feed: HomeActivityFeed; embedded?: boolean }) {
   const [filter, setFilter] = useState<HomeActivityFilter>("all");
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveFilter, setArchiveFilter] = useState<HomeActivityFilter>("all");
@@ -84,26 +84,37 @@ export function HomeActivity({ feed }: { feed: HomeActivityFeed }) {
     setArchiveOpen(true);
   }
 
+  const Wrapper = embedded ? "div" : "section";
+
   return (
-    <section id="recent-activity" className="rounded-2xl bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.08)]">
-      <div className="px-5 pt-5">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-foreground">
-            Recent activity
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#f2fcf4] px-2 py-0.5 text-[12px] font-medium text-[#3f613a]">
-              <span className="size-1.5 rounded-full bg-[#649d56]" />
-              Live
-            </span>
-          </h2>
-          <button type="button" onClick={() => openArchive("all")} className="shrink-0 text-[13px] font-medium text-[#474fcf] hover:underline">
+    <Wrapper id="recent-activity" className={embedded ? undefined : "rounded-2xl bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.08)]"}>
+      {embedded ? (
+        <div className="flex items-start justify-between gap-3 px-5">
+          <FilterChips value={filter} counts={feed.counts} onChange={setFilter} />
+          <button type="button" onClick={() => openArchive("all")} className="shrink-0 pt-1 text-[13px] font-medium text-[#474fcf] hover:underline">
             View all
           </button>
         </div>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">Calls, texts, inspections and job progress</p>
-        <div className="mt-3">
-          <FilterChips value={filter} counts={feed.counts} onChange={setFilter} />
+      ) : (
+        <div className="px-5 pt-5">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-foreground">
+              Recent activity
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#f2fcf4] px-2 py-0.5 text-[12px] font-medium text-[#3f613a]">
+                <span className="size-1.5 rounded-full bg-[#649d56]" />
+                Live
+              </span>
+            </h2>
+            <button type="button" onClick={() => openArchive("all")} className="shrink-0 text-[13px] font-medium text-[#474fcf] hover:underline">
+              View all
+            </button>
+          </div>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">Calls, texts, inspections and job progress</p>
+          <div className="mt-3">
+            <FilterChips value={filter} counts={feed.counts} onChange={setFilter} />
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="px-4 pt-4 pb-2">
         <ActivitySections days={preview.days} empty={feed.counts.all === 0 ? "Nothing logged yet." : "Nothing in this list."} />
@@ -179,7 +190,7 @@ export function HomeActivity({ feed }: { feed: HomeActivityFeed }) {
           <ActivitySections days={archive.days} empty={archiveEmpty(feed, mode, day, from, to)} />
         </DialogContent>
       </Dialog>
-    </section>
+    </Wrapper>
   );
 }
 

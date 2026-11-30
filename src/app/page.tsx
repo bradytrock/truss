@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BdRoiPanel } from "@/components/bd-roi";
-import { HomeDesk } from "@/components/home-desk";
+import { HomeDashboard } from "@/components/home-dashboard";
+import type { HomeWidgetData } from "@/components/home-widgets";
 import { AutomationConfirmations } from "@/components/automation-confirmations";
 import { FirstWeek } from "@/components/first-week";
 import { HomeOnboarding } from "@/components/home-onboarding";
@@ -205,24 +205,43 @@ export default function HomePage() {
 
   const hasLeads = crm.opportunities.length > 0;
   const showBd = Boolean(crm.viewer && isBusinessDevelopment(crm.viewer.role));
+  const data: HomeWidgetData = {
+    now: new Date(),
+    desk,
+    activity,
+    handlers: {
+      busyId: completingId || decidingId || decidingCodeId,
+      onCompleteTask: (id) => void completeTask(id),
+      onClearRow: (row) => void clearRow(row),
+      onReturning: (id, decision) => void decideReturning(id, decision),
+      onJobCode: (jobId, decision, code) => void decideJobCode(jobId, decision, code),
+    },
+    jobs: crm.jobs,
+    opportunities: crm.opportunities,
+    events: crm.events,
+    estimates: crm.estimates,
+    lines: crm.estimateLines,
+    signatureEvents: crm.estimateSignatureEvents,
+    contacts: crm.contacts.map((contact) => ({ id: contact.id, name: contact.name, phone: contact.phone })),
+    customerName: (job) => crm.customerName(job),
+    bd: showBd && crm.viewer ? { state: crm.book, viewer: crm.viewer } : null,
+  };
 
   return (
     <div className="space-y-4">
       {crm.hydrateError ? <ErrorBanner message={crm.hydrateError} onRetry={() => void crm.reload()} /> : null}
       <AutomationConfirmations />
       <FirstWeek />
-      {!hasLeads ? <HomeOnboarding viewer={crm.effectiveStaff} /> : (
-        <HomeDesk
-          desk={desk}
-          activity={activity}
-          busyId={completingId || decidingId || decidingCodeId}
-          onCompleteTask={(id) => void completeTask(id)}
-          onClearRow={(row) => void clearRow(row)}
-          onReturning={(id, decision) => void decideReturning(id, decision)}
-          onJobCode={(jobId, decision, code) => void decideJobCode(jobId, decision, code)}
+      {!hasLeads ? (
+        <HomeOnboarding viewer={crm.effectiveStaff} />
+      ) : (
+        <HomeDashboard
+          data={data}
+          companyId={crm.user.companyId}
+          staffId={crm.effectiveStaff?.id || crm.user.staffId}
+          role={crm.effectiveStaff?.role ?? crm.user.role}
         />
       )}
-      {hasLeads && showBd && crm.viewer ? <BdRoiPanel state={crm.book} viewer={crm.viewer} /> : null}
     </div>
   );
 }
