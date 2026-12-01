@@ -1039,6 +1039,7 @@ export function missingEagleviewMessage() {
 }
 
 export const COMPANYCAM_SQL = "supabase/migrations/20260928130000_companycam.sql";
+export const COMPANYCAM_AZURE_SQL = "supabase/migrations/20261130180000_companycam_azure_photos.sql";
 
 export function isMissingCompanyCam(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
@@ -1048,6 +1049,8 @@ export function isMissingCompanyCam(error: { message?: string; code?: string } |
     message.includes("companycam_connections") ||
     message.includes("companycam_job_links") ||
     message.includes("companycam_ingest_photo") ||
+    message.includes("companycam_photo_target") ||
+    message.includes("companycam_store_photo") ||
     message.includes("companycam_remove_photo") ||
     message.includes("companycam_photo_id") ||
     message.includes("companycam");
@@ -1062,7 +1065,7 @@ export function isMissingCompanyCam(error: { message?: string; code?: string } |
 }
 
 export function missingCompanyCamMessage() {
-  return `Run ${COMPANYCAM_SQL} in the SQL editor so each company can connect its own CompanyCam account.`;
+  return `Run ${COMPANYCAM_SQL} in the SQL editor so each company can connect its own CompanyCam account. Run ${COMPANYCAM_AZURE_SQL} so pulled photos are stored here.`;
 }
 
 export const CRM_IMPORT_SQL = "supabase/migrations/20261029120000_crm_import.sql";

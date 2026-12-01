@@ -5,13 +5,14 @@ import {
   companyCamErrorMessage,
   companyCamListedPhotoId,
   companyCamNextPhotoCursor,
-  companyCamPhotoCreateBody,
   companyCamPhotoIdsToDrop,
   companyCamPhotoPageState,
   companyCamPhotoQuery,
   companyCamProjectBody,
   companyCamTokenHint,
-  companyCamUploadUrl,
+  companyCamImageFile,
+  companyCamPhotoNeedsLocalCopy,
+  companyCamStorageName,
   companyCamWebhookUrl,
   isCompanyCamImageUrl,
   isUuid,
@@ -22,6 +23,7 @@ import {
   type CompanyCamPhoto,
   type CompanyCamProject,
 } from "@/lib/companycam";
+import { uploadObject } from "@/lib/storage/object-store";
 import type { Database } from "@/lib/supabase/database.types";
 
 type Client = SupabaseClient<Database>;
@@ -346,6 +348,61 @@ export async function saveCompanyCamLink(
 }
 
 const COMPANYCAM_ID_CHUNK = 100;
+/** Photos copied into Azure on one sync. The next visit continues the rest. */
+const COMPANYCAM_PULL_LIMIT = 40;
+const COMPANYCAM_FETCH_MS = 20_000;
+
+type PullBudget = { remaining: number };
+
+type StoredCompanyCamPhoto = {
+  id: string;
+  storagePath: string;
+  imageUrl: string;
+  deleted: boolean;
+};
+
+async function readCompanyCamImage(urls: string[]) {
+  for (const url of urls) {
+    if (!isCompanyCamImageUrl(url)) continue;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), COMPANYCAM_FETCH_MS);
+    try {
+      const response = await fetch(url, { signal: controller.signal, redirect: "follow" });
+      if (!response.ok) continue;
+      const declared = Number(response.headers.get("content-length") || 0);
+      if (Number.isFinite(declared) && declared > 25 * 1024 * 1024) continue;
+      const buffer = Buffer.from(await response.arrayBuffer());
+      const file = companyCamImageFile(buffer);
+      if (!file) continue;
+      return { body: buffer, contentType: file.contentType, extension: file.extension };
+    } catch {
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+/** Download a CompanyCam rendition and keep the bytes in Azure. */
+export async function storePulledCompanyCamPhoto(input: {
+  companyId: string;
+  jobId: string;
+  photoId: string;
+  urls: string[];
+}) {
+  const image = await readCompanyCamImage(input.urls);
+  const name = image ? companyCamStorageName(input.photoId, image.extension) : "";
+  if (!image || !name) return null;
+  const uploaded = await uploadObject({
+    companyId: input.companyId,
+    kind: "job-photos",
+    path: `${input.jobId}/${name}`,
+    body: image.body,
+    contentType: image.contentType,
+  });
+  return { storagePath: uploaded.storagePath, imageUrl: uploaded.url };
+}
 
 function idChunks(ids: string[]) {
   const chunks: string[][] = [];
@@ -357,52 +414,82 @@ function idChunks(ids: string[]) {
 
 export async function importCompanyCamPhotos(
   supabase: Client,
-  input: { companyId: string; jobId: string; photos: CompanyCamPhoto[] },
+  input: { companyId: string; jobId: string; photos: CompanyCamPhoto[]; budget?: PullBudget },
 ) {
+  const budget = input.budget ?? { remaining: COMPANYCAM_PULL_LIMIT };
   const ids = [...new Set(input.photos.map((photo) => photo.id))];
-  const existing = new Set<string>();
+  const existing = new Map<string, StoredCompanyCamPhoto>();
   for (const chunk of idChunks(ids)) {
     const { data, error } = await supabase
       .from("job_photos")
-      .select("companycam_photo_id")
+      .select("id, companycam_photo_id, storage_path, image_url, deleted_at")
       .eq("company_id", input.companyId)
       .in("companycam_photo_id", chunk)
       .limit(chunk.length);
-    if (error) return { error, imported: 0, skipped: 0 };
+    if (error) return { error, imported: 0, hosted: 0, skipped: 0 };
     for (const row of data ?? []) {
-      if (row.companycam_photo_id) existing.add(row.companycam_photo_id);
+      const photoId = row.companycam_photo_id ?? "";
+      if (!photoId) continue;
+      existing.set(photoId, {
+        id: row.id,
+        storagePath: row.storage_path ?? "",
+        imageUrl: row.image_url ?? "",
+        deleted: Boolean(row.deleted_at),
+      });
     }
   }
 
-  const fresh: CompanyCamPhoto[] = [];
-  const queued = new Set<string>();
-  for (const photo of input.photos) {
-    if (existing.has(photo.id) || queued.has(photo.id) || !isCompanyCamImageUrl(photo.url)) continue;
-    queued.add(photo.id);
-    fresh.push(photo);
-  }
   let imported = 0;
-  for (let index = 0; index < fresh.length; index += 50) {
-    const chunk = fresh.slice(index, index + 50).map((photo) => ({
+  let hosted = 0;
+  const seen = new Set<string>();
+  for (const photo of input.photos) {
+    if (!photo.id || seen.has(photo.id)) continue;
+    seen.add(photo.id);
+    const prior = existing.get(photo.id);
+    if (prior?.deleted) continue;
+    const urls = photo.urls.length > 0 ? photo.urls : [photo.url];
+    if (prior && !companyCamPhotoNeedsLocalCopy(prior)) continue;
+    if (!urls.some((url) => isCompanyCamImageUrl(url))) continue;
+    if (budget.remaining <= 0) continue;
+    budget.remaining -= 1;
+    let stored: { storagePath: string; imageUrl: string } | null = null;
+    try {
+      stored = await storePulledCompanyCamPhoto({
+        companyId: input.companyId,
+        jobId: input.jobId,
+        photoId: photo.id,
+        urls,
+      });
+    } catch {
+      stored = null;
+    }
+    if (!stored) continue;
+    if (prior) {
+      const { error } = await supabase
+        .from("job_photos")
+        .update({ image_url: stored.imageUrl, storage_path: stored.storagePath })
+        .eq("id", prior.id)
+        .eq("company_id", input.companyId);
+      if (error) return { error, imported, hosted, skipped: input.photos.length - imported - hosted };
+      hosted += 1;
+      continue;
+    }
+    const { error } = await supabase.from("job_photos").insert({
       company_id: input.companyId,
       job_id: input.jobId,
       caption: photo.caption || "CompanyCam",
       category: "progress" as const,
       taken_at: photo.takenOn,
-      image_url: photo.url,
-      storage_path: null,
+      image_url: stored.imageUrl,
+      storage_path: stored.storagePath,
       created_by: "CompanyCam",
       companycam_photo_id: photo.id,
-    }));
-    const { error } = await supabase.from("job_photos").insert(chunk);
+    });
     if (error) {
-      if (error.code !== "23505") return { error, imported, skipped: input.photos.length - imported };
-      const recovered = await insertCompanyCamPhotosOneByOne(supabase, chunk);
-      imported += recovered.imported;
-      if (recovered.error) return { error: recovered.error, imported, skipped: input.photos.length - imported };
-      continue;
+      if (error.code === "23505") continue;
+      return { error, imported, hosted, skipped: input.photos.length - imported - hosted };
     }
-    imported += chunk.length;
+    imported += 1;
   }
 
   await supabase
@@ -411,37 +498,9 @@ export async function importCompanyCamPhotos(
     .eq("company_id", input.companyId)
     .eq("job_id", input.jobId);
 
-  return { error: null, imported, skipped: input.photos.length - imported };
+  return { error: null, imported, hosted, skipped: input.photos.length - imported - hosted };
 }
 
-async function insertCompanyCamPhotosOneByOne(
-  supabase: Client,
-  rows: {
-    company_id: string;
-    job_id: string;
-    caption: string;
-    category: "progress";
-    taken_at: string;
-    image_url: string;
-    storage_path: null;
-    created_by: string;
-    companycam_photo_id: string;
-  }[],
-) {
-  let imported = 0;
-  for (const row of rows) {
-    const { error } = await supabase.from("job_photos").insert(row);
-    if (!error) {
-      imported += 1;
-      continue;
-    }
-    if (error.code === "23505") continue;
-    return { error, imported };
-  }
-  return { error: null, imported };
-}
-
-const OUTBOUND_PHOTO_LIMIT = 25;
 const DROP_GRACE_MS = 15 * 60 * 1000;
 
 export async function syncCompanyCamJob(
@@ -449,17 +508,21 @@ export async function syncCompanyCamJob(
   input: { token: string; companyId: string; jobId: string; projectId: string },
 ) {
   let importedCount = 0;
+  let hostedCount = 0;
+  const budget: PullBudget = { remaining: COMPANYCAM_PULL_LIMIT };
   const listed = await listCompanyCamPhotos(input.token, input.projectId, {
     onPage: async (pagePhotos) => {
       const imported = await importCompanyCamPhotos(supabase, {
         companyId: input.companyId,
         jobId: input.jobId,
+        budget,
         photos: pagePhotos.map((photo) => ({
           ...photo,
           projectId: photo.projectId || input.projectId,
         })),
       });
       importedCount += imported.imported;
+      hostedCount += imported.hosted;
       return { error: imported.error ? imported.error.message : null };
     },
   });
@@ -468,12 +531,13 @@ export async function syncCompanyCamJob(
       ok: false as const,
       error: listed.error,
       imported: importedCount,
+      hosted: hostedCount,
       removed: 0,
       pushed: 0,
       total: listed.photos.length,
     };
   }
-  if (importedCount === 0) {
+  if (importedCount === 0 && hostedCount === 0) {
     const stamped = await importCompanyCamPhotos(supabase, {
       companyId: input.companyId,
       jobId: input.jobId,
@@ -484,6 +548,7 @@ export async function syncCompanyCamJob(
         ok: false as const,
         error: stamped.error.message,
         imported: 0,
+        hosted: 0,
         removed: 0,
         pushed: 0,
         total: listed.photos.length,
@@ -540,119 +605,65 @@ export async function syncCompanyCamJob(
     }
   }
 
-  const pushed = await pushUnlinkedJobPhotos(supabase, input);
   return {
     ok: true as const,
     error: "",
     imported: importedCount,
+    hosted: hostedCount,
     removed,
-    pushed: pushed.pushed,
+    pushed: 0,
     total: listed.photos.length,
   };
 }
 
-async function pushUnlinkedJobPhotos(
-  supabase: Client,
-  input: { token: string; companyId: string; jobId: string; projectId: string },
-) {
-  const { data, error } = await supabase
-    .from("job_photos")
-    .select("id, image_url, caption, taken_at, companycam_photo_id, created_by, deleted_at")
-    .eq("company_id", input.companyId)
-    .eq("job_id", input.jobId)
-    .is("deleted_at", null)
-    .eq("companycam_photo_id", "")
-    .order("created_at", { ascending: true })
-    .limit(OUTBOUND_PHOTO_LIMIT);
-  if (error || !data) return { pushed: 0 };
-  let pushed = 0;
-  for (const row of data) {
-    if ((row.created_by ?? "") === "CompanyCam") continue;
-    const result = await pushJobPhotoToCompanyCam(supabase, {
-      token: input.token,
-      companyId: input.companyId,
-      projectId: input.projectId,
-      photo: row,
-    });
-    if (result.ok && !result.skipped) pushed += 1;
-  }
-  return { pushed };
+function rpcRecord(value: unknown) {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
-export async function pushJobPhotoToCompanyCam(
+/**
+ * Copy one webhook photo into Azure, then record the stored file.
+ * A rendition that is not a picture yet asks CompanyCam to retry.
+ */
+export async function storeCompanyCamWebhookPhoto(
   supabase: Client,
-  input: {
-    token: string;
-    companyId: string;
-    projectId: string;
-    photo: {
-      id: string;
-      image_url: string;
-      caption: string;
-      taken_at: string;
-      companycam_photo_id?: string | null;
-      created_by?: string | null;
-    };
-  },
+  input: { token: string; photo: CompanyCamPhoto },
 ) {
-  const existingId = (input.photo.companycam_photo_id ?? "").trim();
-  if (existingId) {
-    const current = await companyCamRequest(input.token, `/photos/${encodeURIComponent(existingId)}`);
-    if (current.ok) return { ok: true as const, skipped: true, error: "", companyCamPhotoId: existingId };
-    if (current.status !== 404) return { ok: false as const, skipped: false, error: current.error, companyCamPhotoId: "" };
-  }
-  const uri = companyCamUploadUrl(input.photo.image_url);
-  if (!uri) return { ok: true as const, skipped: true, error: "", companyCamPhotoId: existingId };
-  const created = await companyCamRequest(
-    input.token,
-    `/projects/${encodeURIComponent(input.projectId)}/photos`,
-    {
-      method: "POST",
-      body: JSON.stringify(
-        companyCamPhotoCreateBody({
-          uri,
-          capturedAt: input.photo.taken_at,
-          description: input.photo.caption,
-        }),
-      ),
-    },
-  );
-  if (!created.ok) return { ok: false as const, skipped: false, error: created.error, companyCamPhotoId: "" };
-  const photo = parseCompanyCamPhoto(created.json);
-  if (!photo) {
-    return { ok: false as const, skipped: false, error: "CompanyCam did not return the new photo.", companyCamPhotoId: "" };
-  }
-  await claimCompanyCamPhotoId(supabase, {
-    companyId: input.companyId,
-    photoId: input.photo.id,
-    companyCamPhotoId: photo.id,
+  const targetResult = await supabase.rpc("companycam_photo_target", {
+    p_token: input.token,
+    p_project_id: input.photo.projectId,
   });
-  return { ok: true as const, skipped: false, error: "", companyCamPhotoId: photo.id };
-}
-
-async function claimCompanyCamPhotoId(
-  supabase: Client,
-  input: { companyId: string; photoId: string; companyCamPhotoId: string },
-) {
-  const now = new Date().toISOString();
-  const first = await supabase
-    .from("job_photos")
-    .update({ companycam_photo_id: input.companyCamPhotoId })
-    .eq("id", input.photoId)
-    .eq("company_id", input.companyId);
-  if (!first.error) return;
-  if (first.error.code !== "23505") return;
-  await supabase
-    .from("job_photos")
-    .update({ companycam_photo_id: "", deleted_at: now, deleted_by: "CompanyCam" })
-    .eq("company_id", input.companyId)
-    .eq("companycam_photo_id", input.companyCamPhotoId)
-    .neq("id", input.photoId);
-  await supabase
-    .from("job_photos")
-    .update({ companycam_photo_id: input.companyCamPhotoId })
-    .eq("id", input.photoId)
-    .eq("company_id", input.companyId);
+  if (targetResult.error) return { error: targetResult.error, data: null };
+  const target = rpcRecord(targetResult.data);
+  if (!target || target.ok === false || target.skipped === true) return { error: null, data: targetResult.data };
+  const companyId = typeof target.companyId === "string" ? target.companyId : "";
+  const jobId = typeof target.jobId === "string" ? target.jobId : "";
+  if (!companyId || !jobId) {
+    return { error: { message: "CompanyCam did not return a job for that photo." }, data: null };
+  }
+  const urls = input.photo.urls.length > 0 ? input.photo.urls : [input.photo.url];
+  let stored: { storagePath: string; imageUrl: string } | null = null;
+  try {
+    stored = await storePulledCompanyCamPhoto({
+      companyId,
+      jobId,
+      photoId: input.photo.id,
+      urls,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not store the CompanyCam photo.";
+    return { error: { message }, data: null };
+  }
+  if (!stored) return { error: null, data: { ok: false, error: "image_not_ready" } };
+  const saved = await supabase.rpc("companycam_store_photo", {
+    p_token: input.token,
+    p_project_id: input.photo.projectId,
+    p_photo_id: input.photo.id,
+    p_image_url: stored.imageUrl,
+    p_storage_path: stored.storagePath,
+    p_caption: input.photo.caption,
+    p_taken_on: input.photo.takenOn || undefined,
+  });
+  return { error: saved.error, data: saved.data };
 }
 
 export async function removeJobPhotoFromCompanyCam(token: string, companyCamPhotoId: string) {

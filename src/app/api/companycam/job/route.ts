@@ -160,6 +160,7 @@ export async function POST(request: Request) {
         last_synced_at: synced.ok ? new Date().toISOString() : saved.row.last_synced_at,
       }),
       imported: synced.imported,
+      hosted: synced.ok ? synced.hosted : 0,
       removed: synced.removed,
       pushed: synced.pushed,
       total: synced.total,
@@ -184,6 +185,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       imported: synced.imported,
+      hosted: synced.hosted,
       removed: synced.removed,
       pushed: synced.pushed,
       total: synced.total,

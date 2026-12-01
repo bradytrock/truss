@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { storeCompanyCamWebhookPhoto } from "@/lib/companycam-server";
 import { companyCamSignatureMatches, parseCompanyCamWebhook } from "@/lib/companycam";
 import { railwayClientOptions } from "@/lib/railway-rest";
 import { getSupabaseKey, getSupabaseUrl } from "@/lib/supabase/env";
@@ -8,6 +9,7 @@ import { isMissingCompanyCam } from "@/lib/supabase/schema-errors";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   const url = new URL(request.url);
@@ -54,25 +56,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, skipped: true, reason: event.eventType || "ignored" });
   }
 
-  const { data, error } = await supabase.rpc("companycam_ingest_photo", {
-    p_token: token,
-    p_project_id: event.photo.projectId,
-    p_photo_id: event.photo.id,
-    p_image_url: event.photo.url,
-    p_caption: event.photo.caption,
-    p_taken_on: event.photo.takenOn,
-  });
-
-  if (error) {
-    if (isMissingCompanyCam(error)) {
+  const stored = await storeCompanyCamWebhookPhoto(supabase, { token, photo: event.photo });
+  if (stored.error) {
+    if (isMissingCompanyCam(stored.error)) {
       return NextResponse.json({ ok: true, skipped: true, reason: "run_companycam_sql" });
     }
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: stored.error.message }, { status: 503 });
   }
 
-  const row = data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+  const row = stored.data && typeof stored.data === "object" ? (stored.data as Record<string, unknown>) : null;
   if (row?.ok === false && (row.error === "invalid_token" || row.error === "missing_token")) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
-  return NextResponse.json(data ?? { ok: true });
+  if (row?.ok === false && row.error === "image_not_ready") {
+    return NextResponse.json({ ok: false, error: "image_not_ready" }, { status: 503 });
+  }
+  return NextResponse.json(stored.data ?? { ok: true });
 }

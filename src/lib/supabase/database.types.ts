@@ -4640,6 +4640,25 @@ export type Database = {
         };
         Returns: Json;
       };
+      companycam_photo_target: {
+        Args: {
+          p_token: string;
+          p_project_id: string;
+        };
+        Returns: Json;
+      };
+      companycam_store_photo: {
+        Args: {
+          p_token: string;
+          p_project_id: string;
+          p_photo_id: string;
+          p_image_url: string;
+          p_storage_path: string;
+          p_caption?: string;
+          p_taken_on?: string | null;
+        };
+        Returns: Json;
+      };
       companycam_remove_photo: {
         Args: {
           p_token: string;

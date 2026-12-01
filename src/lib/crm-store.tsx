@@ -1666,11 +1666,11 @@ type CrmContextValue = CrmState & {
 
 const CrmContext = createContext<CrmContextValue | null>(null);
 
-function mirrorCompanyCamPhoto(photoId: string, action: "push" | "remove") {
+function removeMirroredCompanyCamPhoto(photoId: string) {
   void fetch("/api/companycam/photo", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ photoId, action }),
+    body: JSON.stringify({ photoId, action: "remove" }),
   }).catch(() => undefined);
 }
 
@@ -13656,7 +13656,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         ...prev,
         photos: [photo, ...prev.photos],
       }));
-      mirrorCompanyCamPhoto(photo.id, "push");
       void supabase.rpc("mark_onboarding_task", { p_task: "photo" });
       const job = state.jobs.find((item) => item.id === input.jobId);
       if (job && !job.primaryPhotoId) {
@@ -13896,7 +13895,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         }
       }
       // Soft-delete only — never call deleteViaApi / removeFromB2 for job photos.
-      mirrorCompanyCamPhoto(id, "remove");
+      removeMirroredCompanyCamPhoto(id);
       setState((prev) => ({
         ...prev,
         photos: prev.photos.map((photo) =>
@@ -13971,7 +13970,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           photo.id === id ? { ...photo, deletedAt: null, deletedBy: "" } : photo,
         ),
       }));
-      mirrorCompanyCamPhoto(id, "push");
       await recordPhotoAudit({
         jobId: current.jobId,
         photoId: current.id,

@@ -30,7 +30,7 @@ export default function CompanyCamSettingsPage() {
     >
       <IntegrationSettingsChrome
         title="CompanyCam"
-        description="Connect this company's own CompanyCam account. Jobs can link a project and pull those photos into the gallery."
+        description="Connect this company's own CompanyCam account. Jobs can link a project and copy those photos into Azure."
       >
         <CompanyCamSettingsForm />
       </IntegrationSettingsChrome>
@@ -134,7 +134,7 @@ function CompanyCamSettingsForm() {
           <p className="text-sm text-muted-foreground">
             {connected
               ? `Connected to ${info?.companyName || "CompanyCam"}${info?.tokenHint ? ` · token ending ${info.tokenHint}` : ""}.`
-              : "Not connected. Link a project on a job after this office is connected, and its photos stay in the gallery."}
+              : "Not connected. Link a project on a job after this office is connected, and its photos are copied into Azure."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" disabled={pending} onClick={() => void save()}>
@@ -154,9 +154,9 @@ function CompanyCamSettingsForm() {
           <CardTitle>Photo webhook</CardTitle>
           <CardDescription>
             Saving a token registers this URL with that CompanyCam account. Photos added or edited
-            on a linked project show up on the job. Opening the job also drops photos that were
-            removed in CompanyCam. Keys expire in CompanyCam, so paste a fresh one before the
-            current key stops working.
+            on a linked project are copied into this company's storage. The gallery reads that
+            copy. Opening the job also drops photos that were removed in CompanyCam. Keys expire
+            in CompanyCam, so paste a fresh one before the current key stops working.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">

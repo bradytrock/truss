@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import {
   loadCompanyCamConnection,
   loadCompanyCamLink,
-  pushJobPhotoToCompanyCam,
   removeJobPhotoFromCompanyCam,
 } from "@/lib/companycam-server";
 import { isUuid } from "@/lib/companycam";
@@ -59,24 +58,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, skipped: removed.skipped });
   }
 
-  if (photo.deleted_at) return NextResponse.json({ ok: true, skipped: true, reason: "trashed" });
-  const pushed = await pushJobPhotoToCompanyCam(supabase, {
-    token,
-    companyId: profile.company_id,
-    projectId: linkResult.row.companycam_project_id,
-    photo: {
-      id: photo.id,
-      image_url: photo.image_url,
-      caption: photo.caption,
-      taken_at: photo.taken_at,
-      companycam_photo_id: photo.companycam_photo_id ?? "",
-      created_by: photo.created_by,
-    },
-  });
-  if (!pushed.ok) return NextResponse.json({ error: pushed.error }, { status: 400 });
-  return NextResponse.json({
-    ok: true,
-    skipped: pushed.skipped,
-    companyCamPhotoId: pushed.companyCamPhotoId,
-  });
+  return NextResponse.json({ ok: true, skipped: true, reason: "stored_in_azure" });
 }

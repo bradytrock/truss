@@ -20,6 +20,8 @@ export type CompanyCamPhoto = {
   id: string;
   projectId: string;
   url: string;
+  /** CompanyCam renditions, preferred first. The gallery does not keep these. */
+  urls: string[];
   caption: string;
   takenOn: string;
 };
@@ -111,7 +113,8 @@ export function parseCompanyCamProject(json: unknown): CompanyCamProject | null 
 export function parseCompanyCamPhoto(json: unknown): CompanyCamPhoto | null {
   if (!isRecord(json)) return null;
   const id = idOf(json.id);
-  const url = companyCamImageUrl(json);
+  const urls = companyCamImageUrls(json);
+  const url = urls[0] ?? "";
   if (!id || !isCompanyCamImageUrl(url)) return null;
   const projectId =
     idOf(json.project_id) ||
@@ -123,6 +126,7 @@ export function parseCompanyCamPhoto(json: unknown): CompanyCamPhoto | null {
     id,
     projectId,
     url,
+    urls,
     caption,
     takenOn: companyCamCapturedDate(json.captured_at ?? json.created_at),
   };
@@ -141,7 +145,7 @@ export function parseCompanyCamWebhook(json: unknown): CompanyCamWebhookEvent {
     if (!id) return { eventType, photo: null };
     return {
       eventType,
-      photo: { id, projectId, url: "", caption: "", takenOn: "" },
+      photo: { id, projectId, url: "", urls: [], caption: "", takenOn: "" },
     };
   }
   const photo = parseCompanyCamPhoto(source);
@@ -273,19 +277,73 @@ export function formatCompanyCamAddress(address: unknown) {
   return [street, region].filter(Boolean).join(", ");
 }
 
-export function companyCamImageUrl(value: unknown) {
-  if (!isRecord(value)) return "";
+/** HTTPS CompanyCam renditions, web before original before thumbnail, then anything else. */
+export function companyCamImageUrls(value: unknown) {
+  if (!isRecord(value)) return [];
   const uris = Array.isArray(value.uris) ? value.uris.filter(isRecord) : [];
+  const ordered: string[] = [];
+  const push = (raw: string) => {
+    const url = httpsUrl(raw);
+    if (!url || !isCompanyCamImageUrl(url) || ordered.includes(url)) return;
+    ordered.push(url);
+  };
   for (const type of IMAGE_URL_TYPES) {
     const match = uris.find((item) => textOf(item.type).toLowerCase() === type);
-    const url = match ? httpsUrl(textOf(match.url) || textOf(match.uri)) : "";
-    if (url) return url;
+    if (match) push(textOf(match.url) || textOf(match.uri));
   }
-  for (const item of uris) {
-    const url = httpsUrl(textOf(item.url) || textOf(item.uri));
-    if (url) return url;
+  for (const item of uris) push(textOf(item.url) || textOf(item.uri));
+  push(textOf(value.url) || textOf(value.uri));
+  return ordered;
+}
+
+export function companyCamImageUrl(value: unknown) {
+  return companyCamImageUrls(value)[0] ?? "";
+}
+
+/** True when the gallery is still pointing at CompanyCam instead of a stored file. */
+export function companyCamPhotoNeedsLocalCopy(input: { storagePath?: string | null; imageUrl?: string | null }) {
+  const path = (input.storagePath ?? "").trim();
+  const url = (input.imageUrl ?? "").trim();
+  if (!path) return true;
+  if (!url || isCompanyCamImageUrl(url)) return true;
+  return false;
+}
+
+const COMPANYCAM_IMAGE_MAX_BYTES = 25 * 1024 * 1024;
+
+/** Browser-displayable image, or null when the body is still processing or not a picture. */
+export function companyCamImageFile(bytes: Uint8Array) {
+  if (bytes.byteLength < 12 || bytes.byteLength > COMPANYCAM_IMAGE_MAX_BYTES) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { contentType: "image/jpeg", extension: "jpg" };
   }
-  return httpsUrl(textOf(value.url) || textOf(value.uri));
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { contentType: "image/png", extension: "png" };
+  }
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
+    return { contentType: "image/gif", extension: "gif" };
+  }
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { contentType: "image/webp", extension: "webp" };
+  }
+  return null;
+}
+
+/** File name under `{jobId}/` for one pulled CompanyCam photo. */
+export function companyCamStorageName(photoId: string, extension: string) {
+  const id = photoId.trim().replace(/[^A-Za-z0-9_-]/g, "");
+  const ext = extension.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!id || !ext) return "";
+  return `companycam-${id}.${ext}`;
 }
 
 export function companyCamCapturedDate(value: unknown, now = new Date()) {

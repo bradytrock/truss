@@ -33,6 +33,7 @@ type JobResponse = {
   error?: string;
   sql?: string | null;
   imported?: number;
+  hosted?: number;
   removed?: number;
   pushed?: number;
   skipped?: number;
@@ -115,7 +116,7 @@ export function JobCompanyCamPanel({
         if (cancelled || !response.ok) return;
         syncedProject.current = projectId;
         setInfo((current) => ({ ...current, ...data, link: data.link ?? current?.link }));
-        if ((data.imported ?? 0) > 0 || (data.removed ?? 0) > 0 || (data.pushed ?? 0) > 0) {
+        if ((data.imported ?? 0) > 0 || (data.hosted ?? 0) > 0 || (data.removed ?? 0) > 0) {
           await reloadRef.current();
         }
       } catch {
@@ -153,7 +154,7 @@ export function JobCompanyCamPanel({
         syncedProject.current = "";
       } else {
         if (data.syncError) toast.error(data.syncError);
-        else toast.success(action === "create" ? "CompanyCam project created. Photos stay in sync." : "CompanyCam project linked. Photos stay in sync.");
+        else toast.success(action === "create" ? "CompanyCam project created. Photos copy into this job." : "CompanyCam project linked. Photos copy into this job.");
         setProjects([]);
         if (data.link?.projectId) syncedProject.current = data.link.projectId;
         await crm.reload();
@@ -179,7 +180,7 @@ export function JobCompanyCamPanel({
             <p className="text-[11px] font-semibold tracking-[0.16em] uppercase">CompanyCam</p>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {info?.connected
-                ? `This company is connected to ${info.companyName || "CompanyCam"}. Link the job's project and its photos stay in the gallery.`
+                ? `This company is connected to ${info.companyName || "CompanyCam"}. Link the job's project and its photos are copied into the gallery.`
                 : "Connect this company's CompanyCam account to show a project's photos on the job."}
             </p>
           </div>
@@ -221,7 +222,7 @@ export function JobCompanyCamPanel({
                 <p className="mt-0.5 text-sm font-medium">
                   {link.name || "CompanyCam project"}
                   <span className="ml-2 font-normal text-sky-700">
-                    {pending ? "Syncing photos…" : "Photos stay in sync"}
+                    {pending ? "Copying photos…" : "Photos copy into this job"}
                   </span>
                 </p>
                 {link.address ? <p className="text-sm text-muted-foreground">{link.address}</p> : null}

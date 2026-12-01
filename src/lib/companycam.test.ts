@@ -3,6 +3,10 @@ import {
   asCompanyCamList,
   companyCamCapturedDate,
   companyCamCapturedUnix,
+  companyCamImageFile,
+  companyCamImageUrls,
+  companyCamPhotoNeedsLocalCopy,
+  companyCamStorageName,
   companyCamListedPhotoId,
   companyCamNextPhotoCursor,
   companyCamPhotoCreateBody,
@@ -81,6 +85,41 @@ const photo = parseCompanyCamPhoto({
   ],
 });
 assert.equal(photo?.url, "https://static.companycam.com/shot-web.jpg");
+assert.deepEqual(photo?.urls, [
+  "https://static.companycam.com/shot-web.jpg",
+  "https://static.companycam.com/shot.jpg",
+  "https://static.companycam.com/shot-small.jpg",
+]);
+assert.deepEqual(
+  companyCamImageUrls({
+    uris: [{ type: "original", url: "https://img.companycam.com/original.jpg" }],
+    url: "https://img.companycam.com/original.jpg",
+  }),
+  ["https://img.companycam.com/original.jpg"],
+);
+assert.equal(companyCamPhotoNeedsLocalCopy({ storagePath: "", imageUrl: "https://img.companycam.com/a.jpg" }), true);
+assert.equal(
+  companyCamPhotoNeedsLocalCopy({
+    storagePath: "company/job-photos/job/companycam-1.jpg",
+    imageUrl: "https://img.companycam.com/a.jpg",
+  }),
+  true,
+);
+assert.equal(
+  companyCamPhotoNeedsLocalCopy({
+    storagePath: "company/job-photos/job/companycam-1.jpg",
+    imageUrl: "/api/storage/object?path=company%2Fjob-photos%2Fjob%2Fcompanycam-1.jpg",
+  }),
+  false,
+);
+assert.equal(companyCamStorageName("3800921590", "jpg"), "companycam-3800921590.jpg");
+assert.equal(companyCamStorageName("../etc", "jpg"), "companycam-etc.jpg");
+assert.equal(companyCamStorageName("", "jpg"), "");
+assert.deepEqual(companyCamImageFile(Uint8Array.from([0xff, 0xd8, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0])), {
+  contentType: "image/jpeg",
+  extension: "jpg",
+});
+assert.equal(companyCamImageFile(Uint8Array.from(Buffer.from("Source is unreachable"))), null);
 assert.equal(photo?.projectId, "99");
 assert.equal(photo?.caption, "CompanyCam · Ada");
 assert.equal(photo?.takenOn, companyCamCapturedDate(1_152_230_396));
