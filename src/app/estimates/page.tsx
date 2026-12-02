@@ -144,7 +144,7 @@ function EstimatesList() {
             query || status !== "all"
               ? "Clear the search or status filter."
               : allowCreate
-                ? "Draft a proposal from a company template or the price book, then send it to the owner."
+                ? "Pick a job or open a new seed, then draft the proposal from a template or the price book."
                 : "Ops drafts proposals on the job. You still see the sold amount there."
           }
           action={allowCreate ? <StartEstimateButton>New estimate</StartEstimateButton> : undefined}

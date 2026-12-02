@@ -7,6 +7,7 @@ import { useCrm } from "@/lib/crm-store";
 import type { EagleviewOrder } from "@/lib/eagleview";
 import { formatJobSite } from "@/lib/leads";
 import { workMarket } from "@/lib/market";
+import { estimateNeedsJob } from "@/lib/estimate-job-gate";
 import { canCreateEstimates } from "@/lib/visibility";
 
 export type StartEstimateInput = {
@@ -21,6 +22,11 @@ export type StartEstimateChoices = {
   templateId: string | null;
   contractTypeId: string | null;
   useMeasurements: boolean;
+  /** The job this estimate belongs to. Required. */
+  jobId: string | null;
+  opportunityId?: string | null;
+  contactId?: string | null;
+  clientId?: string | null;
 };
 
 function asUuid(value: string | null | undefined) {
@@ -90,15 +96,32 @@ export function useStartEstimate() {
     setOpen(true);
   }, [allowed]);
 
+  const attachJob = useCallback((input: StartEstimateInput) => {
+    setDraft((current) => ({
+      ...current,
+      jobId: input.jobId ?? null,
+      opportunityId: input.opportunityId ?? null,
+      contactId: input.contactId ?? null,
+      clientId: input.clientId ?? null,
+    }));
+  }, []);
+
   const confirm = useCallback(
     async (choices: StartEstimateChoices) => {
       if (!allowed || inflight.current) return;
+      const jobId = asUuid(choices.jobId) ?? asUuid(draft.jobId);
+      if (estimateNeedsJob(jobId)) {
+        toast.error("Pick a job or create a seed before writing an estimate.");
+        return;
+      }
       inflight.current = true;
       setPending(true);
       try {
-        const job = asUuid(draft.jobId) ? crm.jobs.find((item) => item.id === draft.jobId) : undefined;
-        const opportunity = asUuid(draft.opportunityId)
-          ? crm.opportunities.find((item) => item.id === draft.opportunityId)
+        const job = crm.jobs.find((item) => item.id === jobId);
+        const opportunityId =
+          asUuid(choices.opportunityId) ?? asUuid(draft.opportunityId) ?? asUuid(job?.opportunityId);
+        const opportunity = opportunityId
+          ? crm.opportunities.find((item) => item.id === opportunityId)
           : undefined;
         const templateId = asUuid(choices.templateId);
         const template = templateId
@@ -109,11 +132,18 @@ export function useStartEstimate() {
           formatJobSite(site) || job?.name || opportunity?.name || template?.name || "Untitled proposal";
         const estimate = await crm.addEstimate({
           name,
-          clientId: asUuid(draft.clientId) ?? asUuid(job?.clientId) ?? asUuid(opportunity?.clientId),
-          opportunityId: asUuid(draft.opportunityId) ?? asUuid(job?.opportunityId),
-          jobId: asUuid(draft.jobId),
+          clientId:
+            asUuid(choices.clientId) ??
+            asUuid(draft.clientId) ??
+            asUuid(job?.clientId) ??
+            asUuid(opportunity?.clientId),
+          opportunityId,
+          jobId,
           contactId:
-            asUuid(draft.contactId) ?? asUuid(job?.primaryContactId) ?? asUuid(opportunity?.primaryContactId),
+            asUuid(choices.contactId) ??
+            asUuid(draft.contactId) ??
+            asUuid(job?.primaryContactId) ??
+            asUuid(opportunity?.primaryContactId),
           street: site.street,
           city: site.city,
           state: site.state,
@@ -125,7 +155,7 @@ export function useStartEstimate() {
         });
 
         const order = choices.useMeasurements
-          ? readyMeasurementOrder(crm.eagleviewOrders, asUuid(draft.jobId) ?? estimate.jobId)
+          ? readyMeasurementOrder(crm.eagleviewOrders, jobId ?? estimate.jobId)
           : null;
         if (order) {
           try {
@@ -158,10 +188,12 @@ export function useStartEstimate() {
   );
 
   return {
-    /** Opens the template / measurements dialog. */
+    /** Opens the job gate, then the template / measurements step. */
     prompt,
     /** Alias for older call sites. */
     start: prompt,
+    /** Remember the job chosen in the dialog so measurements can load. */
+    attachJob,
     confirm,
     pending,
     open,

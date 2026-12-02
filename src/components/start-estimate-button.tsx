@@ -21,8 +21,11 @@ export function StartEstimateDialogHost({
         flow.setOpen(next);
       }}
       initialTemplateId={flow.draft.templateId}
+      initialJobId={flow.draft.jobId}
+      initialOpportunityId={flow.draft.opportunityId}
       measurementOrder={flow.measurementOrder}
       pending={flow.pending}
+      onAttachJob={flow.attachJob}
       onConfirm={flow.confirm}
     />
   );
