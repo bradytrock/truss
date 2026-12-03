@@ -77,6 +77,14 @@ const SAMPLE_VARS: Record<SystemEmailKind, Record<string, string>> = {
     statusLine: "Order ridge cap is due today.",
     message: "Deadline: Sep 29, 2026\nAssigned to: Alex Rivera",
   },
+  file_mention: {
+    name: "Brady",
+    company: "T-Rock Roofing",
+    author: "Dustin Cole",
+    file: "Roof Inspection Report.pdf",
+    job: "Henderson Residence",
+    code: "DC091626-B",
+  },
   stripe_revoke: {
     name: "Jordan",
     company: "T Rock Roofing",
