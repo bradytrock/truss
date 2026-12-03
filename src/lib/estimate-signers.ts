@@ -290,6 +290,18 @@ export function mintEstimateSignerTokens(
   return { shareToken, secondShareToken };
 }
 
+function paperSignatureMark(
+  estimate: Pick<Estimate, "signedContractFileId" | "signedContractFileName">,
+  image: string,
+  signedAt: string | null,
+) {
+  const paper = Boolean(estimate.signedContractFileId) && !isSignaturePng(image) && Boolean(signedAt);
+  return {
+    paper,
+    paperFileName: paper ? estimate.signedContractFileName?.trim() || "" : "",
+  };
+}
+
 export function estimateSignatureLines(
   estimate: Pick<
     Estimate,
@@ -306,9 +318,13 @@ export function estimateSignatureLines(
     | "signatureImage"
     | "secondSignatureName"
     | "secondSignatureImage"
+    | "signedContractFileId"
+    | "signedContractFileName"
   >,
   names: { contractor?: string | null; primary: string; second?: string | null },
 ) {
+  const primarySignedAt = homeownerHasSigned(estimate, "primary") ? estimate.acceptedAt || estimate.sentAt : null;
+  const secondSignedAt = homeownerHasSigned(estimate, "second") ? estimate.secondAcceptedAt : null;
   const lines: Array<{
     role: "contractor" | "primary" | "second";
     party: "contractor" | "homeowner";
@@ -316,6 +332,8 @@ export function estimateSignatureLines(
     caption: string;
     signedAt: string | null;
     image: string;
+    paper: boolean;
+    paperFileName: string;
   }> = [
     {
       role: "contractor",
@@ -324,14 +342,17 @@ export function estimateSignatureLines(
       caption: (estimate.ownerSignedTitle ?? "").trim() || "Prepared by",
       signedAt: isSignaturePng(estimate.ownerSignedImage) ? contractorSignedAt(estimate) : null,
       image: estimate.ownerSignedImage ?? "",
+      paper: false,
+      paperFileName: "",
     },
     {
       role: "primary",
       party: "homeowner",
       name: estimate.signatureName.trim() || names.primary.trim() || "Homeowner",
       caption: "Homeowner signature",
-      signedAt: homeownerHasSigned(estimate, "primary") ? estimate.acceptedAt || estimate.sentAt : null,
+      signedAt: primarySignedAt,
       image: estimate.signatureImage,
+      ...paperSignatureMark(estimate, estimate.signatureImage, primarySignedAt),
     },
   ];
   if (
@@ -345,8 +366,9 @@ export function estimateSignatureLines(
       party: "homeowner",
       name: estimate.secondSignatureName.trim() || names.second?.trim() || "Second homeowner",
       caption: "Homeowner signature",
-      signedAt: homeownerHasSigned(estimate, "second") ? estimate.secondAcceptedAt : null,
+      signedAt: secondSignedAt,
       image: estimate.secondSignatureImage,
+      ...paperSignatureMark(estimate, estimate.secondSignatureImage, secondSignedAt),
     });
   }
   return lines;

@@ -32,7 +32,7 @@ import {
 } from "@/lib/company-audit";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { retireDemoStaff, scrubNorthlineCrewFromJobs } from "@/lib/supabase/retire-demo-staff";
-import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, missingContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
+import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, missingContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
 import {
   eventTimesAreInvitable,
   externalInvitees,
@@ -62,9 +62,11 @@ import { livePhotos } from "@/lib/photo-trash";
 import {
   amountForEstimate,
   contractValueForOpportunity,
+  estimateTotals,
   fillEstimate,
   fillEstimateLine,
   invoiceLinesFromEstimate,
+  linesForEstimate,
   pricedEstimatePipelineValue,
 } from "@/lib/estimate-totals";
 import {
@@ -138,6 +140,14 @@ import {
   type HomeownerSigner,
 } from "@/lib/estimate-signers";
 import { isSignaturePng, parseEstimateSignature } from "@/lib/estimate-signature";
+import {
+  PAPER_CONTRACT_CONSENT_VERSION,
+  isContractScan,
+  paperContractConsentText,
+  paperContractPatch,
+  sha256OfFileUrl,
+  signedContractForFile,
+} from "@/lib/signed-contract";
 import {
   browserTimeZone,
   ESIGN_CONSENT_TEXT,
@@ -1290,6 +1300,12 @@ type CrmContextValue = CrmState & {
     signature?: { name: string; image: string },
     signer?: HomeownerSigner,
   ) => Promise<Estimate["status"] | null>;
+  recordSignedContract: (input: {
+    estimateId: string;
+    jobFileId: string;
+    signerName: string;
+    coversBoth: boolean;
+  }) => Promise<Estimate["status"] | null>;
   declineEstimate: (id: string) => Promise<void>;
   reopenEstimate: (id: string) => Promise<void>;
   markEstimateViewed: (id: string) => Promise<void>;
@@ -2648,6 +2664,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       capturedInOffice?: boolean;
       consentText?: string;
       consentVersion?: string;
+      documentSha256?: string;
     }) => {
       const consentText =
         input.kind === "signed" ? input.consentText?.trim() || ESIGN_CONSENT_TEXT : "";
@@ -2668,6 +2685,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         deliveryTo: input.deliveryTo ?? "",
         consentText,
         consentVersion,
+        documentSha256: input.documentSha256 ?? "",
         capturedInOffice: Boolean(input.capturedInOffice),
         staffId: input.capturedInOffice ? user.staffId || null : null,
         createdAt: new Date().toISOString(),
@@ -2694,6 +2712,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
             deliveryChannel: input.deliveryChannel ?? "",
             deliveryTo: input.deliveryTo ?? "",
             capturedInOffice: Boolean(input.capturedInOffice),
+            documentSha256: input.documentSha256 ?? "",
             staffId: input.capturedInOffice ? user.staffId || null : null,
           }),
         });
@@ -5803,6 +5822,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   );
 
   const updateEstimate = useCallback(async (id: string, patch: Partial<Estimate>, options?: { skipAudit?: boolean }) => {
+    if (patch.signedContractFileId !== undefined) {
+      const { signedContractFileId: _locked, ...rest } = patch;
+      patch = rest;
+    }
     const current = state.estimates.find((estimate) => estimate.id === id);
     const switchingContract =
       Boolean(current) &&
@@ -6430,6 +6453,202 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       updateOpportunity,
       recordEstimateSignatureEvent,
     ]
+  );
+
+  const recordSignedContract = useCallback(
+    async (input: {
+      estimateId: string;
+      jobFileId: string;
+      signerName: string;
+      coversBoth: boolean;
+    }) => {
+      const current = state.estimates.find((estimate) => estimate.id === input.estimateId);
+      if (!current) return null;
+      const file = (state.jobFiles ?? []).find((item) => item.id === input.jobFileId);
+      if (!file || file.jobId !== current.jobId) {
+        toast.error("Choose a file on this job.");
+        return null;
+      }
+      if (!isContractScan(file)) {
+        toast.error("The signed contract needs to be a PDF or a photo.");
+        return null;
+      }
+      const secondContact = current.secondContactId
+        ? state.contacts.find((contact) => contact.id === current.secondContactId)
+        : undefined;
+      const terms = liveEstimateTerms({
+        estimate: current,
+        companyDefault: companyEstimateTermsFor(companySettings, current.contractTypeId),
+      });
+      const built = paperContractPatch({
+        estimate: current,
+        fileId: file.id,
+        signerName: input.signerName,
+        coversBoth: input.coversBoth,
+        secondName: secondContact?.name,
+        now: new Date().toISOString(),
+        terms,
+      });
+      if (!built.ok) {
+        toast.error(built.error);
+        return null;
+      }
+      if (
+        !built.attachOnly &&
+        estimateTotals(current, linesForEstimate(state.estimateLines, current.id)).includedCount === 0
+      ) {
+        toast.error("Add at least one included line before accepting.");
+        return null;
+      }
+      const patch = built.patch;
+      const apply = () =>
+        setState((prev) => ({
+          ...prev,
+          estimates: prev.estimates.map((estimate) =>
+            estimate.id === current.id ? fillEstimate({ ...estimate, ...patch }) : estimate,
+          ),
+        }));
+      const supabase = maybeClient();
+      if (supabase) {
+        const row = estimatePatch(patch);
+        let { error } = await supabase.from("estimates").update(row).eq("id", current.id);
+        if (error && isMissingSignedContractColumn(error)) {
+          const { signed_contract_file_id: _drop, ...rest } = row;
+          const retry = await supabase.from("estimates").update(rest).eq("id", current.id);
+          error = retry.error;
+          if (!error) toast.message(missingSignedContractMessage());
+        }
+        if (error && isSignedContractFileMissing(error)) {
+          toast.error("That file is not saved on the job. Upload it again, then record the contract.");
+          return null;
+        }
+        if (error) {
+          toast.error(error.message);
+          return null;
+        }
+      }
+      apply();
+      const nextEstimate = fillEstimate({ ...current, ...patch });
+      void recordCompanyAudit({
+        entityType: "estimate",
+        entityId: current.id,
+        action: built.attachOnly ? "updated" : "status_changed",
+        before: current,
+        after: nextEstimate,
+        label: current.number || current.name,
+        detail: built.attachOnly
+          ? `Signed contract ${file.name}`
+          : `${current.status} → ${patch.status ?? current.status}`,
+        relatedJobId: current.jobId,
+        relatedOpportunityId: current.opportunityId,
+      });
+      const documentSha256 = await sha256OfFileUrl(file.url);
+      const consentText = paperContractConsentText(file.name);
+      for (const event of built.events) {
+        void recordEstimateSignatureEvent({
+          estimateId: current.id,
+          kind: "signed",
+          signerRole: event.signerRole,
+          contactId: event.contactId,
+          signerName: event.signerName,
+          token: event.signerRole === "second" ? current.secondShareToken : current.shareToken,
+          consented: true,
+          capturedInOffice: true,
+          deliveryChannel: "paper",
+          consentText,
+          consentVersion: PAPER_CONTRACT_CONSENT_VERSION,
+          documentSha256,
+        });
+      }
+      const signerName = input.signerName.trim();
+      if (built.attachOnly) {
+        if (current.opportunityId) {
+          await addActivity({
+            entityType: "opportunity",
+            entityId: current.opportunityId,
+            type: "note",
+            body: `Attached ${file.name} as the signed contract on ${current.number}.`,
+          });
+        }
+        return current.status;
+      }
+      const opportunityId = current.opportunityId || (await ensureLeadForEstimate(current));
+      if (opportunityId && opportunityId !== current.opportunityId) {
+        await updateEstimate(current.id, { opportunityId });
+      }
+      const nextStatus = patch.status ?? current.status;
+      if (opportunityId && nextStatus !== "accepted") {
+        await addActivity({
+          entityType: "opportunity",
+          entityId: opportunityId,
+          type: "note",
+          body: `${signerName} signed proposal ${current.number} on paper. Waiting on the other homeowner.`,
+        });
+        return nextStatus;
+      }
+      if (current.status === "accepted" || nextStatus !== "accepted") {
+        return nextStatus;
+      }
+      const total = amountForEstimate(
+        current,
+        state.estimateLines,
+        marketForEstimate(current, state.jobs, state.opportunities),
+      );
+      if (opportunityId) {
+        await updateOpportunity(opportunityId, { value: total });
+      }
+      const linkedJob =
+        state.jobs.find((job) => job.id === current.jobId) ??
+        state.jobs.find((job) => Boolean(opportunityId && job.opportunityId === opportunityId)) ??
+        null;
+      if (linkedJob) {
+        await updateJob(linkedJob.id, { contractValue: total });
+      }
+      const job = opportunityId
+        ? await moveOpportunity(opportunityId, "awarded", undefined, {
+            contractValue: total,
+            street: current.street,
+            city: current.city,
+            state: current.state,
+            postalCode: current.postalCode,
+          })
+        : linkedJob;
+      const opened = job ?? linkedJob;
+      if (opened && opened.id !== current.jobId) {
+        await updateEstimate(current.id, { jobId: opened.id, opportunityId });
+      }
+      if (opportunityId) {
+        await addActivity({
+          entityType: "opportunity",
+          entityId: opportunityId,
+          type: "note",
+          body: `${signerName} signed proposal ${current.number} on paper (${file.name}). Job value updated from the signed estimate.`,
+        });
+      }
+      enqueueAutomationEventRef.current({
+        kind: "estimate_won",
+        estimateId: current.id,
+        jobId: (opened ?? linkedJob)?.id || current.jobId || undefined,
+      });
+      return "accepted";
+    },
+    [
+      addActivity,
+      companySettings,
+      ensureLeadForEstimate,
+      moveOpportunity,
+      recordCompanyAudit,
+      recordEstimateSignatureEvent,
+      state.contacts,
+      state.estimateLines,
+      state.estimates,
+      state.jobFiles,
+      state.jobs,
+      state.opportunities,
+      updateEstimate,
+      updateJob,
+      updateOpportunity,
+    ],
   );
 
   const declineEstimate = useCallback(async (id: string) => {
@@ -14263,6 +14482,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     async (id: string) => {
       const current = state.jobFiles.find((file) => file.id === id);
       if (!current) return false;
+      const locked = signedContractForFile(state.estimates, id);
+      if (locked) {
+        toast.error(`${current.name} is the signed contract on ${locked.number} and stays on the job.`);
+        return false;
+      }
       const supabase = maybeClient();
       if (supabase) {
         if (current.storagePath && current.bucket !== "inline") {
@@ -14296,7 +14520,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       });
       return true;
     },
-    [recordCompanyAudit, state.jobFiles, state.jobs, updateJob],
+    [recordCompanyAudit, state.estimates, state.jobFiles, state.jobs, updateJob],
   );
 
   const shareJobFile = useCallback(
@@ -16914,6 +17138,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       sendEstimate,
       signEstimateAsAssignee,
       acceptEstimate,
+      recordSignedContract,
       declineEstimate,
       reopenEstimate,
       markEstimateViewed,
@@ -17141,6 +17366,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       sendEstimate,
       signEstimateAsAssignee,
       acceptEstimate,
+      recordSignedContract,
       declineEstimate,
       reopenEstimate,
       markEstimateViewed,

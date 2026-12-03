@@ -432,6 +432,7 @@ function writeSignatureCertificate(
     doc.setTextColor(70, 70, 70);
     const rows = [
       formatDateTimeUtc(event.createdAt),
+      event.deliveryChannel === "paper" ? "Signed on paper" : "",
       event.capturedInOffice ? "Collected in the office" : "",
       event.ipAddress ? `IP ${event.ipAddress}` : "",
       event.timeZone ? `Time zone ${event.timeZone}` : "",
@@ -890,6 +891,19 @@ function drawHomeownerLine(
     const h = signatureInkHeight(image, sigW);
     doc.addImage(image.data, image.format, x, y, Math.min(200, sigW), h);
     y += h + 6;
+  } else if (line.paper) {
+    doc.setFont("times", "italic");
+    doc.setFontSize(14);
+    ink(doc, PAPER_INK);
+    doc.text("Signed on paper", x, y + 16);
+    if (line.paperFileName) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      ink(doc, PAPER_MUTED);
+      const [first] = wrapText(doc, line.paperFileName, sigW, 8);
+      if (first) doc.text(first, x, y + 30);
+    }
+    y += 44;
   } else {
     y += 28;
   }
