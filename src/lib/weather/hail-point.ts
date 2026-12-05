@@ -220,6 +220,51 @@ export function hoverReadout(hits: HailHit[]) {
   return `${formatHailInches(top.maxBandIn)} ${name} · ${formatChipDate(top.storm.stormDate)}${extra}`;
 }
 
+/** Hover shows size and date only. The coin name stays on the card you open with a click. */
+export type HoverChip =
+  | { kind: "hail"; inches: number; date: string; color: string }
+  | { kind: "clear" };
+
+export function hoverChip(hits: HailHit[]): HoverChip {
+  const top = headerHit(hits);
+  if (!top) return { kind: "clear" };
+  return {
+    kind: "hail",
+    inches: top.maxBandIn,
+    date: formatChipDate(top.storm.stormDate),
+    color: hailBin(top.maxBandIn)?.color ?? "#7e22ce",
+  };
+}
+
+export function hailClock(iso: string) {
+  return formatChicagoClock(iso).replace(/ [A-Z]{2,4}$/, "");
+}
+
+export function hailReportText(hit: {
+  maxBandIn: number;
+  stormDate: string;
+  passageAt: string;
+  radarSite: string;
+  source: string;
+  lat: number;
+  lng: number;
+  report: { sizeIn: number; place: string } | null;
+}) {
+  const name = hailBin(hit.maxBandIn)?.label ?? "Hail";
+  const source =
+    hit.report != null
+      ? `${formatHailInches(hit.report.sizeIn)} reported at ${hit.report.place}`
+      : hit.source === "mesh"
+        ? "Radar estimate (MESH). Not a ground report."
+        : "Radar estimate. Not a ground report.";
+  return [
+    `${formatHailInches(hit.maxBandIn)} hail (${name})`,
+    `${formatChipDate(hit.stormDate)}, ${hailClock(hit.passageAt)}`,
+    source,
+    `${hit.radarSite} · ${hit.lat.toFixed(4)}, ${hit.lng.toFixed(4)}`,
+  ].join("\n");
+}
+
 export function radarCategory(dbz: number) {
   if (dbz >= 55) return "Heavy · hail possible";
   if (dbz >= 40) return "Heavy rain";

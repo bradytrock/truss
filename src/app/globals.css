@@ -413,6 +413,32 @@
   z-index: 0;
 }
 
+.command-map .leaflet-bottom.leaflet-right {
+  margin-bottom: 18.5rem;
+}
+
+.command-map .leaflet-bottom.leaflet-left {
+  margin-bottom: 18.5rem;
+}
+
+@media (min-width: 1024px) {
+  .command-map .leaflet-bottom.leaflet-right {
+    margin-right: 0.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .command-map .leaflet-bottom.leaflet-left {
+    margin-bottom: 0.5rem;
+    margin-left: 24rem;
+  }
+}
+
+.command-map-full .leaflet-bottom.leaflet-right,
+.command-map-full .leaflet-bottom.leaflet-left {
+  margin-bottom: 5.5rem;
+  margin-left: 0;
+}
+
 .project-map-leaflet .leaflet-radar-pane {
   pointer-events: none;
 }

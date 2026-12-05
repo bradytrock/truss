@@ -368,7 +368,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           className={cn(
             "bg-background",
             mapLayout
-              ? "flex min-h-0 flex-1 flex-col overflow-hidden p-0 lg:p-5 xl:p-7"
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden p-0"
               : measureLayout
                 ? "flex min-h-0 flex-1 flex-col overflow-hidden p-0"
               : inboxLayout

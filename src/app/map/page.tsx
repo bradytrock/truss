@@ -3,20 +3,19 @@
 import dynamic from "next/dynamic";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LocateFixed, MapPin, Maximize2, Phone, X } from "lucide-react";
+import { Phone, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { CommandMapBar } from "@/components/command-map-bar";
+import { CommandMapPanel, type CommandStormRow } from "@/components/command-map-panel";
 import { JobRecordWindow } from "@/components/job-window";
-import { MapAlertList } from "@/components/map-alert-list";
 import {
-  MapJobResultList,
-  MapListToolbar,
-  MapSearchBar,
   mapJobStage,
   sortMapJobs,
+  type MapJobHail,
   type MapListSort,
 } from "@/components/map-job-list";
-import { ErrorBanner, LoadingScreen, PageHeader } from "@/components/page-chrome";
+import { ErrorBanner, LoadingScreen } from "@/components/page-chrome";
 import { useCrm } from "@/lib/crm-store";
 import { jobAddress, isDeletedJob } from "@/lib/job-record";
 import { formatCurrencyFull, formatDateShort, initials } from "@/lib/format";
@@ -30,7 +29,6 @@ import {
   jobMatchesMapSearch,
   jobMatchesProjectYear,
   parseMapYear,
-  PROJECT_PIN_COLORS,
   projectYears,
   shouldPostPresence,
   shouldStopSharingOnGeoError,
@@ -45,10 +43,11 @@ import { missingStormMapMessage } from "@/lib/supabase/schema-errors";
 import { alertChips, alertKind, type AlertChip } from "@/lib/weather/alerts";
 import { loadStormLayers, sendStormTexts } from "@/lib/weather/client";
 import { pointInGeometry } from "@/lib/weather/geometry";
-import { chicagoDaysAgoFromIso, daysAgoLabel, formatChicagoClock, nearestRadarSite } from "@/lib/weather/hail-point";
+import { hailBin } from "@/lib/weather/hail";
+import { chicagoDaysAgoFromIso, daysAgoLabel, formatChicagoClock, formatChipDate, hailAtPoint, headerHit, nearestRadarSite } from "@/lib/weather/hail-point";
 import type { StormLayers } from "@/lib/weather/types";
 import { isCompanyLeader, staffForReports } from "@/lib/visibility";
-import { boardValue, WORK_COLUMN_LABELS, type WorkColumn } from "@/lib/work-board";
+import { boardValue, type WorkColumn } from "@/lib/work-board";
 import { ACTIVITY_LABELS, type Job } from "@/lib/types";
 import type { StormJobPin } from "@/components/storm-popup/job-pin-popup";
 import { cn } from "@/lib/utils";
@@ -79,7 +78,11 @@ function MapPageInner() {
   const [showOutlook, setShowOutlook] = useState(true);
   const [showWarnings, setShowWarnings] = useState(true);
   const [radarFull, setRadarFull] = useState(false);
-  const [listTab, setListTab] = useState<"jobs" | "warnings">("jobs");
+  const [listTab, setListTab] = useState<"jobs" | "storms" | "warnings">("jobs");
+  const [inSwath, setInSwath] = useState(false);
+  const [hiddenStorms, setHiddenStorms] = useState<string[]>([]);
+  const [stormFocus, setStormFocus] = useState<{ key: string; lat: number; lng: number } | null>(null);
+  const [radarLabel, setRadarLabel] = useState("Now");
   const [texting, setTexting] = useState(false);
   const [stormLayers, setStormLayers] = useState<StormLayers | null>(null);
   const [swathError, setSwathError] = useState("");
@@ -127,12 +130,35 @@ function MapPageInner() {
     }
     return counts;
   }, [crm.opportunities, searchedJobs]);
+  const hailByJobId = useMemo(() => {
+    const map = new Map<string, MapJobHail>();
+    const storms = stormLayers?.hailSwaths ?? [];
+    if (!storms.length) return map;
+    for (const job of searchedJobs) {
+      if (!jobHasCoords(job) || job.lat == null || job.lng == null) continue;
+      const top = headerHit(hailAtPoint(storms, job.lat, job.lng));
+      if (!top) continue;
+      map.set(job.id, {
+        inches: top.maxBandIn,
+        date: formatChipDate(top.storm.stormDate),
+        color: hailBin(top.maxBandIn)?.color ?? "#7e22ce",
+      });
+    }
+    return map;
+  }, [searchedJobs, stormLayers]);
+  const swathJobCount = useMemo(
+    () => searchedJobs.filter((job) => hailByJobId.has(job.id)).length,
+    [hailByJobId, searchedJobs],
+  );
+  const stormRows = useMemo(() => commandStormRows(stormLayers?.hailSwaths ?? [], hiddenStorms), [hiddenStorms, stormLayers]);
   const listedJobs = useMemo(() => {
-    const filtered = stages.length
-      ? searchedJobs.filter((job) => stages.includes(mapJobStage(job, crm.opportunities)))
-      : searchedJobs;
+    const filtered = searchedJobs.filter((job) => {
+      if (stages.length && !stages.includes(mapJobStage(job, crm.opportunities))) return false;
+      if (inSwath && !hailByJobId.has(job.id)) return false;
+      return true;
+    });
     return sortMapJobs(filtered, sort);
-  }, [crm.opportunities, searchedJobs, sort, stages]);
+  }, [crm.opportunities, hailByJobId, inSwath, searchedJobs, sort, stages]);
   const mappedJobs = useMemo(() => listedJobs.filter(jobHasCoords), [listedJobs]);
   const needGeocode = useMemo(() => yearJobs.filter(addressNeedsGeocode), [yearJobs]);
   const selectedJob = jobId ? jobs.find((job) => job.id === jobId) ?? crm.getJob(jobId) : undefined;
@@ -210,8 +236,6 @@ function MapPageInner() {
       current.includes(column) ? current.filter((item) => item !== column) : [...current, column],
     );
   }, []);
-
-  const clearStages = useCallback(() => setStages([]), []);
 
   const clearJob = useCallback(() => {
     setRecordJobId(null);
@@ -431,65 +455,20 @@ function MapPageInner() {
 
   if (!crm.hydrated) return <LoadingScreen />;
 
-  const searchProps = {
-    query,
-    onQuery: setQuery,
-    years,
-    year,
-    onYear: setYear,
-    stages,
-    onToggleStage: toggleStage,
-    onClearStages: clearStages,
-    stageCounts,
-    totalCount: searchedJobs.length,
-    showCrew,
-    onToggleCrew: () => setShowCrew((value) => !value),
-    showWeather,
-    onToggleWeather: () => setShowWeather((value) => !value),
-  };
   const selectedOpportunity = selectedJob?.opportunityId ? crm.getOpportunity(selectedJob.opportunityId) : undefined;
   const selectedPhone = selectedJob ? crm.getContact(selectedJob.primaryContactId)?.phone?.trim() || "" : "";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:gap-4">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {crm.hydrateError ? <ErrorBanner message={crm.hydrateError} onRetry={() => void crm.reload()} /> : null}
       {mapError ? <ErrorBanner message={mapError} onRetry={() => { setMapError(""); void loadCrew(); void geocodeMissing(); }} /> : null}
-      <div className="hidden shrink-0 lg:block">
-        <PageHeader
-          eyebrow="Field"
-          title="Map"
-          description="Job sites, live radar, county watches, warning polygons, hail, and the SPC outlook."
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-1 text-xs">
-                <span className="size-1.5 rounded-full bg-[#e11d48]" />
-                LIVE · {radarSite}
-              </span>
-              <Button type="button" className="bg-[#e11d48] text-white hover:bg-[#be123c]" onClick={enterRadar}>
-                <Maximize2 data-icon="inline-start" />
-                Full-screen radar
-              </Button>
-              <Button variant={sharing ? "secondary" : "outline"} onClick={sharing ? stopSharing : startSharing}>
-                <MapPin data-icon="inline-start" />
-                {sharing ? "Stop sharing" : "Share my location"}
-              </Button>
-              {isCompanyLeader(crm.user.role) ? (
-                <Button type="button" variant="outline" disabled={texting} onClick={() => void textCrew(setTexting)}>
-                  Text the crew
-                </Button>
-              ) : null}
-            </div>
-          }
-        />
-      </div>
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:grid lg:grid-cols-[26rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:rounded-xl lg:border">
-        <div
-          ref={radarDeskRef}
-          className={cn(
-            "min-h-0 bg-[#070b14]",
-            radarFull ? "fixed inset-0 z-[70]" : "absolute inset-0 lg:relative lg:order-2 lg:h-full",
-          )}
-        >
+      <div
+        ref={radarDeskRef}
+        className={cn(
+          "relative min-h-0 flex-1 bg-[#efece6]",
+          radarFull && "fixed inset-0 z-[70]",
+        )}
+      >
           <StormMap
             pins={pins}
             showRadar={showWeather}
@@ -511,56 +490,113 @@ function MapPageInner() {
             embedded
             fullscreen={radarFull}
             radarSite={radarSite}
-            onToggleFullscreen={() => (radarFull ? leaveRadar() : enterRadar())}
+            hiddenStormIds={hiddenStorms}
+            focusPoint={stormFocus}
+            onRadarFrame={(frame) => setRadarLabel(frame.label)}
             onPopupChange={(open) => {
               popupOpen.current = open;
             }}
-            onLayer={(layer, next) => {
-              if (layer === "radar") setShowWeather(next);
-              else if (layer === "warnings") setShowWarnings(next);
-              else if (layer === "hail") setShowHail(next);
-              else if (layer === "pins") setShowProjects(next);
-              else setShowOutlook(next);
-            }}
             fitTo="pins"
-            fitKey={`${year}|${query}|${stages.join(",")}|${showProjects}|${showCrew}|${showHail}|${pins.length}|${liveCrew.length}`}
+            fitKey={`${year}|${query}|${stages.join(",")}|${inSwath}|${showProjects}|${showCrew}|${showHail}|${pins.length}|${liveCrew.length}`}
             onDropLead={(lat, lng) => dropLead(crm, lat, lng)}
             onLogVisit={(id) => logVisit(crm, id)}
           />
-          {radarFull ? null : (
-          <div className="absolute top-3 right-3 z-10 hidden items-center gap-2 lg:flex">
-            <Button
-              type="button"
-              variant={showCrew ? "default" : "outline"}
-              className={cn("shadow-sm", !showCrew && "bg-background")}
-              aria-pressed={showCrew}
-              onClick={() => setShowCrew((value) => !value)}
-            >
-              Crew
-            </Button>
-            <Button
-              size="icon"
-              variant={sharing ? "secondary" : "outline"}
-              className="bg-background shadow-sm"
-              onClick={sharing ? stopSharing : startSharing}
-              aria-label={sharing ? "Stop sharing location" : "Share my location"}
-            >
-              <LocateFixed />
-            </Button>
+          <div className="absolute inset-x-3 top-3 z-30">
+            <CommandMapBar
+              query={query}
+              onQuery={setQuery}
+              showRadar={showWeather}
+              showHail={showHail}
+              showWarnings={showWarnings}
+              showOutlook={showOutlook}
+              showPins={showProjects}
+              showCrew={showCrew}
+              onLayer={(layer, next) => {
+                if (layer === "radar") setShowWeather(next);
+                else if (layer === "warnings") setShowWarnings(next);
+                else if (layer === "hail") setShowHail(next);
+                else if (layer === "pins") setShowProjects(next);
+                else setShowOutlook(next);
+              }}
+              onToggleCrew={() => setShowCrew((value) => !value)}
+              warningCount={watchWarningCount}
+              jobCount={searchedJobs.length}
+              radarSite={radarSite}
+              radarLabel={radarLabel}
+              fullscreen={radarFull}
+              onToggleFullscreen={() => (radarFull ? leaveRadar() : enterRadar())}
+              sharing={sharing}
+              onToggleShare={sharing ? stopSharing : startSharing}
+            />
           </div>
-          )}
-          {radarFull ? null : (
-          <div className="pointer-events-none absolute bottom-24 left-52 z-10 hidden lg:block">
-            <Legend />
+          <div
+            className={cn(
+              "absolute z-20 flex min-h-0 flex-col overflow-hidden rounded-2xl border border-black/5 bg-white shadow-[0_12px_40px_rgba(0,0,0,0.14)]",
+              listOpen ? "inset-x-3 bottom-3 h-[62%]" : "inset-x-3 bottom-3 h-[9.5rem]",
+              "lg:inset-x-auto lg:top-[4.75rem] lg:bottom-24 lg:left-3 lg:h-auto lg:w-[22.5rem]",
+            )}
+          >
+            <CommandMapPanel
+              expanded={listOpen}
+              onToggleExpanded={() => setListOpen((value) => !value)}
+              tab={listTab}
+              onTab={(tab) => {
+                setListTab(tab);
+                if (tab !== "jobs") setListOpen(true);
+              }}
+              jobCount={searchedJobs.length}
+              stormCount={stormRows.length}
+              warningCount={watchWarningCount}
+              jobs={listedJobs}
+              opportunities={crm.opportunities}
+              hailByJob={hailByJobId}
+              hailReady={stormLayers != null && !swathError}
+              selectedJobId={jobId}
+              notes={alertNotes}
+              onSelectJob={(id) => {
+                selectJob(id);
+                setListOpen(false);
+              }}
+              swathCount={swathJobCount}
+              inSwath={inSwath}
+              onToggleSwath={() => setInSwath((value) => !value)}
+              stages={stages}
+              onToggleStage={toggleStage}
+              stageCounts={stageCounts}
+              year={year}
+              years={years}
+              onYear={setYear}
+              sort={sort}
+              onSort={setSort}
+              storms={stormRows}
+              onFocusStorm={(storm) => {
+                setStormFocus({ key: `${storm.id}:${Date.now()}`, lat: storm.lat, lng: storm.lng });
+                setListOpen(false);
+              }}
+              onToggleStorm={(id) => {
+                setHiddenStorms((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+              }}
+              swathNote={swathCaption(stormLayers, swathError)}
+              alerts={stormLayers?.alerts ?? []}
+              alertJobs={pins.map((pin) => ({ id: pin.id, title: pin.customer || pin.name, address: pin.address, lat: pin.lat, lng: pin.lng }))}
+              canTextCrew={isCompanyLeader(crm.user.role)}
+              texting={texting}
+              textCrew={() => void textCrew(setTexting)}
+              footer={selectedCrew ? (
+                <div className="px-1 pb-2">
+                  <CrewCard
+                    name={selectedCrew.name}
+                    freshness={selectedCrew.freshness}
+                    updatedLabel={selectedCrew.updatedLabel}
+                    nearby={nearbyJobs(listedJobs, selectedCrew.lat, selectedCrew.lng)}
+                    onSelectJob={selectJob}
+                  />
+                </div>
+              ) : null}
+            />
           </div>
-          )}
-          {selectedJob && !radarFull ? (
-            <div
-              className={cn(
-                "absolute right-3 z-20",
-                listOpen ? "bottom-[calc(58%+0.75rem)] lg:bottom-20" : "bottom-[12.5rem] lg:bottom-20",
-              )}
-            >
+          {selectedJob ? (
+            <div className={cn("absolute right-3 z-20 hidden lg:block", "bottom-24")}>
               <SelectedJobCard
                 job={selectedJob}
                 stage={workPinLabel(selectedJob, selectedOpportunity)}
@@ -571,114 +607,12 @@ function MapPageInner() {
               />
             </div>
           ) : null}
-          {geocoding || needGeocode.length ? radarFull ? null : (
-            <p className={cn("pointer-events-none absolute left-3 z-10 rounded-full bg-background/90 px-3 py-1 text-xs text-muted-foreground shadow-sm", showWeather ? "bottom-56 lg:bottom-36" : "bottom-36 lg:bottom-32")}>
+          {geocoding || needGeocode.length ? (
+            <p className="pointer-events-none absolute bottom-24 left-3 z-20 rounded-full bg-white/95 px-3 py-1 text-xs text-[#706e6b] shadow-sm lg:left-[24.5rem]">
               {geocoding ? "Mapping sites…" : `${needGeocode.length} still looking up`}
             </p>
           ) : null}
         </div>
-
-        {radarFull ? null : (
-        <div className="absolute top-3 right-3 left-3 z-20 lg:hidden">
-          <MapSearchBar variant="overlay" {...searchProps} />
-          <div className="mt-2 flex justify-end gap-2">
-            <Button type="button" className="bg-[#e11d48] text-white shadow-sm hover:bg-[#be123c]" onClick={enterRadar}>
-              <Maximize2 data-icon="inline-start" />
-              Full screen
-            </Button>
-            <Button
-              size="icon"
-              variant={sharing ? "secondary" : "outline"}
-              className="bg-background shadow-sm"
-              onClick={sharing ? stopSharing : startSharing}
-              aria-label={sharing ? "Stop sharing location" : "Share my location"}
-            >
-              <LocateFixed />
-            </Button>
-          </div>
-        </div>
-        )}
-
-        <aside
-          className={cn(
-            "absolute inset-x-0 bottom-0 z-20 flex min-h-0 flex-col overflow-hidden rounded-t-2xl border-t bg-background shadow-[0_-8px_28px_rgba(0,0,0,0.12)] transition-[height] lg:static lg:order-1 lg:h-full lg:rounded-none lg:border-t-0 lg:border-r lg:shadow-none",
-            listOpen ? "h-[58%]" : "h-[11.5rem]",
-          )}
-        >
-          <button
-            type="button"
-            className="flex w-full shrink-0 flex-col items-center pt-2 lg:hidden"
-            onClick={() => setListOpen((value) => !value)}
-            aria-expanded={listOpen}
-          >
-            <span className="h-1.5 w-10 rounded-full bg-muted-foreground/30" />
-            <span className="sr-only">{listOpen ? "Collapse job list" : "Expand job list"}</span>
-          </button>
-          <div className="hidden shrink-0 border-b p-3 lg:block">
-            <MapSearchBar variant="dock" {...searchProps} />
-          </div>
-          <div className="flex shrink-0 gap-4 border-b px-3">
-            <button
-              type="button"
-              className={cn("border-b-2 py-2 text-sm", listTab === "jobs" ? "border-[#181818] font-semibold" : "border-transparent text-muted-foreground")}
-              aria-pressed={listTab === "jobs"}
-              onClick={() => setListTab("jobs")}
-            >
-              Jobs
-            </button>
-            <button
-              type="button"
-              className={cn("border-b-2 py-2 text-sm", listTab === "warnings" ? "border-[#181818] font-semibold" : "border-transparent text-muted-foreground")}
-              aria-pressed={listTab === "warnings"}
-              onClick={() => {
-                setListTab("warnings");
-                setListOpen(true);
-              }}
-            >
-              Warnings{watchWarningCount ? ` · ${watchWarningCount}` : ""}
-            </button>
-          </div>
-          {listTab === "jobs" ? (
-          <div className="shrink-0 px-3 pt-2 pb-2">
-            <MapListToolbar count={listedJobs.length} sort={sort} onSort={setSort} />
-          </div>
-          ) : null}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3" role="region" aria-label={listTab === "warnings" ? "Warnings" : "Jobs"}>
-            {listTab === "warnings" ? (
-              <MapAlertList
-                alerts={stormLayers?.alerts ?? []}
-                jobs={pins.map((pin) => ({ id: pin.id, title: pin.customer || pin.name, address: pin.address, lat: pin.lat, lng: pin.lng }))}
-                onSelectJob={(id) => {
-                  selectJob(id);
-                  setListOpen(false);
-                }}
-              />
-            ) : (
-            <MapJobResultList
-              jobs={listedJobs}
-              opportunities={crm.opportunities}
-              selectedJobId={jobId}
-              notes={alertNotes}
-              onSelect={(id) => {
-                selectJob(id);
-                setListOpen(false);
-              }}
-            />
-            )}
-            {selectedCrew ? (
-              <div className="mt-3">
-                <CrewCard
-                  name={selectedCrew.name}
-                  freshness={selectedCrew.freshness}
-                  updatedLabel={selectedCrew.updatedLabel}
-                  nearby={nearbyJobs(listedJobs, selectedCrew.lat, selectedCrew.lng)}
-                  onSelectJob={selectJob}
-                />
-              </div>
-            ) : null}
-          </div>
-        </aside>
-      </div>
       {recordJob ? <JobRecordWindow key={recordJob.id} job={recordJob} onClose={closeJobRecord} /> : null}
     </div>
   );
@@ -790,22 +724,6 @@ function CrewCard({
           ))}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function Legend() {
-  const items: WorkColumn[] = ["lead", "supplementing", "proposal_sent", "in_progress", "complete"];
-  return (
-    <div className="pointer-events-none rounded-full border bg-background/95 px-3 py-1.5 shadow-sm">
-      <ul className="flex items-center gap-x-3 text-[11px] whitespace-nowrap text-[#706e6b]">
-        {items.map((column) => (
-          <li key={column} className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-full" style={{ background: pinColor(column) }} />
-            {WORK_COLUMN_LABELS[column]}
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }
@@ -933,8 +851,23 @@ async function textCrew(setSending: (value: boolean) => void) {
   }
 }
 
-function pinColor(column: WorkColumn) {
-  return PROJECT_PIN_COLORS[column];
+function commandStormRows(
+  storms: Array<{ id: string; stormMaxIn: number; stormDate: string; radarSite: string; track: Array<[number, number]> }>,
+  hidden: string[],
+): CommandStormRow[] {
+  return storms.map((storm) => {
+    const mid = storm.track[Math.floor(storm.track.length / 2)] ?? storm.track[0];
+    return {
+      id: storm.id,
+      inches: storm.stormMaxIn,
+      color: hailBin(storm.stormMaxIn)?.color ?? "#dc2626",
+      date: formatChipDate(storm.stormDate),
+      site: storm.radarSite || "NEXRAD",
+      lat: mid ? mid[1] : 32.9,
+      lng: mid ? mid[0] : -97.15,
+      hidden: hidden.includes(storm.id),
+    };
+  });
 }
 
 function nearbyJobs(jobs: Job[], lat: number, lng: number) {

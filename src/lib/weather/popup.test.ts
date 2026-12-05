@@ -7,8 +7,10 @@ import {
   formatHailInches,
   hailAtPoint,
   hailChanceLabel,
+  hailReportText,
   headerHit,
   hiddenStormNote,
+  hoverChip,
   hoverReadout,
   jobsInsideStorm,
   popupPanDelta,
@@ -40,6 +42,25 @@ const outside = hailAtPoint(storms, 36.905, -100.584, { now });
 assert.equal(outside.length, 0);
 assert.equal(hoverReadout(outside), "No hail here");
 assert.match(hoverReadout(hits), /1\.50″ Ping pong · Oct 27/);
+assert.deepEqual(hoverChip(outside), { kind: "clear" });
+const chip = hoverChip(hits);
+assert.equal(chip.kind, "hail");
+if (chip.kind === "hail") {
+  assert.equal(chip.inches, 1.5);
+  assert.equal(chip.date, "Oct 27");
+  assert.equal(chip.color, "#dc2626");
+  assert.equal(chip.date.includes("Ping"), false);
+}
+assert.match(hailReportText({
+  maxBandIn: hit.maxBandIn,
+  stormDate: hit.storm.stormDate,
+  passageAt: hit.passageAt,
+  radarSite: hit.storm.radarSite,
+  source: hit.storm.source,
+  lat: point.lat,
+  lng: point.lng,
+  report: null,
+}), /1\.50″ hail \(Ping pong\)\nOct 27,/);
 
 const hidden = splitVisibleStorms(hits, new Set([hit.storm.id]));
 assert.equal(hidden.visible.length, 0);

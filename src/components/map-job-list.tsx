@@ -10,7 +10,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { formatDateShort, initials } from "@/lib/format";
+import { formatDateShort } from "@/lib/format";
+import { formatHailInches } from "@/lib/weather/hail-point";
 import type { AlertChip } from "@/lib/weather/alerts";
 import { jobAddress } from "@/lib/job-record";
 import { PROJECT_PIN_COLORS, workPinColor, workPinLabel } from "@/lib/project-map";
@@ -22,15 +23,13 @@ const STAGE_FILTERS: WorkColumn[] = WORK_COLUMNS.filter(
   (column) => column !== "on_hold" && column !== "unqualified" && column !== "lost" && column !== "deleted",
 );
 
-const AVATAR_TONES = [
-  "bg-[#efe6f6] text-[#5b3d73]",
-  "bg-[#eceae6] text-[#3f3d3a]",
-  "bg-[#f6ebe3] text-[#7a4b32]",
-  "bg-[#e7eef8] text-[#2f4d7a]",
-  "bg-[#e7f3ec] text-[#1f5c3a]",
-];
-
 export type MapListSort = "recent" | "name";
+
+export type MapJobHail = {
+  inches: number;
+  date: string;
+  color: string;
+};
 
 export function sortMapJobs(jobs: Job[], sort: MapListSort) {
   const next = [...jobs];
@@ -262,12 +261,16 @@ export function MapJobResultList({
   opportunities,
   selectedJobId,
   notes,
+  hailByJob,
+  hailReady = false,
   onSelect,
 }: {
   jobs: Job[];
   opportunities: Opportunity[];
   selectedJobId?: string | null;
   notes?: ReadonlyMap<string, AlertChip[]>;
+  hailByJob?: ReadonlyMap<string, MapJobHail>;
+  hailReady?: boolean;
   onSelect: (id: string) => void;
 }) {
   if (jobs.length === 0) {
@@ -275,7 +278,7 @@ export function MapJobResultList({
   }
 
   return (
-    <ul className="space-y-2">
+    <ul className="divide-y divide-[#f0f0f0]">
       {jobs.map((job) => {
         const opportunity = job.opportunityId
           ? opportunities.find((item) => item.id === job.opportunityId)
@@ -288,6 +291,8 @@ export function MapJobResultList({
               stageColor={workPinColor(job, opportunity)}
               selected={job.id === selectedJobId}
               notes={notes?.get(job.id)}
+              hail={hailByJob?.get(job.id)}
+              hailReady={hailReady}
               onSelect={() => onSelect(job.id)}
             />
           </li>
@@ -303,6 +308,8 @@ function MapJobResultCard({
   stageColor,
   selected,
   notes,
+  hail,
+  hailReady,
   onSelect,
 }: {
   job: Job;
@@ -310,60 +317,58 @@ function MapJobResultCard({
   stageColor: string;
   selected: boolean;
   notes?: AlertChip[];
+  hail?: MapJobHail;
+  hailReady: boolean;
   onSelect: () => void;
 }) {
   const address = jobAddress(job);
   const title = mapJobTitle(job);
   const dateLabel = mapJobDateLabel(job);
-  const mark = initials(title);
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
       className={cn(
-        "flex w-full items-start gap-3 rounded-xl bg-background px-3 py-3 text-left shadow-sm",
-        selected ? "border-2 border-primary" : "border border-border",
+        "flex w-full flex-col px-1 py-3 text-left",
+        selected && "bg-[#f6f5f3]",
       )}
     >
-      <span
-        className={cn(
-          "flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-          avatarTone(title),
-        )}
-      >
-        {mark || "•"}
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="truncate text-sm font-semibold text-[#181818]">{title}</span>
+        {dateLabel ? <span className="shrink-0 text-xs text-[#706e6b]">{dateLabel}</span> : null}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className="truncate text-sm font-semibold text-[#181818]">{title}</span>
-          {dateLabel ? <span className="shrink-0 text-xs text-muted-foreground">{dateLabel}</span> : null}
+      <span className="mt-0.5 block truncate text-xs text-[#706e6b]">{address || "No site yet"}</span>
+      <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium" style={{ color: stageColor }}>
+          <span className="size-1.5 rounded-full" style={{ background: stageColor }} />
+          {stage}
         </span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{address || "No site yet"}</span>
-        <span className="mt-2 flex min-w-0 items-center gap-2">
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
-            <span className="size-1.5 rounded-full" style={{ background: stageColor }} />
-            {stage}
+        {hail ? (
+          <span className="text-xs font-medium" style={{ color: hail.color }}>
+            {formatHailInches(hail.inches)} hail · {hail.date}
           </span>
-          {job.code ? <span className="truncate font-mono text-[11px] text-muted-foreground">{job.code}</span> : null}
-        </span>
-        {notes?.length ? (
-          <span className="mt-1.5 flex flex-wrap gap-1">
-            {notes.map((note) => (
-              <span
-                key={note.label}
-                className={
-                  note.tone === "warning"
-                    ? "rounded-full bg-[#fee2e2] px-2 py-0.5 text-[11px] font-medium text-[#9f1239]"
-                    : "rounded-full bg-[#fef3c7] px-2 py-0.5 text-[11px] font-medium text-[#92400e]"
-                }
-              >
-                {note.label}
-              </span>
-            ))}
-          </span>
+        ) : hailReady && job.lat != null && job.lng != null ? (
+          <span className="text-xs text-[#a1a1aa]">No hail on record</span>
         ) : null}
+        {job.code ? <span className="truncate font-mono text-[11px] text-[#a1a1aa]">{job.code}</span> : null}
       </span>
+      {notes?.length ? (
+        <span className="mt-1.5 flex flex-wrap gap-1">
+          {notes.map((note) => (
+            <span
+              key={note.label}
+              className={
+                note.tone === "warning"
+                  ? "rounded-full bg-[#fee2e2] px-2 py-0.5 text-[11px] font-medium text-[#9f1239]"
+                  : "rounded-full bg-[#fef3c7] px-2 py-0.5 text-[11px] font-medium text-[#92400e]"
+              }
+            >
+              {note.label}
+            </span>
+          ))}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -383,12 +388,6 @@ function mapJobDateLabel(job: Job) {
   if (!raw) return "";
   const label = formatDateShort(raw);
   return label === "—" ? "" : label;
-}
-
-function avatarTone(name: string) {
-  let hash = 0;
-  for (const char of name) hash = (hash + char.charCodeAt(0)) % AVATAR_TONES.length;
-  return AVATAR_TONES[hash] ?? AVATAR_TONES[0];
 }
 
 export function mapJobStage(
