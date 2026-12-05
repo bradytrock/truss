@@ -234,6 +234,8 @@ export type SharedEstimatePayload = {
     subtotalOverride: number | null;
     hideLinePrices: boolean;
     contractTypeId?: string | null;
+    signedContractFileId?: string | null;
+    signedContractFileName?: string;
   };
   lines: Array<{
     id: string;
@@ -432,6 +434,9 @@ export function parseSharedEstimate(raw: unknown): SharedEstimatePayload | null 
           : asNumber(estimate.subtotalOverride),
       hideLinePrices: asBool(estimate.hideLinePrices),
       contractTypeId: asString(estimate.contractTypeId) || asString(estimate.contract_type_id) || null,
+      signedContractFileId:
+        asNullable(estimate.signedContractFileId) || asNullable(estimate.signed_contract_file_id),
+      signedContractFileName: asString(estimate.signedContractFileName) || asString(estimate.signed_contract_file_name),
     },
     lines: linesRaw.filter(isRecord).map((line, index) => {
       const photos = Array.isArray(line.photos)

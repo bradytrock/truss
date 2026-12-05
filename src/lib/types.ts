@@ -687,6 +687,10 @@ export interface Estimate {
   contractTypeId: string | null;
   /** Set when this proposal is archived off the job Paper list. */
   archivedAt?: string | null;
+  /** Job file that is the signed paper contract. Once set, that file cannot be deleted. */
+  signedContractFileId?: string | null;
+  /** Display name for the paper contract. Filled from the job file or a share payload. */
+  signedContractFileName?: string;
 }
 
 export const SIGNATURE_EVENT_KINDS = ["sent", "opened", "signed", "declined"] as const;

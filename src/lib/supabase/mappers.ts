@@ -746,6 +746,10 @@ export function mapEstimate(row: EstimateRow): Estimate {
     hideLinePrices: "hide_line_prices" in row ? Boolean(row.hide_line_prices) : false,
     contractTypeId: "contract_type_id" in row ? String(row.contract_type_id ?? "").trim() || null : null,
     archivedAt: "archived_at" in row ? ((row.archived_at as string | null | undefined) ?? null) : null,
+    signedContractFileId:
+      "signed_contract_file_id" in row && row.signed_contract_file_id
+        ? String(row.signed_contract_file_id)
+        : null,
   });
 }
 
@@ -937,6 +941,7 @@ export function estimatePatch(patch: Partial<Estimate>) {
   if (patch.hideLinePrices !== undefined) row.hide_line_prices = patch.hideLinePrices;
   if (patch.contractTypeId !== undefined) row.contract_type_id = patch.contractTypeId;
   if (patch.archivedAt !== undefined) row.archived_at = patch.archivedAt;
+  if (patch.signedContractFileId !== undefined) row.signed_contract_file_id = patch.signedContractFileId;
   return row;
 }
 

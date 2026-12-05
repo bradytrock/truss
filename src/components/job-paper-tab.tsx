@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { useCrm } from "@/lib/crm-store";
 import { documentProjectManager, letterheadCompanyForRecord } from "@/lib/document-owner";
 import { downloadEstimatePdf } from "@/lib/document-pdf";
+import { withSignedContractName } from "@/lib/signed-contract";
 import { hasEstimateSignature } from "@/lib/estimate-signature";
 import { amountForEstimate, isSignedEstimate, linesForEstimate } from "@/lib/estimate-totals";
 import { formatCurrencyFull, formatDateShort } from "@/lib/format";
@@ -397,7 +398,7 @@ export function JobPaperTab({
     const details = customerContactDetails(estimate, crm);
     const parties = resolveCustomerParties(estimate, crm);
     void downloadEstimatePdf({
-      estimate: billingEstimate(estimate, market),
+      estimate: withSignedContractName(billingEstimate(estimate, market), crm.jobFiles ?? []),
       lines,
       company: letterhead,
       customer: crm.customerName(estimate),

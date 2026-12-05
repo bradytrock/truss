@@ -504,6 +504,8 @@ export function fillEstimate(estimate: EstimateDraft): Estimate {
     hideLinePrices: Boolean(estimate.hideLinePrices),
     contractTypeId: estimate.contractTypeId?.trim() || null,
     archivedAt: estimate.archivedAt ?? null,
+    signedContractFileId: estimate.signedContractFileId?.trim() || null,
+    signedContractFileName: estimate.signedContractFileName?.trim() ?? "",
   };
 }
 

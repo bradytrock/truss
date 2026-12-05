@@ -12,6 +12,7 @@ import {
   Upload,
 } from "lucide-react";
 import { CompletionCertificateDialog } from "@/components/completion-certificate-dialog";
+import { RecordSignedContractDialog } from "@/components/record-signed-contract-dialog";
 import { LaborWarrantyDialog } from "@/components/labor-warranty-dialog";
 import { toast } from "sonner";
 import { CompanyFilePickerList } from "@/components/company-files";
@@ -36,6 +37,7 @@ import {
 import { useCrm } from "@/lib/crm-store";
 import { formatDate, formatFileSize } from "@/lib/format";
 import { fileExtensionLabel, fileTypeLabel, matchesSearch } from "@/lib/job-files-tab";
+import { isContractScan, signedContractForFile } from "@/lib/signed-contract";
 import type { CompanyFile, JobFile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -62,6 +64,7 @@ export function JobFilesPanel({
   const [warrantyOpen, setWarrantyOpen] = useState(false);
   const [attachingFromDirectory, setAttachingFromDirectory] = useState(false);
   const [previewFile, setPreviewFile] = useState<JobFile | null>(null);
+  const [paperFileId, setPaperFileId] = useState<string | null>(null);
   const files = (crm.jobFiles ?? [])
     .filter((file) => file.jobId === jobId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -251,6 +254,7 @@ export function JobFilesPanel({
               <tbody className="divide-y">
                 {visible.map((file) => {
                   const shared = Boolean(file.shareToken?.trim());
+                  const signed = signedContractForFile(crm.estimates, file.id);
                   return (
                     <tr key={file.id} className="hover:bg-muted/30">
                       <td className="px-3 py-2">
@@ -263,6 +267,11 @@ export function JobFilesPanel({
                             aria-label={`Preview ${file.name}`}
                           >
                             <span className="block truncate font-medium hover:underline">{file.name}</span>
+                            {signed ? (
+                              <span className="mt-0.5 block text-xs font-medium text-foreground">
+                                Signed contract · {signed.number}
+                              </span>
+                            ) : null}
                             <span className="mt-0.5 block text-xs text-muted-foreground @md:hidden">
                               {[formatDate(file.createdAt), formatFileSize(file.sizeBytes), shared ? "shared" : null]
                                 .filter(Boolean)
@@ -314,11 +323,20 @@ export function JobFilesPanel({
                                   Revoke share link
                                 </DropdownMenuItem>
                               ) : null}
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem variant="destructive" disabled={disabled} onClick={() => void remove(file)}>
-                                <Trash2 />
-                                Remove from job
-                              </DropdownMenuItem>
+                              {!signed && isContractScan(file) ? (
+                                <DropdownMenuItem disabled={disabled} onClick={() => setPaperFileId(file.id)}>
+                                  Use as signed contract
+                                </DropdownMenuItem>
+                              ) : null}
+                              {signed ? null : (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem variant="destructive" disabled={disabled} onClick={() => void remove(file)}>
+                                    <Trash2 />
+                                    Remove from job
+                                  </DropdownMenuItem>
+                                </>
+                              )}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
@@ -336,6 +354,16 @@ export function JobFilesPanel({
         )
       ) : null}
 
+      {paperFileId ? (
+        <RecordSignedContractDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setPaperFileId(null);
+          }}
+          jobId={jobId}
+          initialFileId={paperFileId}
+        />
+      ) : null}
       <FileDropZone disabled={busy} onFiles={(dropped) => void attach(dropped)}>
         {(dragOver) => (
           <button

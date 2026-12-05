@@ -964,6 +964,7 @@ export type Database = {
           hide_line_prices: boolean;
           contract_type_id: string | null;
           archived_at: string | null;
+          signed_contract_file_id: string | null;
         };
         Insert: {
           id?: string;
@@ -1011,6 +1012,7 @@ export type Database = {
           hide_line_prices?: boolean;
           contract_type_id?: string | null;
           archived_at?: string | null;
+          signed_contract_file_id?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["estimates"]["Insert"]>;
         Relationships: [];
