@@ -23,6 +23,7 @@ import { PaperArchivedBanner } from "@/components/paper-archive-button";
 import { ProposalDocument } from "@/components/proposal-document";
 import { SettingsToggle } from "@/components/settings-chrome";
 import { ShareLinkDialog } from "@/components/share-link-dialog";
+import { RecordSignedContractDialog } from "@/components/record-signed-contract-dialog";
 import { CollectSignatureDialog } from "@/components/signature-pad";
 import { EstimateStatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -105,6 +106,7 @@ import {
 } from "@/lib/market";
 import { moneyAmount } from "@/lib/money-input";
 import { archiveStamp } from "@/lib/paper-archive";
+import { withSignedContractName } from "@/lib/signed-contract";
 import {
   canAddSecondHomeowner,
   coOwnerContact,
@@ -201,6 +203,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [signOpen, setSignOpen] = useState(false);
+  const [paperOpen, setPaperOpen] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
 
   const lines = linesForEstimate(crm.estimateLines, estimate.id);
@@ -507,7 +510,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
       return;
     }
     return downloadEstimatePdf({
-      estimate: billed,
+      estimate: withSignedContractName(billed, crm.jobFiles ?? []),
       lines,
       company: letterhead,
       customer,
@@ -647,6 +650,14 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
         (estimate.status === "accepted" && !hasEstimateSignature(estimate)) ? (
           <DropdownMenuItem disabled={pending || totals.includedCount === 0} onClick={() => setSignOpen(true)}>
             {estimate.status === "accepted" ? "Add signature" : "Collect signature in person"}
+          </DropdownMenuItem>
+        ) : null}
+        {!estimate.signedContractFileId && !estimate.archivedAt && estimate.status !== "declined" ? (
+          <DropdownMenuItem
+            disabled={pending || !estimate.jobId || (estimate.status !== "accepted" && totals.includedCount === 0)}
+            onClick={() => setPaperOpen(true)}
+          >
+            Record signed contract
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem disabled={pending} onClick={() => void openShare(false)}>
@@ -833,7 +844,13 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
       : estimate.status === "viewed"
         ? "The homeowner opened the proposal. Prices are locked; add-ons stay open."
         : estimate.status === "accepted"
-          ? `Signed ${formatDate(estimate.acceptedAt)}. ${relatedInvoice ? `Billed on ${relatedInvoice.number}.` : "Convert it to an invoice when you are ready to bill."}`
+          ? estimate.signedContractFileId
+            ? `Signed ${formatDate(estimate.acceptedAt)}. ${
+                (crm.jobFiles ?? []).find((file) => file.id === estimate.signedContractFileId)?.name ||
+                estimate.signedContractFileName ||
+                "The contract"
+              } is the signed contract and stays on the job. ${relatedInvoice ? `Billed on ${relatedInvoice.number}.` : "Convert it to an invoice when you are ready to bill."}`
+            : `Signed ${formatDate(estimate.acceptedAt)}. ${relatedInvoice ? `Billed on ${relatedInvoice.number}.` : "Convert it to an invoice when you are ready to bill."}`
           : estimate.status === "declined"
             ? relatedInvoice
               ? "Declined and already invoiced, so it stays locked."
@@ -1635,6 +1652,14 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
           })
         }
       />
+      {paperOpen && estimate.jobId ? (
+        <RecordSignedContractDialog
+          open
+          onOpenChange={setPaperOpen}
+          jobId={estimate.jobId}
+          initialEstimateId={estimate.id}
+        />
+      ) : null}
       <CollectSignatureDialog
         open={signOpen}
         onOpenChange={setSignOpen}

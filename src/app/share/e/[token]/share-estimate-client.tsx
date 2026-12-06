@@ -32,6 +32,7 @@ import {
 import { billingEstimate, workMarket } from "@/lib/market";
 import { coOwnerContact, customerContactDetails } from "@/lib/parties";
 import { parseSharedEstimate, type ShareSender, type SharedEstimatePayload } from "@/lib/share";
+import { withSignedContractName } from "@/lib/signed-contract";
 import { SHARE_FETCH, useRemoteShare } from "@/lib/use-remote-share";
 import type { EstimateLine } from "@/lib/types";
 import { isGbbEstimate, type EstimatePackage } from "@/lib/estimate-packages";
@@ -232,7 +233,10 @@ export function ShareEstimateClient({
               disabled={lines.length === 0}
               onClick={() =>
                 void downloadEstimatePdf({
-                  estimate: billingEstimate(fromStore, workMarket(job, opportunity)),
+                  estimate: withSignedContractName(
+                    billingEstimate(fromStore, workMarket(job, opportunity)),
+                    crm.jobFiles ?? [],
+                  ),
                   lines,
                   company: letterhead,
                   customer,
@@ -354,7 +358,7 @@ export function ShareEstimateClient({
             disabled={remote.lines.length === 0}
             onClick={() =>
               void downloadEstimatePdf({
-                estimate: billingEstimate(estimate, remote.market),
+                estimate: withSignedContractName(billingEstimate(estimate, remote.market), []),
                 lines: remote.lines,
                 company: remote.company,
                 customer: remote.customer,

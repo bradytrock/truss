@@ -544,6 +544,29 @@ export function missingSignatureMessage() {
   return `Saved in this browser. Run ${ESTIMATE_SIGNATURE_SQL} in the SQL editor so the client signature stays on the estimate and PDF.`;
 }
 
+export const SIGNED_CONTRACT_SQL = "supabase/migrations/20261203143000_estimate_signed_contract.sql";
+
+export function isMissingSignedContractColumn(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  if (!message.includes("signed_contract_file_id")) return false;
+  return !message.includes("foreign key") && !message.includes("violates");
+}
+
+export function missingSignedContractMessage() {
+  return `Saved in this browser. Run ${SIGNED_CONTRACT_SQL} in the SQL editor so the signed contract stays on the proposal.`;
+}
+
+export function isSignedContractFileMissing(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  const code = String(error.code ?? "");
+  return (
+    message.includes("signed_contract_file_id") &&
+    (code === "23503" || message.includes("foreign key") || message.includes("violates"))
+  );
+}
+
 export const SIGN_ESTIMATE_JOB_ID_SQL = "supabase/migrations/20260825150000_fix_sign_shared_estimate_job_id.sql";
 
 export function isAmbiguousSignJobId(error: { message?: string; code?: string } | null | undefined) {

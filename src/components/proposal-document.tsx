@@ -34,6 +34,7 @@ import {
 } from "@/lib/estimate-packages";
 import { formatDate, formatMoney } from "@/lib/format";
 import { isSignaturePng } from "@/lib/estimate-signature";
+import { withSignedContractName } from "@/lib/signed-contract";
 import { estimateSignatureLines } from "@/lib/estimate-signers";
 import { customerContactDetails, coOwnerContact } from "@/lib/parties";
 import { EstimatePhotoThumb } from "@/components/estimate-line-photos";
@@ -435,7 +436,7 @@ export function ProposalDocument({
         </PaperTermsColumns>
       </div>
       <ProposalSignature
-        estimate={estimate}
+        estimate={withSignedContractName(estimate, crm?.jobFiles ?? [])}
         companyName={letterhead.name}
         total={formatMoney(estimateTotals(billed.estimate, visibleLines).total)}
         contractorName={contractorName || manager?.name || letterhead.name}
@@ -532,6 +533,11 @@ function SignatureLineCell({
           alt={`Signature of ${line.name}`}
           className="h-16 w-full max-w-xs object-contain object-left"
         />
+      ) : line.paper ? (
+        <div className="flex h-16 max-w-xs flex-col justify-end border-b">
+          <p className="text-sm font-medium">Signed on paper</p>
+          {line.paperFileName ? <p className="truncate text-xs text-muted-foreground">{line.paperFileName}</p> : null}
+        </div>
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-4">
           <div className="h-16 border-b" />
