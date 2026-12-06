@@ -14,6 +14,9 @@ const TooltipProvider = dynamic(() =>
 );
 const AppShell = dynamic(() => import("@/components/app-shell").then((mod) => mod.AppShell));
 const CrmProvider = dynamic(() => import("@/lib/crm-store").then((mod) => mod.CrmProvider));
+const UserbackIdentity = dynamic(() =>
+  import("@/components/userback-identity").then((mod) => mod.UserbackIdentity),
+);
 const SoftphoneBar = dynamic(() => import("@/components/softphone-bar").then((mod) => mod.SoftphoneBar));
 const SoftphoneProvider = dynamic(() =>
   import("@/lib/calls/softphone").then((mod) => mod.SoftphoneProvider),
@@ -38,6 +41,15 @@ export function Providers({ children }: { children: ReactNode }) {
   );
 }
 
+function Book({ children }: { children: ReactNode }) {
+  return (
+    <CrmProvider>
+      <UserbackIdentity />
+      {children}
+    </CrmProvider>
+  );
+}
+
 function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (isPublicAppPath(pathname) && !pathname.startsWith("/api/")) {
@@ -48,20 +60,20 @@ function Shell({ children }: { children: ReactNode }) {
       pathname.startsWith("/auth") ||
       isLegalPath(pathname);
     if (isAuth) return children;
-    return <CrmProvider>{children}</CrmProvider>;
+    return <Book>{children}</Book>;
   }
 
   // Compact dialer popup: softphone only, no app chrome, so the main window stays usable.
   if (isDialerPopupPath(pathname)) {
     return (
-      <CrmProvider>
+      <Book>
         <SoftphoneProvider>{children}</SoftphoneProvider>
-      </CrmProvider>
+      </Book>
     );
   }
 
   return (
-    <CrmProvider>
+    <Book>
       <SoftphoneProvider>
         <TooltipProvider delay={200}>
           <AppShell>{children}</AppShell>
@@ -69,6 +81,6 @@ function Shell({ children }: { children: ReactNode }) {
           <LeadAlertHost />
         </TooltipProvider>
       </SoftphoneProvider>
-    </CrmProvider>
+    </Book>
   );
 }
