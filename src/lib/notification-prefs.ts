@@ -170,7 +170,7 @@ export const ALERTS: AlertDef[] = [
     id: "file_mention",
     section: "tasks",
     title: "Someone mentions you on a file",
-    description: "An @mention on an invoice, expense, or payment. It stays on the file either way.",
+    description: "An @mention on an invoice, expense, or payment. The email includes the comment and a link to the file.",
     channels: ["in_app", "email"],
     locked: [],
     audience: "everyone",

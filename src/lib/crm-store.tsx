@@ -445,6 +445,7 @@ import {
   taskAssignees,
 } from "@/lib/task-desk";
 import { formatJobSite, leadSourceLabel } from "@/lib/leads";
+import { requestFileMentionEmail } from "@/lib/file-mention-email";
 import { leadAssignNeedsEmail, requestLeadAssignNotification } from "@/lib/lead-assign-email";
 import { NOTIFICATIONS_REFRESH } from "@/lib/notification-inbox";
 import { channelOpen } from "@/lib/notification-prefs-api";
@@ -12514,6 +12515,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const saved = mapQbReviewComment(data);
       const kept = { ...saved, mentionedStaffIds: saved.mentionedStaffIds.length ? saved.mentionedStaffIds : mentionedStaffIds };
       apply(kept);
+      if (kept.mentionedStaffIds.length > 0) {
+        void requestFileMentionEmail({
+          commentId: kept.id,
+          mentionedStaffIds: kept.mentionedStaffIds,
+        });
+      }
       return notify(kept);
     },
     [state.staff, user.companyId, user.name, user.staffId],
