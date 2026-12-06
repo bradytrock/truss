@@ -4,6 +4,7 @@ import { Great_Vibes, IBM_Plex_Mono, IBM_Plex_Sans, Newsreader } from "next/font
 import { Providers } from "@/components/providers";
 import { clarityHeadScript, clarityRecordingEnabled } from "@/lib/clarity";
 import { PRODUCT_NAME } from "@/lib/product";
+import { userbackBootstrapScript } from "@/lib/userback";
 import "./globals.css";
 
 const plexSans = IBM_Plex_Sans({
@@ -63,6 +64,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </head>
       ) : null}
       <body className="flex min-h-dvh flex-col">
+        <script type="text/javascript" dangerouslySetInnerHTML={{ __html: userbackBootstrapScript() }} />
         <Providers>{children}</Providers>
       </body>
     </html>
