@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import {
   dueDatePlusDays,
   invoiceDrawDefaults,
+  invoiceLinesPayloadForConvert,
   isInvoiceDrawKind,
+  parseConvertEstimateToInvoiceResult,
   parseCreateInvoiceDrawResult,
 } from "./invoice-draw.ts";
 
@@ -41,5 +43,20 @@ assert.equal(parsed.ok, true);
 assert.equal(parsed.number, "INV-1002");
 assert.equal(parsed.draw_kind, "deposit");
 assert.equal(parseCreateInvoiceDrawResult(null).ok, false);
+
+const converted = parseConvertEstimateToInvoiceResult({
+  ok: true,
+  invoice_id: "inv-2",
+  number: "INV-1003",
+  line_count: 4,
+});
+assert.equal(converted.ok, true);
+assert.equal(converted.line_count, 4);
+assert.deepEqual(
+  invoiceLinesPayloadForConvert([
+    { description: "Roof", quantity: 1, unit: "LS", unitCost: 100, sortOrder: 0 },
+  ]),
+  [{ description: "Roof", quantity: 1, unit: "LS", unit_cost: 100, sort_order: 0 }],
+);
 
 console.log("invoice-draw.test.ts: ok");

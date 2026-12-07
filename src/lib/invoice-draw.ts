@@ -64,11 +64,12 @@ export type CreateInvoiceDrawResult = {
   name?: string;
   amount?: number;
   share_token?: string;
+  line_count?: number;
 };
 
-export function parseCreateInvoiceDrawResult(data: unknown): CreateInvoiceDrawResult {
+function parseInvoiceRpcResult(data: unknown, fallbackError: string): CreateInvoiceDrawResult {
   if (!data || typeof data !== "object") {
-    return { ok: false, error: "Could not create the invoice draw." };
+    return { ok: false, error: fallbackError };
   }
   const row = data as Record<string, unknown>;
   return {
@@ -86,5 +87,33 @@ export function parseCreateInvoiceDrawResult(data: unknown): CreateInvoiceDrawRe
     name: typeof row.name === "string" ? row.name : undefined,
     amount: typeof row.amount === "number" ? row.amount : row.amount != null ? Number(row.amount) : undefined,
     share_token: typeof row.share_token === "string" ? row.share_token : undefined,
+    line_count: typeof row.line_count === "number" ? row.line_count : row.line_count != null ? Number(row.line_count) : undefined,
   };
+}
+
+export function parseCreateInvoiceDrawResult(data: unknown): CreateInvoiceDrawResult {
+  return parseInvoiceRpcResult(data, "Could not create the invoice draw.");
+}
+
+export function parseConvertEstimateToInvoiceResult(data: unknown): CreateInvoiceDrawResult {
+  return parseInvoiceRpcResult(data, "Could not convert the estimate.");
+}
+
+/** Line payload for convert_estimate_to_invoice (snake or camel keys accepted server-side). */
+export function invoiceLinesPayloadForConvert(
+  lines: Array<{
+    description: string;
+    quantity: number;
+    unit: string;
+    unitCost: number;
+    sortOrder: number;
+  }>,
+) {
+  return lines.map((line) => ({
+    description: line.description,
+    quantity: line.quantity,
+    unit: line.unit,
+    unit_cost: line.unitCost,
+    sort_order: line.sortOrder,
+  }));
 }

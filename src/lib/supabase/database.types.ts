@@ -1298,7 +1298,8 @@ export type Database = {
         Insert: {
           id?: string;
           company_id: string;
-          number: string;
+          /** Omit to let assign_expense_number fill EXP-{seq}. */
+          number?: string;
           invoice_number?: string;
           job_id?: string | null;
           vendor?: string;
@@ -4534,6 +4535,30 @@ export type Database = {
           p_percent?: number | null;
         };
         Returns: Json;
+      };
+      convert_estimate_to_invoice: {
+        Args: {
+          p_client_request_id: string;
+          p_estimate_id: string;
+          p_lines?: Json | null;
+          p_name?: string | null;
+          p_notes?: string | null;
+          p_due_at?: string | null;
+          p_terms?: string | null;
+        };
+        Returns: Json;
+      };
+      allocate_invoice_number: {
+        Args: { p_company_id: string };
+        Returns: string;
+      };
+      next_invoice_sequence: {
+        Args: { p_company_id: string };
+        Returns: number;
+      };
+      next_expense_sequence: {
+        Args: { p_company_id: string };
+        Returns: number;
       };
       shared_pay_at_close_application: {
         Args: { p_token: string; p_zip?: string | null };
