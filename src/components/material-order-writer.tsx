@@ -736,12 +736,21 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
           </section>
 
           <div className="px-1 text-xs">
-            <p className="font-semibold tracking-[0.14em] text-muted-foreground uppercase">Supplier contacts</p>
+            <p className="font-semibold tracking-[0.14em] text-muted-foreground uppercase">Ordered by</p>
             <p className="mt-2 text-sm text-foreground">
               {orderedBy}
               {orderedByPhone ? ` · ${orderedByPhone}` : ""}
             </p>
             {orderedByEmail ? <p className="text-sm text-muted-foreground">{orderedByEmail}</p> : null}
+            {supplierEmail ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Sends to {supplierEmail}
+              </p>
+            ) : supplierReady ? (
+              <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+                No email on this supplier in QuickBooks — add one before sending.
+              </p>
+            ) : null}
           </div>
         </aside>
       </div>
