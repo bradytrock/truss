@@ -968,6 +968,16 @@ export function estimateLinePatch(patch: Partial<EstimateLine>) {
 }
 
 export function mapInvoice(row: InvoiceRow): Invoice {
+  const drawKind =
+    "draw_kind" in row && typeof (row as { draw_kind?: unknown }).draw_kind === "string"
+      ? ((row as { draw_kind: string }).draw_kind ?? "")
+      : "";
+  const drawIndexRaw =
+    "draw_index" in row ? (row as { draw_index?: number | null }).draw_index : null;
+  const clientRequestId =
+    "client_request_id" in row
+      ? ((row as { client_request_id?: string | null }).client_request_id ?? null)
+      : null;
   return {
     id: row.id,
     number: row.number,
@@ -983,6 +993,9 @@ export function mapInvoice(row: InvoiceRow): Invoice {
     shareToken: row.share_token?.trim() || "",
     qbStatus: parseQbStatus(row.qb_status),
     archivedAt: "archived_at" in row ? ((row.archived_at as string | null | undefined) ?? null) : null,
+    drawKind,
+    drawIndex: drawIndexRaw == null ? null : Number(drawIndexRaw),
+    clientRequestId,
   };
 }
 
