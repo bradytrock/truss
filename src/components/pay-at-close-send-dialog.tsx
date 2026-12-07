@@ -130,12 +130,23 @@ function SendBody({
   const wantsText = channel === "text" || channel === "both";
   const wantsEmail = channel === "email" || channel === "both";
 
+  const jobZip = (job.postalCode ?? "").replace(/\D/g, "").slice(0, 5);
+  const zipReady = jobZip.length === 5;
+
   async function stamp(sentTo: string) {
+    if (!zipReady) {
+      toast.error("Add the property ZIP on the job before sending the homeowner link.");
+      return null;
+    }
     const next = sendPayAtCloseApplication(record, token, sentTo, new Date(), { askOnlyOpen: onlyOpen });
     return onSave(next);
   }
 
   async function copyLink() {
+    if (!zipReady) {
+      toast.error("Add the property ZIP on the job before copying the homeowner link.");
+      return;
+    }
     // Make sure the link opens before it leaves the office.
     const saved = record.application.token && record.application.sentAt ? record : await stamp(record.application.sentTo);
     if (!saved) return;
@@ -149,6 +160,10 @@ function SendBody({
   }
 
   async function send() {
+    if (!zipReady) {
+      toast.error("Add the property ZIP on the job before sending the homeowner link.");
+      return;
+    }
     const to: string[] = [];
     if (wantsText) {
       if (!looksLikePhone(phone)) {
@@ -272,6 +287,11 @@ function SendBody({
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          {!zipReady ? (
+            <p className="rounded-[10px] border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+              Add the property ZIP on the job first. The homeowner link unlocks only when that ZIP matches.
+            </p>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
             <div className="inline-flex rounded-[10px] border p-0.5" role="radiogroup" aria-label="How to send">
               {(["text", "email", "both"] as Channel[]).map((option) => (

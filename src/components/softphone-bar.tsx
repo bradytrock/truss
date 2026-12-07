@@ -86,6 +86,11 @@ export function SoftphoneBar() {
 
         {phone.active ? (
           <div className="space-y-2">
+            {phone.active.showConsent && phone.active.consentNotice ? (
+              <p className="rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-xs text-muted-foreground">
+                {phone.active.consentNotice}
+              </p>
+            ) : null}
             <div className="flex items-center gap-2">
               <Phone className="size-4 text-primary" />
               <div className="min-w-0 flex-1">
@@ -128,13 +133,13 @@ export function SoftphoneBar() {
             </div>
 
             {transferOpen ? (
-              <div className="grid gap-2 border-t pt-2 sm:grid-cols-[1fr_auto_auto]">
+              <div className="grid gap-2 border-t pt-2 sm:grid-cols-[1fr_auto]">
                 <Select
                   value={transferStaffId}
                   onValueChange={(value) => setTransferStaffId(value ?? "")}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Transfer to teammate" />
+                    <SelectValue placeholder="Transfer to teammate cell" />
                   </SelectTrigger>
                   <SelectContent>
                     {staff.map((member) => (
@@ -146,19 +151,7 @@ export function SoftphoneBar() {
                 </Select>
                 <Button
                   size="sm"
-                  variant="secondary"
-                  disabled={!transferStaffId}
-                  onClick={() => {
-                    void phone
-                      .warmTransfer(transferStaffId)
-                      .then(() => toast.message("Consult ringing. Complete when ready."))
-                      .catch((error: Error) => toast.error(error.message));
-                  }}
-                >
-                  Warm
-                </Button>
-                <Button
-                  size="sm"
+                  disabled={!transferStaffId && !transferNumber.trim()}
                   onClick={() => {
                     void phone
                       .coldTransfer({
@@ -168,26 +161,17 @@ export function SoftphoneBar() {
                       .catch((error: Error) => toast.error(error.message));
                   }}
                 >
-                  Cold
+                  Transfer
                 </Button>
                 <Input
                   className="sm:col-span-2"
-                  placeholder="Or number for cold transfer"
+                  placeholder="Or number"
                   value={transferNumber}
                   onChange={(event) => setTransferNumber(formatPhoneInput(event.target.value))}
                 />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!transferStaffId}
-                  onClick={() => {
-                    void phone
-                      .completeWarmTransfer(transferStaffId)
-                      .catch((error: Error) => toast.error(error.message));
-                  }}
-                >
-                  Complete warm
-                </Button>
+                <p className="sm:col-span-2 text-xs text-muted-foreground">
+                  Cold transfer only. Warm consult stays off until the softphone can join the side room.
+                </p>
               </div>
             ) : null}
           </div>

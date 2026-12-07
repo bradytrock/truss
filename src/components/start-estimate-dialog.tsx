@@ -80,6 +80,8 @@ export function StartEstimateDialog({
   initialJobId,
   initialOpportunityId,
   measurementOrder,
+  hasMeasurements = Boolean(measurementOrder),
+  measurementSource = measurementOrder ? "eagleview" : null,
   pending,
   onAttachJob,
   onConfirm,
@@ -90,6 +92,8 @@ export function StartEstimateDialog({
   initialJobId?: string | null;
   initialOpportunityId?: string | null;
   measurementOrder: EagleviewOrder | null;
+  hasMeasurements?: boolean;
+  measurementSource?: "eagleview" | "roof_report" | null;
   pending: boolean;
   onAttachJob: (input: {
     jobId?: string | null;
@@ -157,7 +161,13 @@ export function StartEstimateDialog({
   }
 
   const readyReportId =
-    measurementOrder && attached && measurementOrder.jobId === attached.id ? measurementOrder.id : null;
+    attached && hasMeasurements
+      ? measurementOrder && measurementOrder.jobId === attached.id
+        ? measurementOrder.id
+        : measurementSource === "roof_report"
+          ? `roof:${attached.id}`
+          : null
+      : null;
   const useMeasurements =
     measurementOverride && measurementOverride.reportId === readyReportId
       ? measurementOverride.checked
@@ -172,12 +182,12 @@ export function StartEstimateDialog({
 
   const busy = pending || seedSaving;
   const reportPending = useMemo(() => {
-    if (!selectedJobId || measurementOrder) return false;
+    if (!selectedJobId || hasMeasurements) return false;
     return (crm.eagleviewOrders ?? []).some(
       (order) =>
         order.jobId === selectedJobId && (order.status === "queued" || order.status === "in_progress"),
     );
-  }, [crm.eagleviewOrders, measurementOrder, selectedJobId]);
+  }, [crm.eagleviewOrders, hasMeasurements, selectedJobId]);
 
   function close() {
     if (busy) return;
@@ -260,7 +270,7 @@ export function StartEstimateDialog({
     void onConfirm({
       templateId: templateId === NONE ? null : templateId,
       contractTypeId: contractTypeId || null,
-      useMeasurements: Boolean(useMeasurements && measurementOrder && measurementOrder.jobId === attached.id),
+      useMeasurements: Boolean(useMeasurements && hasMeasurements && attached),
       jobId: attached.id,
       opportunityId: attached.opportunityId,
       contactId: attached.contactId,
@@ -439,20 +449,22 @@ export function StartEstimateDialog({
                 <label className="flex items-start gap-3">
                   <Checkbox
                     checked={useMeasurements}
-                    disabled={!measurementOrder || busy || measurementOrder.jobId !== attached?.id}
+                    disabled={!hasMeasurements || busy || !attached}
                     onCheckedChange={(value) =>
                       setMeasurementOverride({ reportId: readyReportId, checked: Boolean(value) })
                     }
                     className="mt-0.5"
                   />
                   <span className="min-w-0">
-                    <span className="block text-sm font-medium">Use EagleView measurements</span>
+                    <span className="block text-sm font-medium">Use roof measurements</span>
                     <span className="mt-0.5 block text-xs text-muted-foreground">
                       {measurementOrder && measurementOrder.jobId === attached?.id
-                        ? "This property's report is ready. Squares, ridge, hip, valley, eave and rake lines fill from it."
-                        : reportPending
-                          ? "An EagleView report is ordered. Quantities fill once it is ready."
-                          : "Available once this job has a ready EagleView report."}
+                        ? "EagleView is ready. Squares, ridge, hip, valley, eave and rake lines fill from it."
+                        : measurementSource === "roof_report" && attached
+                          ? "The in-house roof trace is ready. Squares and lengths fill matching estimate lines."
+                          : reportPending
+                            ? "An EagleView report is ordered. Quantities fill once it is ready."
+                            : "Available once this job has a ready EagleView report or marked-ready roof trace."}
                     </span>
                   </span>
                 </label>

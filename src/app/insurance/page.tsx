@@ -36,19 +36,37 @@ import { canViewInsurance } from "@/lib/visibility";
 export default function InsurancePage() {
   const crm = useCrm();
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<ClaimStatus | "all" | "open_supplements">("open_supplements");
+  const [status, setStatus] = useState<ClaimStatus | "all" | "open_supplements" | "depreciation_queue">(
+    "open_supplements",
+  );
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return (crm.jobInsurance ?? [])
       .map((claim) => {
         const job = crm.getJob(claim.jobId);
-        const totals = claimTotals(claim);
+        const totals = claimTotals({
+          ...claim,
+          lineItems: claim.lineItems ?? [],
+        });
         return { claim, job, totals };
       })
       .filter((row) => {
         if (status === "open_supplements" && row.totals.openCount === 0) return false;
-        if (status !== "all" && status !== "open_supplements" && row.claim.status !== status) return false;
+        if (
+          status === "depreciation_queue" &&
+          !(row.claim.recoverable && row.totals.depreciationRemaining > 0 && row.claim.status !== "closed")
+        ) {
+          return false;
+        }
+        if (
+          status !== "all" &&
+          status !== "open_supplements" &&
+          status !== "depreciation_queue" &&
+          row.claim.status !== status
+        ) {
+          return false;
+        }
         if (!needle) return true;
         const haystack = [
           row.job?.name,
@@ -93,7 +111,7 @@ export default function InsurancePage() {
       <PageHeader
         eyebrow="Claims"
         title="Insurance"
-        description="Every carrier claim on the book — supplements still out, checks collected, and what is left after the deductible."
+        description="Every carrier claim on the book — scope lines, open supplements, depreciation still held, and what is left after the deductible."
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <Input
@@ -104,9 +122,12 @@ export default function InsurancePage() {
             />
             <Select
               value={status}
-              onValueChange={(value) => setStatus((value as ClaimStatus | "all" | "open_supplements") ?? "open_supplements")}
+              onValueChange={(value) =>
+                setStatus((value as ClaimStatus | "all" | "open_supplements" | "depreciation_queue") ?? "open_supplements")
+              }
               items={[
                 { value: "open_supplements", label: "Open supplements" },
+                { value: "depreciation_queue", label: "Depreciation to recover" },
                 { value: "all", label: "All claims" },
                 ...CLAIM_STATUSES.map((item) => ({ value: item, label: CLAIM_STATUS_LABELS[item] })),
               ]}
@@ -116,6 +137,7 @@ export default function InsurancePage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="open_supplements">Open supplements</SelectItem>
+                <SelectItem value="depreciation_queue">Depreciation to recover</SelectItem>
                 <SelectItem value="all">All claims</SelectItem>
                 {CLAIM_STATUSES.map((item) => (
                   <SelectItem key={item} value={item}>
@@ -137,8 +159,14 @@ export default function InsurancePage() {
 
       {rows.length === 0 ? (
         <EmptyState
-          title={status === "open_supplements" ? "No open supplements" : "No claims match"}
-          description="Open a job and start the claim to track the carrier, supplements, and insurance checks."
+          title={
+            status === "open_supplements"
+              ? "No open supplements"
+              : status === "depreciation_queue"
+                ? "No depreciation waiting"
+                : "No claims match"
+          }
+          description="Open a job and start the claim to track the carrier, scope, supplements, and insurance checks."
         />
       ) : (
         <div className="overflow-x-auto rounded-md border">

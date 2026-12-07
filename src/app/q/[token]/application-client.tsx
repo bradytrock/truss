@@ -220,6 +220,10 @@ function Application({ token, initial, preview }: { token: string; initial: Shar
       setError("This is a preview. Nothing is sent from here.");
       return;
     }
+    if (!answers.contactConsent) {
+      setError("Check the box to let us contact your agent and title company, then send.");
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
@@ -230,7 +234,7 @@ function Application({ token, initial, preview }: { token: string; initial: Shar
         body: JSON.stringify({
           zip,
           ...submission,
-          authorizations: answers.contactConsent ? APPLICATION_AUTHORIZATIONS.map((item) => item.id) : [],
+          authorizations: APPLICATION_AUTHORIZATIONS.map((item) => item.id),
         }),
       });
       const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string; submitted?: boolean; submittedAt?: string };
@@ -307,7 +311,7 @@ function Application({ token, initial, preview }: { token: string; initial: Shar
             ) : null}
             {section.id === "contacts" ? <ContactsStep answers={answers} onChange={setAnswers} company={company.name} /> : null}
           </div>
-          {error ? <p className="mt-4 text-sm text-primary">{error}</p> : null}
+          {error ? <p className="mt-4 text-sm text-destructive">{error}</p> : null}
           <Footer>
             <Button type="button" variant="outline" size="lg" className="h-14 rounded-[14px] bg-card px-6 text-base" onClick={() => go(stepIndex === 0 ? { kind: "intro" } : { kind: "step", index: stepIndex - 1 })}>
               Back
@@ -332,7 +336,12 @@ function Application({ token, initial, preview }: { token: string; initial: Shar
               <ReviewCard key={item.id} section={item} record={working} onEdit={readOnly ? undefined : () => go({ kind: "step", index })} />
             ))}
           </div>
-          {error ? <p className="mt-4 text-sm text-primary">{error}</p> : null}
+          {!submittedAt && !answers.contactConsent ? (
+            <p className="mt-4 text-sm text-muted-foreground">
+              Still needed: OK to contact your agent and title company (Contacts step).
+            </p>
+          ) : null}
+          {error ? <p className="mt-4 text-sm text-destructive">{error}</p> : null}
           <Footer
             note={
               submittedAt
@@ -345,7 +354,13 @@ function Application({ token, initial, preview }: { token: string; initial: Shar
                 Back
               </Button>
             ) : (
-              <Button type="button" size="lg" className="h-14 flex-1 rounded-[14px] text-base font-semibold" disabled={submitting} onClick={() => void submit()}>
+              <Button
+                type="button"
+                size="lg"
+                className="h-14 flex-1 rounded-[14px] text-base font-semibold"
+                disabled={submitting || !answers.contactConsent}
+                onClick={() => void submit()}
+              >
                 {submitting ? "Sending…" : `Send to ${company.name}`}
               </Button>
             )}
@@ -421,7 +436,7 @@ function Footer({ children, note }: { children: React.ReactNode; note?: string |
 function SaveWord({ state, readOnly }: { state: SaveState; readOnly: boolean }) {
   if (readOnly) return <>Saved</>;
   if (state === "saving") return <>Saving…</>;
-  if (state === "failed") return <span className="text-primary">Not saved</span>;
+  if (state === "failed") return <span className="text-destructive">Not saved</span>;
   return <>Saved</>;
 }
 
@@ -509,7 +524,7 @@ function Intro({
   onStart: () => void;
 }) {
   const address = [payload.job.street, [payload.job.city, payload.job.state].filter(Boolean).join(", ")].filter(Boolean).join(", ");
-  const needsZip = payload.zipRequired && !payload.unlocked;
+  const needsZip = !payload.unlocked;
   if (payload.expired) {
     return (
       <section className="flex min-h-[60dvh] flex-col">
@@ -527,7 +542,9 @@ function Intro({
       <h1 className="font-heading text-[2.1rem] leading-[1.15] font-medium tracking-tight">Pay for your roof when your home sells</h1>
       <div className="mt-5 rounded-[14px] bg-muted/50 p-4">
         {address ? <p className="text-base text-muted-foreground">{address}</p> : null}
-        {payload.contractValue > 0 ? <p className="mt-1 font-heading text-[2rem] leading-tight font-medium">{money(payload.contractValue)}</p> : null}
+        {payload.unlocked && payload.contractValue > 0 ? (
+          <p className="mt-1 font-heading text-[2rem] leading-tight font-medium">{money(payload.contractValue)}</p>
+        ) : null}
         <p className="mt-2 text-base leading-relaxed text-muted-foreground">Paid from your sale proceeds at closing. Nothing is due today.</p>
       </div>
       {submitted ? (
@@ -563,7 +580,7 @@ function Intro({
               if (event.key === "Enter") onStart();
             }}
           />
-          {zipError ? <p className="mt-2 text-sm text-primary">{zipError}</p> : null}
+          {zipError ? <p className="mt-2 text-sm text-destructive">{zipError}</p> : null}
         </div>
       ) : null}
       <div className="mt-auto pt-8">
@@ -780,7 +797,7 @@ function OwedStep({
           ))}
         </div>
       </div>
-      {!answers.noMortgage ? <UploadBox token={token} zip={zip} uploads={uploads} onUploads={onUploads} readOnly={readOnly} /> : null}
+      <UploadBox token={token} zip={zip} uploads={uploads} onUploads={onUploads} readOnly={readOnly} noMortgage={answers.noMortgage} />
     </>
   );
 }
@@ -817,7 +834,21 @@ function ContactsStep({ answers, onChange, company }: StepProps & { company: str
   );
 }
 
-function UploadBox({ token, zip, uploads, onUploads, readOnly }: { token: string; zip: string; uploads: ApplicationUpload[]; onUploads: (next: ApplicationUpload[]) => void; readOnly: boolean }) {
+function UploadBox({
+  token,
+  zip,
+  uploads,
+  onUploads,
+  readOnly,
+  noMortgage,
+}: {
+  token: string;
+  zip: string;
+  uploads: ApplicationUpload[];
+  onUploads: (next: ApplicationUpload[]) => void;
+  readOnly: boolean;
+  noMortgage: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -862,7 +893,15 @@ function UploadBox({ token, zip, uploads, onUploads, readOnly }: { token: string
       >
         <Camera className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
         <span>
-          <span className="block text-base font-semibold">{busy ? "Adding…" : uploads.length ? "Add another photo or page" : "Add a photo of your mortgage statement"}</span>
+          <span className="block text-base font-semibold">
+            {busy
+              ? "Adding…"
+              : uploads.length
+                ? "Add another photo or page"
+                : noMortgage
+                  ? "Add a photo of a tax, HOA, or other statement"
+                  : "Add a photo of your mortgage statement"}
+          </span>
           <span className="block text-sm text-muted-foreground">Optional, but it can speed up approval.</span>
         </span>
       </button>
@@ -887,7 +926,7 @@ function UploadBox({ token, zip, uploads, onUploads, readOnly }: { token: string
           ))}
         </ul>
       ) : null}
-      {message ? <p className="mt-2 text-sm text-primary">{message}</p> : null}
+      {message ? <p className="mt-2 text-sm text-destructive">{message}</p> : null}
     </div>
   );
 }

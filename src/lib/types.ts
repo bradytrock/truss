@@ -823,6 +823,12 @@ export interface Invoice {
   qbStatus: QbSyncStatus;
   /** Set when this invoice is archived off the job Paper list. */
   archivedAt?: string | null;
+  /** deposit | progress | final when created via create_invoice_draw; empty otherwise. */
+  drawKind?: string;
+  /** Server-assigned sequence among draws on the estimate. */
+  drawIndex?: number | null;
+  /** Client UUID used for idempotent draw creation. */
+  clientRequestId?: string | null;
 }
 
 export interface InvoiceLine {

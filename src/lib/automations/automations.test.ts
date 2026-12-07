@@ -258,6 +258,22 @@ assert.equal(
   true,
 );
 assert.equal(
+  automationMatchesEvent({ ...rule, triggerKind: "claim_status_changed" }, {
+    kind: "claim_status_changed",
+    jobId: "j1",
+  }),
+  true,
+);
+assert.equal(
+  automationMatchesEvent({ ...rule, triggerKind: "claim_supplement_updated" }, {
+    kind: "claim_status_changed",
+    jobId: "j1",
+  }),
+  false,
+);
+assert.match(summarizeTrigger("claim_status_changed", {}), /claim status changes/);
+assert.match(summarizeTrigger("claim_supplement_updated", {}), /supplement/);
+assert.equal(
   validateAutomationDraft({
     ...automation,
     triggerKind: "lead_created_after_days",

@@ -28,7 +28,10 @@ import {
   PAY_AT_CLOSE_STATUS_LABELS,
   PAY_AT_CLOSE_STATUSES,
   RECOMMENDATION_LABELS,
+  applicationExpiresAt,
+  applicationLinkExpired,
   applicationState,
+  isSamplePropertyRecord,
   payAtCloseAwaitingApproval,
   payAtCloseExposure,
   type PayAtCloseStatus,
@@ -210,6 +213,14 @@ export default function PayAtClosePage() {
                 const closeDays = record.expectedCloseDate
                   ? Math.round((new Date(`${record.expectedCloseDate}T00:00:00`).getTime() - todayMs) / 86_400_000)
                   : null;
+                const appState = applicationState(record.application);
+                const sample = isSamplePropertyRecord(record.property) || report?.flags.some((flag) => flag.code === "sample_records" || flag.code === "records_not_configured");
+                const linkExpired = appState === "sent" && applicationLinkExpired(record.application, new Date(todayMs));
+                const expiresAt = applicationExpiresAt(record.application);
+                const expiresInDays =
+                  appState === "sent" && expiresAt
+                    ? Math.ceil((new Date(expiresAt).getTime() - todayMs) / 86_400_000)
+                    : null;
                 return (
                   <TableRow key={record.id}>
                     <TableCell>
@@ -221,12 +232,28 @@ export default function PayAtClosePage() {
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
+                      {sample ? (
+                        <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
+                          Sample / not live
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <PayAtCloseStatusBadge status={record.status} />
-                      {applicationState(record.application) !== "not_sent" ? (
-                        <span className={cn("mt-1 block text-xs", applicationState(record.application) === "submitted" ? "text-emerald-700" : "text-muted-foreground")}>
-                          {applicationState(record.application) === "submitted" ? "Homeowner answered" : "Link out"}
+                      {appState !== "not_sent" ? (
+                        <span
+                          className={cn(
+                            "mt-1 block text-xs",
+                            appState === "submitted" ? "text-emerald-700" : linkExpired ? "text-rose-700" : "text-muted-foreground",
+                          )}
+                        >
+                          {appState === "submitted"
+                            ? "Homeowner answered"
+                            : linkExpired
+                              ? "Link expired"
+                              : expiresInDays != null
+                                ? `Link out · ${expiresInDays <= 0 ? "expires today" : `${expiresInDays}d left`}`
+                                : "Link out"}
                         </span>
                       ) : null}
                     </TableCell>

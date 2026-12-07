@@ -27,6 +27,7 @@ import { marketForEstimate } from "@/lib/market";
 import type { JobBooksBasis } from "@/lib/job-financials";
 import { expensesForJob, jobProfitAndLoss, paymentsForJob } from "@/lib/job-financials";
 import { jobRecordHref } from "@/lib/job-record";
+import { isPostedPayment } from "@/lib/payment-posting";
 
 export const COST_OF_SALES_ACCOUNTS: ExpenseAccount[] = [
   "materials",
@@ -335,7 +336,7 @@ function buildIncomeLines(input: {
 }): PnlLine[] {
   if (input.basis === "cash") {
     const payments = input.payments
-      .filter((payment) => inRange(payment.paidAt, input.from, input.to))
+      .filter((payment) => isPostedPayment(payment) && inRange(payment.paidAt, input.from, input.to))
       .slice()
       .sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id));
     if (input.jobId) {
