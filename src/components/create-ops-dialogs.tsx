@@ -310,6 +310,7 @@ export function CreateEventDialog({
     if (!committedGuests) return;
     const job = jobs.find((item) => item.id === jobId);
     const opportunity = opportunities.find((item) => item.id === opportunityId);
+    const assigneeMember = staff.find((member) => member.name === assignee);
     const payload = {
       title: title.trim(),
       kind,
@@ -317,11 +318,20 @@ export function CreateEventDialog({
       endsAt: new Date(`${date}T${endTime}:00`).toISOString(),
       location,
       assignee,
+      assigneeStaffId: assigneeMember?.id ?? null,
+      teamId: assigneeMember?.teamId ?? null,
       opportunityId: opportunityId || null,
       jobId: jobId || null,
       clientId: job?.clientId ?? opportunity?.clientId ?? null,
       notes,
       guestEmails: committedGuests,
+      reminderHoursBefore: 24,
+      syncToGoogle:
+        kind === "inspection" ||
+        kind === "production" ||
+        kind === "repair" ||
+        kind === "punch" ||
+        committedGuests.length > 0,
     };
     try {
       if (event) {
@@ -352,6 +362,7 @@ export function CreateEventDialog({
     { value: "site_walk", label: EVENT_KIND_LABELS.site_walk, icon: <MapPin className="size-3.5" /> },
     { value: "inspection", label: EVENT_KIND_LABELS.inspection, icon: <Search className="size-3.5" /> },
     { value: "production", label: EVENT_KIND_LABELS.production, icon: <Home className="size-3.5" /> },
+    { value: "repair", label: EVENT_KIND_LABELS.repair, icon: <ClipboardCheck className="size-3.5" /> },
     { value: "meeting", label: EVENT_KIND_LABELS.meeting, icon: <Users className="size-3.5" /> },
     { value: "pre_bid", label: EVENT_KIND_LABELS.pre_bid, icon: <Flag className="size-3.5" /> },
     { value: "punch", label: EVENT_KIND_LABELS.punch, icon: <ClipboardCheck className="size-3.5" /> },

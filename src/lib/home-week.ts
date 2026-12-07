@@ -49,6 +49,7 @@ export type HomeWeekModel = {
 
 const KIND_TONE: Record<EventKind, HomeWeekTone> = {
   production: "build",
+  repair: "build",
   punch: "build",
   inspection: "inspect",
   site_walk: "inspect",
@@ -57,7 +58,8 @@ const KIND_TONE: Record<EventKind, HomeWeekTone> = {
 };
 
 const KIND_LABEL: Record<EventKind, string> = {
-  production: "Build",
+  production: "Install",
+  repair: "Repair",
   punch: "Punch walk",
   inspection: "Inspection",
   site_walk: "Site walk",

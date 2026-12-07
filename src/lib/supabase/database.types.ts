@@ -1873,6 +1873,8 @@ export type Database = {
           ends_at: string;
           location: string;
           assignee: string;
+          assignee_staff_id: string | null;
+          team_id: string | null;
           opportunity_id: string | null;
           job_id: string | null;
           client_id: string | null;
@@ -1880,6 +1882,9 @@ export type Database = {
           guest_emails: string[];
           google_event_id: string;
           google_organizer_staff_id: string | null;
+          reminder_hours_before: number;
+          customer_reminded_at: string | null;
+          sync_to_google: boolean;
           created_at: string;
         };
         Insert: {
@@ -1891,6 +1896,8 @@ export type Database = {
           ends_at: string;
           location?: string;
           assignee?: string;
+          assignee_staff_id?: string | null;
+          team_id?: string | null;
           opportunity_id?: string | null;
           job_id?: string | null;
           client_id?: string | null;
@@ -1898,8 +1905,37 @@ export type Database = {
           guest_emails?: string[];
           google_event_id?: string;
           google_organizer_staff_id?: string | null;
+          reminder_hours_before?: number;
+          customer_reminded_at?: string | null;
+          sync_to_google?: boolean;
         };
         Update: Partial<Database["public"]["Tables"]["schedule_events"]["Insert"]>;
+        Relationships: [];
+      };
+      timesheet_entries: {
+        Row: {
+          id: string;
+          company_id: string;
+          staff_id: string;
+          job_id: string | null;
+          schedule_event_id: string | null;
+          clock_in_at: string;
+          clock_out_at: string | null;
+          notes: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          staff_id: string;
+          job_id?: string | null;
+          schedule_event_id?: string | null;
+          clock_in_at: string;
+          clock_out_at?: string | null;
+          notes?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["timesheet_entries"]["Insert"]>;
         Relationships: [];
       };
       job_photos: {
@@ -4781,7 +4817,7 @@ export type Database = {
       catalog_kind: "labor" | "material" | "equipment" | "allowance" | "subcontract";
       estimate_status: "draft" | "sent" | "viewed" | "accepted" | "declined";
       invoice_status: "draft" | "sent" | "partial" | "paid" | "overdue" | "void";
-      event_kind: "site_walk" | "pre_bid" | "inspection" | "production" | "meeting" | "punch";
+      event_kind: "site_walk" | "pre_bid" | "inspection" | "production" | "repair" | "meeting" | "punch";
       photo_category: "before" | "progress" | "after" | "issue";
     };
     CompositeTypes: Record<string, never>;

@@ -118,7 +118,7 @@ const DEF: Record<HomeWidgetId, Omit<HomeWidgetDefinition, "id">> = {
     sizes: ["M", "L"],
     defaultSize: "L",
     source: "Crews + calendar",
-    ready: false,
+    ready: true,
   },
   inspectionsDue: {
     label: "Inspections due",
@@ -127,7 +127,7 @@ const DEF: Record<HomeWidgetId, Omit<HomeWidgetDefinition, "id">> = {
     sizes: ["S", "M"],
     defaultSize: "S",
     source: "Jobs",
-    ready: false,
+    ready: true,
   },
   needsYou: {
     label: "Needs you today",

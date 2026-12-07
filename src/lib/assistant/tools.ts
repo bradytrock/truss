@@ -485,7 +485,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
         title: str("Event title"),
         kind: {
           type: "string",
-          enum: ["site_walk", "pre_bid", "inspection", "production", "meeting", "punch"],
+          enum: ["site_walk", "pre_bid", "inspection", "production", "repair", "meeting", "punch"],
         },
         startsAt: str("ISO or YYYY-MM-DDTHH:mm local start"),
         endsAt: str("ISO or YYYY-MM-DDTHH:mm local end"),

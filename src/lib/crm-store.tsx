@@ -42,10 +42,13 @@ import {
 } from "@/lib/calendar-invite";
 import {
   isMissingPriceListSupplier,
+  isMissingScheduleDispatch,
   isMissingScheduleGuestInvites,
   missingPriceListSupplierMessage,
+  missingScheduleDispatchMessage,
   missingScheduleGuestInvitesMessage,
 } from "@/lib/supabase/schema-errors";
+import { shouldPushEventToGoogle } from "@/lib/google-calendar-sync";
 import { distinctMessageHandle, isDuplicateMessageHandle, outboundMessageHandle } from "@/lib/message-handle";
 import { companySlugIsReserved, mintCompanySlug, mintPersonCardSlug, normalizeCompanySlug, normalizePersonCardSlug } from "@/lib/card-slug";
 import { serializeCardSlugAliases, takenCardSlugs } from "@/lib/profile-editor";
@@ -652,6 +655,8 @@ function scheduleEventWrite(event: Omit<ScheduleEvent, "id">) {
     ends_at: event.endsAt,
     location: event.location,
     assignee: event.assignee,
+    assignee_staff_id: event.assigneeStaffId ?? null,
+    team_id: event.teamId ?? null,
     opportunity_id: event.opportunityId,
     job_id: event.jobId,
     client_id: event.clientId,
@@ -659,6 +664,9 @@ function scheduleEventWrite(event: Omit<ScheduleEvent, "id">) {
     guest_emails: event.guestEmails ?? [],
     google_event_id: event.googleEventId ?? "",
     google_organizer_staff_id: event.googleOrganizerStaffId ?? null,
+    reminder_hours_before: event.reminderHoursBefore ?? 24,
+    customer_reminded_at: event.customerRemindedAt ?? null,
+    sync_to_google: event.syncToGoogle ?? false,
   };
 }
 
@@ -684,6 +692,25 @@ function scheduleEventWriteWithoutGuests(event: Omit<ScheduleEvent, "id">) {
     job_id: row.job_id,
     client_id: row.client_id,
     notes: row.notes,
+  };
+}
+
+function scheduleEventWriteCore(event: Omit<ScheduleEvent, "id">) {
+  const row = scheduleEventWrite(event);
+  return {
+    title: row.title,
+    kind: row.kind,
+    starts_at: row.starts_at,
+    ends_at: row.ends_at,
+    location: row.location,
+    assignee: row.assignee,
+    opportunity_id: row.opportunity_id,
+    job_id: row.job_id,
+    client_id: row.client_id,
+    notes: row.notes,
+    guest_emails: row.guest_emails,
+    google_event_id: row.google_event_id,
+    google_organizer_staff_id: row.google_organizer_staff_id,
   };
 }
 
@@ -12856,6 +12883,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     toast.message(missingScheduleGuestInvitesMessage());
   }, []);
 
+  const dispatchColumnWarned = useRef(false);
+  const warnMissingDispatchColumns = useCallback(() => {
+    if (dispatchColumnWarned.current) return;
+    dispatchColumnWarned.current = true;
+    toast.message(missingScheduleDispatchMessage());
+  }, []);
+
   const organizationRoster = useCallback(
     () => ({
       staffEmails: bookRef.current.staff.map((member) => member.email),
@@ -12897,16 +12931,22 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const roster = organizationRoster();
       const outside = externalInvitees(event.guestEmails ?? [], roster);
       const hasGoogle = Boolean(event.googleEventId);
-      if (mode === "save" && outside.length === 0 && !hasGoogle) return event;
+      const shouldSync = shouldPushEventToGoogle(event) || outside.length > 0 || hasGoogle;
+      if (mode === "save" && !shouldSync) return event;
       if (mode === "delete" && !hasGoogle) return event;
-      if (mode === "save" && outside.length > 0 && !eventTimesAreInvitable(event.startsAt, event.endsAt)) {
-        toast.message("Set an end time after the start so the Google Calendar invite can send.");
+      if (mode === "save" && !eventTimesAreInvitable(event.startsAt, event.endsAt)) {
+        if (outside.length > 0 || shouldPushEventToGoogle(event)) {
+          toast.message("Set an end time after the start so Google Calendar can sync.");
+        }
         return event;
       }
-      const staffId = event.googleOrganizerStaffId || user.staffId;
+      const staffId =
+        event.googleOrganizerStaffId ||
+        event.assigneeStaffId ||
+        user.staffId;
       if (!staffId) {
-        if (outside.length > 0) {
-          toast.message("Connect Google Calendar on this seat to email people outside the company.");
+        if (outside.length > 0 || shouldPushEventToGoogle(event)) {
+          toast.message("Connect Google Calendar on this seat to sync the event.");
         }
         return event;
       }
@@ -12914,10 +12954,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const guestsChanged =
         previousOutside.length !== outside.length ||
         previousOutside.some((email) => !outside.includes(email));
+      const keepOnGoogle = mode === "save" && (outside.length > 0 || shouldPushEventToGoogle(event));
       const result = await postExternalCalendarInvite({
         staffId,
         googleEventId: event.googleEventId || "",
-        cancel: mode === "delete" || outside.length === 0,
+        cancel: mode === "delete" || !keepOnGoogle,
         title: event.title,
         startsAt: event.startsAt,
         endsAt: event.endsAt,
@@ -12966,6 +13007,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           guestEmails: input.guestEmails ?? [],
           googleEventId: input.googleEventId ?? "",
           googleOrganizerStaffId: input.googleOrganizerStaffId ?? null,
+          assigneeStaffId: input.assigneeStaffId ?? null,
+          teamId: input.teamId ?? null,
+          reminderHoursBefore: input.reminderHoursBefore ?? 24,
+          customerRemindedAt: input.customerRemindedAt ?? null,
+          syncToGoogle: input.syncToGoogle ?? false,
         };
         setState((prev) => ({ ...prev, events: [...prev.events, event] }));
         void recordCompanyAudit({
@@ -12991,6 +13037,19 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         .single();
       let data = inserted.data;
       let error = inserted.error;
+      if (error && isMissingScheduleDispatch(error)) {
+        warnMissingDispatchColumns();
+        const retryDispatch = await supabase
+          .from("schedule_events")
+          .insert({
+            company_id: user.companyId,
+            ...scheduleEventWriteCore(input),
+          })
+          .select("*")
+          .single();
+        data = retryDispatch.data;
+        error = retryDispatch.error;
+      }
       if (error && isMissingScheduleGuestInvites(error)) {
         warnMissingGuestInviteColumns();
         const retry = await supabase
@@ -13023,7 +13082,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       void pushExternalCalendarInvite(null, event, "save");
       return event;
     },
-    [pushExternalCalendarInvite, recordCompanyAudit, user.companyId, warnMissingGuestInviteColumns]
+    [
+      pushExternalCalendarInvite,
+      recordCompanyAudit,
+      user.companyId,
+      warnMissingDispatchColumns,
+      warnMissingGuestInviteColumns,
+    ]
   );
 
   const updateScheduleEvent = useCallback(
@@ -13059,6 +13124,17 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         .single();
       let data = updated.data;
       let error = updated.error;
+      if (error && isMissingScheduleDispatch(error)) {
+        warnMissingDispatchColumns();
+        const retryDispatch = await supabase
+          .from("schedule_events")
+          .update(scheduleEventWriteCore(next))
+          .eq("id", id)
+          .select("*")
+          .single();
+        data = retryDispatch.data;
+        error = retryDispatch.error;
+      }
       if (error && isMissingScheduleGuestInvites(error)) {
         warnMissingGuestInviteColumns();
         const retry = await supabase
@@ -13091,7 +13167,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       });
       return pushExternalCalendarInvite(current, event, "save");
     },
-    [pushExternalCalendarInvite, recordCompanyAudit, state.events, warnMissingGuestInviteColumns],
+    [
+      pushExternalCalendarInvite,
+      recordCompanyAudit,
+      state.events,
+      warnMissingDispatchColumns,
+      warnMissingGuestInviteColumns,
+    ],
   );
 
   const deleteScheduleEvent = useCallback(
