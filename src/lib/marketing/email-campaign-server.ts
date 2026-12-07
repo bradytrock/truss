@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { appOrigin } from "@/lib/app-origin";
 import { loadProfileCompany } from "@/lib/eagleview-server";
+import { marketingTrackUrl, newAttributionToken, summarizeAttributions } from "@/lib/marketing/attribution";
+import { marketingDb } from "@/lib/marketing/db";
 import {
   applyEmailCampaignMerge,
   campaignStaffCardUrl,
@@ -147,9 +149,34 @@ export async function listEmailCampaigns() {
     .order("created_at", { ascending: false })
     .limit(40);
   if (error) return { error: error.message, status: 400 as const };
+  const campaigns = (data ?? []).map(mapEmailCampaignRow);
+  const byCampaign = new Map<string, Array<{ kind?: string | null }>>();
+  if (campaigns.length) {
+    const { data: attributionRows } = await marketingDb(auth.supabase)
+      .from("marketing_attributions")
+      .select("email_campaign_id, kind")
+      .eq("company_id", auth.profile.company_id)
+      .in(
+        "email_campaign_id",
+        campaigns.map((campaign) => campaign.id),
+      );
+    for (const row of (attributionRows ?? []) as Array<{ email_campaign_id?: string; kind?: string | null }>) {
+      const id = String(row.email_campaign_id || "");
+      const list = byCampaign.get(id) ?? [];
+      list.push(row);
+      byCampaign.set(id, list);
+    }
+  }
   return {
     status: 200 as const,
-    campaigns: (data ?? []).map(mapEmailCampaignRow),
+    campaigns: campaigns.map((campaign) => {
+      const summary = summarizeAttributions(byCampaign.get(campaign.id) ?? []);
+      return {
+        ...campaign,
+        attributedLeads: summary.leads,
+        attributedClicks: summary.clicks + summary.ctas,
+      };
+    }),
     configured: isResendConfigured(),
   };
 }
@@ -223,7 +250,8 @@ export async function sendEmailCampaign(input: {
       input.filter.city?.trim() ? ` · ${input.filter.city.trim()}` : ""
     }${input.filter.zip?.trim() ? ` ${input.filter.zip.trim()}` : ""}`;
 
-  const { data: campaign, error: insertError } = await supabase
+  const attributionToken = newAttributionToken();
+  const { data: campaign, error: insertError } = await marketingDb(supabase)
     .from("email_campaigns")
     .insert({
       company_id: profile.company_id,
@@ -237,6 +265,7 @@ export async function sendEmailCampaign(input: {
       status: "sending",
       created_by_staff_id: profile.staff_id,
       created_by_name: senderName,
+      attribution_token: attributionToken,
     })
     .select("*")
     .single();
@@ -263,13 +292,17 @@ export async function sendEmailCampaign(input: {
     resend_id: string;
   }> = [];
 
+  const trackedCardUrl = staffCardUrl
+    ? marketingTrackUrl(origin, attributionToken, staffCardUrl)
+    : "";
+
   for (const recipient of recipients) {
     const merge = {
       recipient,
       companyName: company.name,
       staffName: senderName,
       staffPhone: staff?.phone || company.phone,
-      staffCardUrl,
+      staffCardUrl: trackedCardUrl || staffCardUrl,
     };
     const subject = applyEmailCampaignMerge(subjectTemplate, merge);
     const body = applyEmailCampaignMerge(bodyTemplate, merge);
@@ -288,7 +321,7 @@ export async function sendEmailCampaign(input: {
           staffTitle: staff?.title,
           staffPhone: staff?.phone || company.phone,
           staffEmail: replyTo,
-          cardUrl: staffCardUrl,
+          cardUrl: trackedCardUrl || staffCardUrl,
           unsubscribeUrl,
           logoUrl,
         });
@@ -296,7 +329,7 @@ export async function sendEmailCampaign(input: {
       body,
       staffName: senderName,
       staffPhone: staff?.phone || company.phone,
-      cardUrl: staffCardUrl,
+      cardUrl: trackedCardUrl || staffCardUrl,
       unsubscribeUrl,
     });
     const result = await sendResendEmail({ to: recipient.email, subject, html, text, from, replyTo });

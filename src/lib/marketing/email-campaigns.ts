@@ -54,6 +54,9 @@ export type EmailCampaignRecord = {
   skippedCount: number;
   createdAt: string;
   sentAt: string | null;
+  attributionToken: string;
+  attributedLeads?: number;
+  attributedClicks?: number;
 };
 
 export function isEmailCampaignAudience(value: string): value is EmailCampaignAudience {
@@ -370,6 +373,7 @@ export function mapEmailCampaignRow(row: {
   skipped_count: number;
   created_at: string;
   sent_at: string | null;
+  attribution_token?: string | null;
 }): EmailCampaignRecord {
   return {
     id: row.id,
@@ -387,5 +391,6 @@ export function mapEmailCampaignRow(row: {
     skippedCount: row.skipped_count,
     createdAt: row.created_at,
     sentAt: row.sent_at,
+    attributionToken: row.attribution_token?.trim() || "",
   };
 }

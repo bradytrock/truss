@@ -27,6 +27,8 @@ export const LEAD_SOURCE_CATALOG = [
   { value: "chatgpt", label: "ChatGPT" },
   { value: "social_media", label: "Social Media" },
   { value: "contractor_connection", label: "Contractor Connection" },
+  { value: "email_campaign", label: "Email campaign" },
+  { value: "marketing_social", label: "Marketing social" },
 
   // Older books still store these. Hidden so new leads cannot pick them.
   { value: "google", label: "Google search", hidden: true },

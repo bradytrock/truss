@@ -38,7 +38,7 @@ export type MarketingChannel = (typeof MARKETING_CHANNELS)[number];
 export type MarketingAudience = "homeowner" | "realtor" | "neighborhood" | "internal";
 export type MarketingMaterialStatus = "draft" | "ready" | "shared" | "archived";
 export type MarketingCampaignKind = "neighborhood" | "storm" | "partner" | "seasonal" | "custom";
-export type MarketingSocialStatus = "idea" | "scheduled" | "posted";
+export type MarketingSocialStatus = "idea" | "scheduled" | "publishing" | "posted" | "failed";
 export type MarketingEventKind = "view" | "download" | "share" | "cta";
 export type MarketingAssetSource = "company_file" | "job_photo" | "upload" | "brand";
 
@@ -104,12 +104,16 @@ export type MarketingCampaign = {
 export type MarketingSocialPost = {
   id: string;
   title: string;
-  channel: "instagram" | "facebook" | "linkedin" | "tiktok";
+  channel: "instagram" | "facebook" | "linkedin" | "tiktok" | "google";
+  channels?: Array<"instagram" | "facebook" | "linkedin" | "tiktok" | "google">;
   body: string;
   materialId: string | null;
+  photoUrls?: string[];
+  jobId?: string | null;
   scheduledFor: string;
   status: MarketingSocialStatus;
   createdAt: string;
+  error?: string;
 };
 
 export type MarketingDrip = {

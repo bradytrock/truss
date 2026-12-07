@@ -195,6 +195,9 @@ export const MARKETING_TEMPLATES: MarketingTemplate[] = [
   },
 ];
 
+export const REVIEW_ASK_TEMPLATE =
+  "Hi {{contactName}}, it's {{staffName}} with {{companyName}}. Thanks for trusting us with your roof. If you have 30 seconds, a Google review helps a family business like ours a ton: {{reviewUrl}}";
+
 export const MARKETING_DRIP_SEEDS: MarketingDrip[] = [
   {
     id: "drip-realtor-intro",
