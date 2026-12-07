@@ -1,14 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Delete, Phone, PhoneOff, Mic, MicOff } from "lucide-react";
+import { ArrowRightLeft, Delete, Phone, PhoneOff, Mic, MicOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/page-chrome";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useSoftphone } from "@/lib/calls/softphone";
 import { formatPhoneInput } from "@/lib/phone";
 import type { CallSessionRow } from "@/lib/calls/types";
+import { recordingStatusLabel } from "@/lib/calls/compliance";
+import { useCrm } from "@/lib/crm-store";
 import { cn } from "@/lib/utils";
 import { PRODUCT_NAME } from "@/lib/product";
 
@@ -22,11 +33,23 @@ function elapsed(startedAt: number) {
 }
 
 export function CallsDesk({ variant = "page" }: { variant?: "page" | "popup" }) {
+  const crm = useCrm();
   const phone = useSoftphone();
   const [digits, setDigits] = useState("");
   const [sessions, setSessions] = useState<CallSessionRow[]>([]);
   const [tick, setTick] = useState(0);
+  const [transferStaffId, setTransferStaffId] = useState("");
+  const [transferNumber, setTransferNumber] = useState("");
+  const [transferBusy, setTransferBusy] = useState(false);
   const popup = variant === "popup";
+  const people = useMemo(
+    () =>
+      crm.book.staff
+        .filter((member) => !member.locked && member.id !== crm.effectiveStaff?.id)
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [crm.book.staff, crm.effectiveStaff?.id],
+  );
 
   useEffect(() => {
     void fetch("/api/calls/sessions")
@@ -51,8 +74,71 @@ export function CallsDesk({ variant = "page" }: { variant?: "page" | "popup" }) 
     }
   }
 
+  async function runColdTransfer() {
+    if (!phone.active) return;
+    setTransferBusy(true);
+    try {
+      await phone.coldTransfer({
+        targetStaffId: transferStaffId || undefined,
+        targetNumber: transferNumber || undefined,
+      });
+      setTransferStaffId("");
+      setTransferNumber("");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Transfer failed.");
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  const emptyState =
+    phone.missing || (!phone.ready && !phone.active && phone.incoming.length === 0) ? (
+      <div className="rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
+        {phone.missing ? (
+          <>
+            Calling tables are not on this database yet. A company admin needs to run the calling
+            migrations, then configure{" "}
+            <Link href="/settings/calling" className="underline underline-offset-2">
+              Settings → Calling
+            </Link>
+            .
+          </>
+        ) : (
+          <>
+            Softphone is not ready. Set LiveKit host credentials and provision trunks under{" "}
+            <Link href="/settings/calling" className="underline underline-offset-2">
+              Settings → Calling
+            </Link>
+            , then enable your softphone under People → Calling.
+          </>
+        )}
+      </div>
+    ) : null;
+
+  const incoming = phone.incoming.length > 0 && !phone.active ? (
+    <div className="mb-4 space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-3">
+      {phone.incoming.map((leg) => (
+        <div key={leg.legId} className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs tracking-wide text-muted-foreground uppercase">Incoming</p>
+            <p className="truncate font-medium">
+              {leg.contactName || formatPhoneInput(leg.fromNumber) || "Unknown caller"}
+            </p>
+          </div>
+          <Button type="button" size="sm" variant="secondary" onClick={() => void phone.decline(leg.legId)}>
+            Decline
+          </Button>
+          <Button type="button" size="sm" onClick={() => void phone.answer(leg.legId)}>
+            Answer
+          </Button>
+        </div>
+      ))}
+    </div>
+  ) : null;
+
   const pad = (
     <div className={cn("rounded-lg border px-4 py-5", popup && "border-0 px-0 py-0")}>
+      {incoming}
       {phone.active ? (
         <div className="mb-4 space-y-3 rounded-lg border px-3 py-3">
           <div className="text-center">
@@ -68,6 +154,11 @@ export function CallsDesk({ variant = "page" }: { variant?: "page" | "popup" }) 
               {elapsed(phone.active.startedAt + (tick >= 0 ? 0 : 0))}
             </p>
           </div>
+          {phone.active.showConsent && phone.active.consentNotice ? (
+            <p className="rounded-md border border-amber-500/30 bg-amber-500/5 px-2.5 py-2 text-xs text-muted-foreground">
+              {phone.active.consentNotice}
+            </p>
+          ) : null}
           <div className="flex gap-2">
             <Button
               type="button"
@@ -86,6 +177,46 @@ export function CallsDesk({ variant = "page" }: { variant?: "page" | "popup" }) 
             >
               <PhoneOff className="size-4" />
               End
+            </Button>
+          </div>
+          <div className="space-y-2 border-t pt-3">
+            <p className="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              <ArrowRightLeft className="size-3.5" />
+              Cold transfer
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label className="text-xs">Teammate cell</Label>
+                <Select value={transferStaffId} onValueChange={(value) => setTransferStaffId(value ?? "")}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Pick a seat" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {people.map((member) => (
+                      <SelectItem key={member.id} value={member.id}>
+                        {member.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Or number</Label>
+                <Input
+                  value={transferNumber}
+                  placeholder="(945) 555-0100"
+                  onChange={(event) => setTransferNumber(formatPhoneInput(event.target.value))}
+                />
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={transferBusy || (!transferStaffId && !transferNumber.trim())}
+              onClick={() => void runColdTransfer()}
+            >
+              Transfer now
             </Button>
           </div>
         </div>
@@ -120,7 +251,7 @@ export function CallsDesk({ variant = "page" }: { variant?: "page" | "popup" }) 
         <Button
           type="button"
           className="flex-1"
-          disabled={phone.dialing || !digits.trim() || Boolean(phone.active)}
+          disabled={phone.dialing || !digits.trim() || Boolean(phone.active) || phone.missing}
           onClick={() => void placeCall()}
         >
           <Phone className="size-4" />
@@ -161,12 +292,45 @@ export function CallsDesk({ variant = "page" }: { variant?: "page" | "popup" }) 
                   {session.status}
                   {session.durationSeconds != null ? ` · ${session.durationSeconds}s` : ""}
                   {session.disposition ? ` · ${session.disposition}` : ""}
+                  {session.recordingStatus && session.recordingStatus !== "none"
+                    ? ` · ${recordingStatusLabel(session.recordingStatus)}`
+                    : ""}
+                </p>
+                <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs">
+                  {session.contactId ? (
+                    <Link href={`/contacts/${session.contactId}`} className="underline underline-offset-2">
+                      Contact
+                    </Link>
+                  ) : null}
+                  {session.jobId ? (
+                    <Link href={`/jobs/${session.jobId}`} className="underline underline-offset-2">
+                      Job
+                    </Link>
+                  ) : null}
+                  {session.opportunityId && !session.jobId ? (
+                    <Link
+                      href={`/opportunities/${session.opportunityId}`}
+                      className="underline underline-offset-2"
+                    >
+                      Lead
+                    </Link>
+                  ) : null}
+                  {session.recordingUrl ? (
+                    <a
+                      href={session.recordingUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline underline-offset-2"
+                    >
+                      Recording
+                    </a>
+                  ) : null}
                 </p>
               </div>
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={Boolean(phone.active)}
+                disabled={Boolean(phone.active) || phone.missing}
                 onClick={() => {
                   const number =
                     session.direction === "inbound" ? session.fromNumber : session.toNumber;
@@ -194,6 +358,7 @@ export function CallsDesk({ variant = "page" }: { variant?: "page" | "popup" }) 
           <h1 className="font-heading text-lg font-medium tracking-tight">Dialer</h1>
         </header>
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
+          {emptyState}
           {pad}
           {recent}
         </div>
@@ -205,20 +370,25 @@ export function CallsDesk({ variant = "page" }: { variant?: "page" | "popup" }) 
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
       <PageHeader
         title="Calls"
-        description="Dial from your office Photon line through LiveKit. Softphone, cell, and app endpoints can ring together."
+        description="Dial from your office Photon line through LiveKit. Softphone, cell, and missed-call voice agents share one control plane."
       />
 
       <div className="grid gap-8 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <section className="space-y-4">
+          {emptyState}
           {pad}
           <p className="text-sm text-muted-foreground">
             Configure queues and who rings under{" "}
             <Link href="/settings/calling" className="underline underline-offset-2">
               Settings → Calling
             </Link>
-            . Per-seat softphone / cell / app mix is under{" "}
+            . Per-seat softphone / cell mix is under{" "}
             <Link href="/settings/people/calling" className="underline underline-offset-2">
               People → Calling
+            </Link>
+            . Missed-call agents are under{" "}
+            <Link href="/settings/people/voice" className="underline underline-offset-2">
+              People → Voice
             </Link>
             .
           </p>

@@ -1568,6 +1568,8 @@ export function missingScheduleGuestInvitesMessage() {
 }
 
 export const CALLING_SQL = "supabase/migrations/20261001180000_calling.sql";
+export const CALLING_COMPLIANCE_SQL =
+  "supabase/migrations/20261207211000_calling_compliance_recordings.sql";
 
 export function isMissingCalling(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
@@ -1581,6 +1583,7 @@ export function isMissingCalling(error: { message?: string; code?: string } | nu
     message.includes("call_sessions") ||
     message.includes("call_legs") ||
     message.includes("calling_company_") ||
+    message.includes("calling_cancel_leg") ||
     message.includes("calling_");
   return (
     (code === "pgrst205" && mentions) ||
@@ -1593,7 +1596,7 @@ export function isMissingCalling(error: { message?: string; code?: string } | nu
 }
 
 export function missingCallingMessage() {
-  return `Run ${CALLING_SQL} in the SQL editor so Photon + LiveKit calling tables and RPCs exist.`;
+  return `Run ${CALLING_SQL} (and ${CALLING_COMPLIANCE_SQL} for consent/recording fields) in the SQL editor so Photon + LiveKit calling tables and RPCs exist.`;
 }
 
 export const CASSIO_LINE_SQL = "supabase/migrations/20261117170000_cassio_zerosettle_lines.sql";

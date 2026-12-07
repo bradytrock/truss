@@ -479,7 +479,53 @@ function AppLauncher({
 
 function SidebarSoftphone() {
   const phone = useSoftphone();
-  if (phone.ready && !phone.active && phone.incoming.length === 0) {
+  if (phone.incoming.length > 0 && !phone.active) {
+    const leg = phone.incoming[0];
+    return (
+      <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 p-3">
+        <p className="text-[10px] tracking-[0.14em] text-emerald-100/90 uppercase">Incoming</p>
+        <p className="mt-1 truncate text-sm text-white">
+          {leg.contactName || leg.fromNumber || "Unknown caller"}
+        </p>
+        <div className="mt-2 flex gap-1.5">
+          <button
+            type="button"
+            className="flex-1 rounded-lg border border-white/15 bg-black/20 py-1.5 text-xs text-white hover:bg-black/30"
+            onClick={() => void phone.decline(leg.legId)}
+          >
+            Decline
+          </button>
+          <button
+            type="button"
+            className="flex-1 rounded-lg bg-white py-1.5 text-xs font-medium text-black hover:bg-white/90"
+            onClick={() => void phone.answer(leg.legId)}
+          >
+            Answer
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (phone.active) {
+    return (
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="flex items-center gap-2 text-xs text-white/85">
+          <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
+          On a call
+        </p>
+        <button
+          type="button"
+          className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 py-1.5 text-xs text-white hover:bg-white/10"
+          onClick={() => {
+            if (!openDialerPopup()) toast.error("Allow pop-ups to open the dialer window.");
+          }}
+        >
+          Open dialer
+        </button>
+      </div>
+    );
+  }
+  if (phone.ready) {
     return (
       <div className="rounded-xl border border-white/10 bg-black/20 p-3">
         <p className="flex items-center gap-2 text-xs text-white/85">
