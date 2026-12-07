@@ -961,8 +961,8 @@ export function missingMaterialOrdersMessage() {
 }
 
 export const MATERIAL_ORDER_WORKFLOW_SQL = "supabase/migrations/20261109180000_material_order_workflow.sql";
-export const MATERIAL_ORDER_LIFECYCLE_SQL = "supabase/migrations/20261207120000_material_order_lifecycle.sql";
-export const MATERIAL_ORDER_NUMBERS_SQL = "supabase/migrations/20261207140000_material_order_numbers.sql";
+export const MATERIAL_ORDER_LIFECYCLE_SQL = "supabase/migrations/20261207213000_material_order_lifecycle.sql";
+export const MATERIAL_ORDER_NUMBERS_SQL = "supabase/migrations/20261207215000_material_order_numbers.sql";
 
 export function isMissingMaterialOrderNumberTrigger(
   error: { message?: string; code?: string } | null | undefined,

@@ -254,7 +254,7 @@ export function supplierCredentialGaps(
     .map((field) => field.label);
 }
 
-export const SUPPLIER_CONNECTIONS_SQL = "supabase/migrations/20261207130000_supplier_connections.sql";
+export const SUPPLIER_CONNECTIONS_SQL = "supabase/migrations/20261207214000_supplier_connections.sql";
 
 export function missingSupplierConnectionsMessage() {
   return `Saved in this browser. Run ${SUPPLIER_CONNECTIONS_SQL} in the SQL editor (or a fresh bootstrap) so supplier portal credentials persist for the office.`;

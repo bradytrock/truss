@@ -26157,7 +26157,7 @@ grant execute on function public.resolve_card_alias(text, text) to anon, authent
 
 notify pgrst, 'reload schema';
 
--- ========== 20261207120000_material_order_lifecycle.sql ==========
+-- ========== 20261207213000_material_order_lifecycle.sql ==========
 -- Material order provenance, lifecycle timestamps, and returned status.
 
 alter table public.material_orders
@@ -26182,7 +26182,7 @@ alter table public.material_orders
 
 notify pgrst, 'reload schema';
 
--- ========== 20261207130000_supplier_connections.sql ==========
+-- ========== 20261207214000_supplier_connections.sql ==========
 -- Supplier portal credentials for material-order integrations (ABC, SRS / Roof Hub, Beacon PRO+).
 -- Orders still email by default until a partner account is linked and the live API is enabled.
 
@@ -26224,7 +26224,7 @@ end $$;
 
 notify pgrst, 'reload schema';
 
--- ========== 20261207140000_material_order_numbers.sql ==========
+-- ========== 20261207215000_material_order_numbers.sql ==========
 -- Server-assigned material order numbers (per company).
 -- Web and mobile omit `number` on insert; the trigger fills MO-{job-slug}-{seq}.
 -- Clients may still send `id` (uuid) for idempotent retries.
