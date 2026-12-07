@@ -260,7 +260,13 @@ export function JobPaperTab({
 
   async function createEstimateInvoice(
     kind: "deposit" | "progress" | "final",
-    input: { amount: number; title: string; description: string; label: string },
+    input: {
+      amount: number;
+      title: string;
+      description: string;
+      label: string;
+      percent?: number;
+    },
   ) {
     if (!signedEstimate || deleted || creating) return;
     if (input.amount <= 0) {
@@ -269,22 +275,14 @@ export function JobPaperTab({
     }
     setCreating(kind);
     try {
-      const due = new Date();
-      due.setDate(due.getDate() + (kind === "deposit" ? 7 : 30));
-      const invoice = await crm.addInvoice({
-        name: `${job.name} — ${input.label}`,
-        clientId: job.clientId,
-        jobId: job.id,
-        dueAt: due.toISOString().slice(0, 10),
-        notes: "",
-      });
-      await crm.updateInvoice(invoice.id, { estimateId: signedEstimate.id });
-      await crm.addCustomInvoiceLine(invoice.id, {
+      const invoice = await crm.createInvoiceDraw({
+        estimateId: signedEstimate.id,
+        kind,
+        amount: input.amount,
         title: input.title,
         description: input.description,
-        quantity: 1,
-        unit: "LS",
-        unitCost: input.amount,
+        name: `${job.name} — ${input.label}`,
+        percent: input.percent ?? null,
       });
       toast.success(`${invoice.number} drafted for ${formatCurrencyFull(input.amount)}.`);
       openInvoice(invoice.id);
@@ -1085,6 +1083,7 @@ export function JobPaperTab({
                 money.invoiced + money.drafted,
               )} billed to date.`,
               label: `Progress ${percent}%`,
+              percent,
             }).then(() => setProgressOpen(false))
           }
           onLines={() => void convertEstimateLines()}

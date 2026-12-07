@@ -1,21 +1,9 @@
 import { NextResponse } from "next/server";
+import { eagleviewMockAllowed, eagleviewNotConfiguredPayload } from "@/lib/eagleview";
 import {
-  buildEagleviewReportPdf,
-  eagleviewProductLabel,
-  fetchEagleviewReport,
-  measurementsFromEagleviewReport,
-  mockEagleviewMeasurements,
-} from "@/lib/eagleview";
-import {
-  attachEagleviewPdf,
-  ensureEagleviewAccessToken,
-  loadEagleviewConnection,
   loadProfileCompany,
-  measurementsJson,
+  syncEagleviewOrderReport,
 } from "@/lib/eagleview-server";
-import { mergeEagleviewJobCustomFields } from "@/lib/eagleview-parse";
-import { customFieldsJson, parseCustomFields } from "@/lib/job-record";
-import { mapEagleviewOrder } from "@/lib/supabase/mappers";
 import { createClient } from "@/lib/supabase/server";
 import {
   isMissingEagleview,
@@ -56,111 +44,33 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "That EagleView order was not found." }, { status: 404 });
   }
 
-  const order = mapEagleviewOrder(orderRow);
-  let measurements = order.measurements;
-  let status = order.status;
-  let statusDetail = order.statusDetail;
-
-  if (order.mocked) {
-    if (!measurements.totalSquares) {
-      measurements = mockEagleviewMeasurements(order.addressLine || order.id);
-    }
-    status = "ready";
-    statusDetail = statusDetail || "Mock report ready.";
-  } else {
-    if (!order.eagleviewReportId) {
-      return NextResponse.json(
-        { error: "This order does not have an EagleView report id yet." },
-        { status: 400 },
-      );
-    }
-    const { row } = await loadEagleviewConnection(supabase, profile.company_id);
-    const token = await ensureEagleviewAccessToken(supabase, profile.company_id, row);
-    if (!token.ok) {
-      return NextResponse.json({ error: token.error }, { status: 502 });
-    }
-    const report = await fetchEagleviewReport({
-      accessToken: token.accessToken,
-      sandbox: token.creds.sandbox,
-      reportId: order.eagleviewReportId,
-    });
-    if (!report.ok) {
-      return NextResponse.json({ error: report.error }, { status: 502 });
-    }
-    measurements = measurementsFromEagleviewReport(report.report);
-    status = "ready";
-    statusDetail = "Report pulled from EagleView.";
+  if (orderRow.mocked && !eagleviewMockAllowed()) {
+    return NextResponse.json(eagleviewNotConfiguredPayload(), { status: 503 });
   }
 
-  let reportFileId = order.reportFileId;
-  let reportUrl = order.reportUrl;
+  const synced = await syncEagleviewOrderReport({
+    supabase,
+    companyId: profile.company_id,
+    orderRow,
+    actorName: profile.full_name || "",
+    uploadedBy: profile.id,
+    allowMock: eagleviewMockAllowed(),
+  });
 
-  if (!reportFileId) {
-    const pdf = buildEagleviewReportPdf({
-      company: "Truss",
-      address: order.addressLine,
-      product: eagleviewProductLabel(order.product),
-      orderId: order.eagleviewOrderId || order.referenceId,
-      measurements,
-      orderedBy: order.orderedBy || profile.full_name,
-    });
-    const attached = await attachEagleviewPdf({
-      supabase,
-      companyId: profile.company_id,
-      jobId: order.jobId,
-      fileName: `EagleView ${order.referenceId || order.id}.pdf`,
-      pdf,
-      createdBy: profile.full_name || order.orderedBy || "",
-      uploadedBy: profile.id,
-    });
-    if (attached.ok) {
-      reportFileId = attached.file.id;
-      reportUrl = attached.file.url;
-    }
-  }
-
-  const now = new Date().toISOString();
-  const { data: updated, error: updateError } = await supabase
-    .from("eagleview_orders")
-    .update({
-      status,
-      status_detail: statusDetail,
-      total_squares: measurements.totalSquares ?? null,
-      waste_percent: measurements.wastePercent ?? null,
-      pitch_summary: measurements.pitchSummary ?? "",
-      measurements: measurementsJson(measurements),
-      report_file_id: reportFileId,
-      report_url: reportUrl,
-      updated_at: now,
-    })
-    .eq("id", orderId)
-    .select("*")
-    .single();
-
-  if (updateError || !updated) {
+  if (!synced.ok) {
+    const status =
+      synced.code === "eagleview_mock_disabled"
+        ? 503
+        : synced.code === "missing_report_id"
+          ? 400
+          : 502;
     return NextResponse.json(
-      { error: updateError?.message || "Could not update the order." },
-      { status: 400 },
+      synced.code === "eagleview_mock_disabled"
+        ? eagleviewNotConfiguredPayload()
+        : { error: synced.error },
+      { status },
     );
   }
 
-  const { data: jobRow } = await supabase
-    .from("jobs")
-    .select("id, custom_fields")
-    .eq("id", order.jobId)
-    .eq("company_id", profile.company_id)
-    .maybeSingle();
-  if (jobRow) {
-    const nextFields = mergeEagleviewJobCustomFields(
-      parseCustomFields(jobRow.custom_fields),
-      measurements,
-    );
-    await supabase
-      .from("jobs")
-      .update({ custom_fields: customFieldsJson(nextFields) })
-      .eq("id", jobRow.id)
-      .eq("company_id", profile.company_id);
-  }
-
-  return NextResponse.json({ ok: true, order: mapEagleviewOrder(updated) });
+  return NextResponse.json({ ok: true, order: synced.order });
 }

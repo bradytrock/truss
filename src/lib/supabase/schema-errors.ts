@@ -273,6 +273,7 @@ export function missingProjectedMarginMessage() {
 
 export const JOB_INSURANCE_SQL = "supabase/migrations/20260929180000_job_insurance.sql";
 export const JOB_INSURANCE_ADJUSTER_SQL = "supabase/migrations/20260929182000_job_insurance_adjuster.sql";
+export const JOB_INSURANCE_SCOPE_SQL = "supabase/migrations/20261207210000_job_insurance_scope.sql";
 
 export function isMissingJobInsurance(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
@@ -282,12 +283,14 @@ export function isMissingJobInsurance(error: { message?: string; code?: string }
     error.code === "PGRST205" ||
     message.includes("schema cache") ||
     message.includes("Could not find the") ||
-    message.includes("job_insurance")
+    message.includes("job_insurance") ||
+    message.includes("line_items") ||
+    message.includes("documents")
   );
 }
 
 export function missingJobInsuranceMessage() {
-  return `Saved in this browser. Run ${JOB_INSURANCE_SQL}, then ${JOB_INSURANCE_ADJUSTER_SQL}, in the SQL editor so the claim and its adjuster stay on the job.`;
+  return `Saved in this browser. Run ${JOB_INSURANCE_SQL}, then ${JOB_INSURANCE_ADJUSTER_SQL}, then ${JOB_INSURANCE_SCOPE_SQL}, in the SQL editor so the claim, adjuster, scope lines, and documents stay on the job.`;
 }
 
 export const JOB_PAY_AT_CLOSE_SQL = "supabase/migrations/20261122120000_job_pay_at_close.sql";
@@ -938,6 +941,35 @@ export function isMissingQbwc(error: { message?: string; code?: string } | null 
 
 export function missingQbwcMessage() {
   return `Run ${QBWC_SQL} in the SQL editor (or a fresh bootstrap) so the Web Connector can sign in and post invoices. Expenses and payments also need ${QBWC_EXPENSES_SQL}. Job expenses posting onto Customer:Job need ${QBWC_EXPENSE_JOB_SQL}. Bills on the numbered chart accounts (not a stray expense account) need ${QBWC_JOB_BILL_SQL}. If a job parent is already a vendor, run ${QBWC_CUSTOMER_ALIAS_SQL} so the connector can create a customer and hang the job under it. Expense vendor dropdowns need ${QBWC_VENDORS_SQL} so the connector can pull the vendor list from QuickBooks.`;
+}
+
+export const QBO_SQL = "supabase/migrations/20261207120000_qbo_online.sql";
+
+export function isMissingQbo(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  const code = (error.code ?? "").toLowerCase();
+  const mentions =
+    message.includes("qbo_connections") ||
+    message.includes("qbo_tokens") ||
+    message.includes("qbo_entity_maps") ||
+    message.includes("save_qbo_tokens") ||
+    message.includes("qbo_credentials") ||
+    message.includes("disconnect_qbo") ||
+    message.includes("upsert_qbo_entity_map");
+  return (
+    mentions &&
+    (code === "pgrst202" ||
+      code === "pgrst205" ||
+      code === "42p01" ||
+      message.includes("schema cache") ||
+      message.includes("could not find the") ||
+      message.includes("does not exist"))
+  );
+}
+
+export function missingQboMessage() {
+  return `Run ${QBO_SQL} in the SQL editor (or a fresh bootstrap) so QuickBooks Online can store OAuth tokens and entity maps. Host still needs INTUIT_CLIENT_ID and INTUIT_CLIENT_SECRET.`;
 }
 
 export const MATERIAL_ORDERS_SQL = "supabase/migrations/20260828120000_material_orders.sql";

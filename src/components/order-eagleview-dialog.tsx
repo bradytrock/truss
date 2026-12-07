@@ -139,7 +139,15 @@ export function OrderEagleviewDialog({
         return;
       }
       if (!response.ok) {
-        toast.error(data.error || `Could not order EagleView (${response.status}).`);
+        const credentials = (data as { credentials?: Array<{ key: string }> }).credentials;
+        if (response.status === 503 && credentials?.length) {
+          toast.error(
+            data.error ||
+              "EagleView is not configured. Add Client ID and secret under Settings → EagleView.",
+          );
+        } else {
+          toast.error(data.error || `Could not order EagleView (${response.status}).`);
+        }
         return;
       }
 

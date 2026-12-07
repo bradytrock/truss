@@ -5,6 +5,7 @@ import {
   emptyDrawing,
   hitTest,
   measureRoof,
+  setAllFacetPitches,
   setEdgeKind,
   setFacetPitch,
   slopeFactor,
@@ -55,5 +56,8 @@ const hit = hitTest(one, 50, 50, 8);
 assert.equal(hit?.kind, "facet");
 const corner = hitTest(one, 1, 1, 8);
 assert.equal(corner?.kind, "point");
+
+const allPitched = setAllFacetPitches(two, 4);
+assert.ok(allPitched.facets.every((facet) => facet.pitchRise === 4));
 
 console.log("roof-measure tests passed");

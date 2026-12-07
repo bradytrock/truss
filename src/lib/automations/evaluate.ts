@@ -34,6 +34,10 @@ export function automationMatchesEvent(automation: Automation, event: Automation
       return event.kind === "estimate_won";
     case "estimate_lost":
       return event.kind === "estimate_lost";
+    case "claim_status_changed":
+      return event.kind === "claim_status_changed";
+    case "claim_supplement_updated":
+      return event.kind === "claim_supplement_updated";
     case "event_in_days":
       return false;
     default:

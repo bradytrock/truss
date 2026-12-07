@@ -24,7 +24,14 @@ export const ONBOARDING_TASK_LABELS: Record<OnboardingTask, string> = {
   photo: "Upload a job photo",
 };
 
-const OAUTH_RETURN_PATHS = new Set(["/welcome", "/", "/calendar", "/mail"]);
+const OAUTH_RETURN_PATHS = new Set([
+  "/welcome",
+  "/",
+  "/calendar",
+  "/mail",
+  "/settings/integrations/quickbooks",
+  "/accounting",
+]);
 
 export type OnboardingStep = "profile" | "tools" | "done";
 

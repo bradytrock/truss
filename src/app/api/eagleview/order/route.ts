@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import {
   buildEagleviewReportPdf,
   eagleviewDeliveryProductId,
+  eagleviewMockAllowed,
+  eagleviewNotConfiguredPayload,
   eagleviewProductLabel,
   eagleviewProductNumericId,
   isEagleviewProductId,
@@ -37,7 +39,7 @@ export async function POST(request: Request) {
         error:
           error instanceof Error
             ? error.message
-            : "Could not order EagleView. Try again or disconnect credentials to use mock mode.",
+            : "Could not order EagleView. Check credentials under Settings → EagleView.",
       },
       { status: 500 },
     );
@@ -93,6 +95,12 @@ async function placeOrder(request: Request) {
   }
 
   const creds = resolveEagleviewCredentials(row);
+  if (!creds.live) {
+    if (!eagleviewMockAllowed()) {
+      return NextResponse.json(eagleviewNotConfiguredPayload(), { status: 503 });
+    }
+  }
+
   const product: EagleviewProductId =
     typeof body?.product === "string" && isEagleviewProductId(body.product)
       ? body.product
@@ -109,7 +117,7 @@ async function placeOrder(request: Request) {
   let status: "queued" | "in_progress" | "ready" | "failed" = "queued";
   let statusDetail = "";
   let mocked = false;
-  let measurements = mockEagleviewMeasurements(addressLine);
+  let measurements = {} as ReturnType<typeof mockEagleviewMeasurements>;
 
   if (!creds.live) {
     mocked = true;
@@ -117,6 +125,7 @@ async function placeOrder(request: Request) {
     statusDetail = "Mock report — connect EagleView in Settings for live orders.";
     eagleviewOrderId = `mock-${referenceId}`;
     eagleviewReportId = `mock-report-${referenceId}`;
+    measurements = mockEagleviewMeasurements(addressLine);
   } else {
     const token = await ensureEagleviewAccessToken(supabase, profile.company_id, row);
     if (!token.ok) {

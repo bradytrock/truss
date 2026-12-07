@@ -24,6 +24,10 @@ export function StartEstimateDialogHost({
       initialJobId={flow.draft.jobId}
       initialOpportunityId={flow.draft.opportunityId}
       measurementOrder={flow.measurementOrder}
+      hasMeasurements={flow.hasMeasurements}
+      measurementSource={
+        flow.measurementOrder ? "eagleview" : flow.readyRoofReport ? "roof_report" : null
+      }
       pending={flow.pending}
       onAttachJob={flow.attachJob}
       onConfirm={flow.confirm}

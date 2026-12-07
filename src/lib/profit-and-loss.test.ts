@@ -449,6 +449,26 @@ const unapplied = cash.income.lines.find((line) => line.id === "unapplied");
 assert.equal(unapplied?.amount, 15);
 assert.match(unapplied?.children?.[0].label ?? "", /Payment · cash/);
 
+const cashIgnoringPending = buildProfitAndLoss({
+  ...books,
+  basis: "cash",
+  payments: [
+    ...books.payments,
+    payment({
+      id: "pay_pending_card",
+      amount: 250,
+      paidAt: "2026-09-16",
+      invoiceId: "inv_early",
+      method: "card",
+      postingStatus: "pending",
+    }),
+  ],
+});
+assert.equal(
+  cashIgnoringPending.income.lines.find((line) => line.id === falcon.id)?.amount,
+  60,
+);
+
 const jobCash = buildProfitAndLoss({
   ...books,
   basis: "cash",
