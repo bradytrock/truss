@@ -13,7 +13,7 @@ Truss places and receives calls on the office Photon iMessage line through **Liv
 4. SQL migrations applied:
    - `supabase/migrations/20261001180000_calling.sql`
    - `supabase/migrations/20261001210000_calling_policy_lock_order.sql`
-   - `supabase/migrations/20261207010000_calling_compliance_recordings.sql`
+   - `supabase/migrations/20261207211000_calling_compliance_recordings.sql`
 5. Voice agents (optional missed-call intake): `supabase/migrations/20260922190000_voice_agents.sql`
 
 ## One-time provisioning

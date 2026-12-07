@@ -1537,7 +1537,7 @@ export function missingScheduleGuestInvitesMessage() {
 
 export const CALLING_SQL = "supabase/migrations/20261001180000_calling.sql";
 export const CALLING_COMPLIANCE_SQL =
-  "supabase/migrations/20261207010000_calling_compliance_recordings.sql";
+  "supabase/migrations/20261207211000_calling_compliance_recordings.sql";
 
 export function isMissingCalling(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
