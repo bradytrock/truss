@@ -11,6 +11,7 @@ import {
   softphoneIdentity,
   transferSipParticipant,
 } from "@/lib/calls/livekit";
+import { isRingExpired, ringUntilIso } from "@/lib/calls/no-answer";
 import type { CallRingTarget } from "@/lib/calls/types";
 import { toE164 } from "@/lib/phone";
 import { createAnonClient } from "@/lib/supabase/anon";
@@ -271,6 +272,7 @@ export async function handleInboundRoom(options: {
     return { session: { sessionId: String(existingRow.id) }, deduped: true as const };
   }
 
+  const targets = await ringTargets(options.companyId, queueId, staffId);
   const session = await startSession({
     companyId: options.companyId,
     direction: "inbound",
@@ -280,10 +282,9 @@ export async function handleInboundRoom(options: {
     queueId,
     callerParticipantIdentity: options.callerParticipantIdentity,
     livekitSipCallId: options.livekitSipCallId,
-    metadata: { route },
+    metadata: { route, ringUntil: ringUntilIso(targets) },
   });
 
-  const targets = await ringTargets(options.companyId, queueId, staffId);
   const legs = await fanOutRing({
     companyId: options.companyId,
     sessionId: session.sessionId,
@@ -367,6 +368,32 @@ async function maybeHandleNoAnswer(options: {
   }
 
   if (typeof session.roomName === "string") await deleteRoom(session.roomName);
+}
+
+/** Backup for the in-process timer: mark inbound rings missed after ringUntil. */
+export async function sweepStaleRings(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  companyId: string,
+) {
+  const { data, error } = await supabase
+    .from("call_sessions")
+    .select("id, queue_id, started_at, metadata")
+    .eq("company_id", companyId)
+    .eq("status", "ringing")
+    .limit(20);
+  if (error || !data?.length) return;
+
+  const now = Date.now();
+  for (const row of data) {
+    const meta = asRecord(row.metadata);
+    const ringUntil = typeof meta?.ringUntil === "string" ? meta.ringUntil : null;
+    if (!isRingExpired({ startedAt: row.started_at, ringUntil }, now)) continue;
+    await maybeHandleNoAnswer({
+      sessionId: row.id,
+      companyId,
+      queueId: row.queue_id,
+    }).catch(() => undefined);
+  }
 }
 
 export async function placeOutboundCall(options: {

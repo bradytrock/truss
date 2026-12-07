@@ -56,8 +56,8 @@ Rooms are named `call_{companyIdCompact}_{callIdCompact}`.
 
 ## Transfers
 
-- **Cold:** LiveKit `TransferSIPParticipant` (SIP REFER) to a teammate cell or entered number.
-- **Warm:** Consult room for the agent + target (softphone and optional cell), then complete with cold transfer of the caller.
+- **Cold:** LiveKit `TransferSIPParticipant` (SIP REFER) to a teammate cell or entered number. This is the transfer the softphone bar exposes.
+- **Warm:** API still mints a consult room, but the softphone does not join it yet, so the bar does not offer Warm. No-answer uses an in-process timer plus a sweep on `/api/calls/incoming` after `ringUntil`, so a restart does not leave the caller ringing forever.
 
 ## Recordings, transcripts, voicemail
 
