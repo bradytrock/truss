@@ -108,6 +108,7 @@ const order: MaterialOrder = {
   id: "mo-1",
   number: "MO-1001",
   jobId: "job-1",
+  estimateId: null,
   vendor: "ABC Supply",
   notes: "",
   neededBy: null,
@@ -120,6 +121,9 @@ const order: MaterialOrder = {
   onCalendar: true,
   quickNotes: [],
   sentAt: "2026-11-04T15:00:00.000Z",
+  confirmedAt: null,
+  deliveredAt: null,
+  returnedAt: null,
   branch: "",
   accountNumber: "",
 };

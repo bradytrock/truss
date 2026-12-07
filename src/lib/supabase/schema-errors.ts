@@ -961,6 +961,19 @@ export function missingMaterialOrdersMessage() {
 }
 
 export const MATERIAL_ORDER_WORKFLOW_SQL = "supabase/migrations/20261109180000_material_order_workflow.sql";
+export const MATERIAL_ORDER_LIFECYCLE_SQL = "supabase/migrations/20261207120000_material_order_lifecycle.sql";
+
+export function isMissingMaterialOrderLifecycle(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  const specific = ["estimate_id", "confirmed_at", "delivered_at", "returned_at"];
+  if (!specific.some((column) => message.includes(column))) return false;
+  return message.includes("schema cache") || message.includes("column") || message.includes("material_orders");
+}
+
+export function missingMaterialOrderLifecycleMessage() {
+  return `Saved in this browser. Run ${MATERIAL_ORDER_LIFECYCLE_SQL} in the SQL editor so material orders keep estimate links and confirmed / delivered / returned times.`;
+}
 
 export function isMissingMaterialOrderWorkflow(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;

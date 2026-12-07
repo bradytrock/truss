@@ -40,7 +40,9 @@ import {
   type PaperNextStep,
 } from "@/lib/job-paper";
 import { billingEstimate, workMarket } from "@/lib/market";
+import { materialEstimateOrderSummary } from "@/lib/material-order-from-estimate";
 import { materialOrderLinesFor, materialOrderTotal } from "@/lib/material-orders";
+import { useStartMaterialOrder } from "@/lib/start-material-order";
 import { derivedInvoiceStatus, invoiceBalance, invoiceTotal } from "@/lib/money";
 import { customerContactDetails, resolveCustomerParties } from "@/lib/parties";
 import { jobDocumentHref } from "@/lib/qb-review";
@@ -61,6 +63,7 @@ const MATERIAL_ORDER_STATUS_LABELS: Record<MaterialOrderStatus, string> = {
   sent: "Sent",
   confirmed: "Confirmed",
   delivered: "Delivered",
+  returned: "Returned",
 };
 
 const RECENT_ACTIVITY = 5;
@@ -202,6 +205,7 @@ export function JobPaperTab({
 }) {
   const crm = useCrm();
   const router = useRouter();
+  const { start: startFromEstimate, pending: estimateMaterialPending } = useStartMaterialOrder();
   const market = workMarket(job, opportunity);
   const [progressOpen, setProgressOpen] = useState(false);
   const [creating, setCreating] = useState<string | null>(null);
@@ -965,10 +969,21 @@ export function JobPaperTab({
                 {signedEstimate ? (
                   <StartRow
                     title={`Copy ${signedEstimate.number} materials`}
-                    detail="Pre-fill quantities, then edit"
-                    action=""
-                    badge="Proposed"
-                    disabled
+                    detail="Pre-fill quantities from the signed proposal, then edit"
+                    action={materialPending || estimateMaterialPending ? "Opening…" : "Copy"}
+                    disabled={materialPending || estimateMaterialPending}
+                    onClick={() => {
+                      const summary = materialEstimateOrderSummary(
+                        signedEstimate,
+                        crm.estimateLines,
+                        crm.catalog,
+                      );
+                      if (summary.count === 0) {
+                        toast.message(summary.label);
+                        return;
+                      }
+                      void startFromEstimate(job.id, null, signedEstimate.id);
+                    }}
                   />
                 ) : null}
               </div>

@@ -9,7 +9,53 @@ import type {
 import { lineAmount, sumLines } from "@/lib/money";
 
 export function parseMaterialOrderStatus(value: unknown): MaterialOrderStatus {
-  return value === "sent" || value === "confirmed" || value === "delivered" ? value : "draft";
+  return value === "sent" ||
+    value === "confirmed" ||
+    value === "delivered" ||
+    value === "returned"
+    ? value
+    : "draft";
+}
+
+/** Stamp lifecycle timestamps when status advances or reopens. */
+export function materialOrderStatusPatch(
+  current: Pick<MaterialOrder, "status" | "sentAt" | "confirmedAt" | "deliveredAt" | "returnedAt">,
+  status: MaterialOrderStatus,
+  at = new Date().toISOString(),
+): Partial<MaterialOrder> {
+  if (status === current.status) return { status };
+  if (status === "draft") {
+    return {
+      status,
+      sentAt: null,
+      confirmedAt: null,
+      deliveredAt: null,
+      returnedAt: null,
+    };
+  }
+  const patch: Partial<MaterialOrder> = { status };
+  if (status === "sent") {
+    patch.sentAt = current.sentAt ?? at;
+    patch.confirmedAt = null;
+    patch.deliveredAt = null;
+    patch.returnedAt = null;
+  } else if (status === "confirmed") {
+    patch.sentAt = current.sentAt ?? at;
+    patch.confirmedAt = at;
+    patch.deliveredAt = null;
+    patch.returnedAt = null;
+  } else if (status === "delivered") {
+    patch.sentAt = current.sentAt ?? at;
+    patch.confirmedAt = current.confirmedAt ?? at;
+    patch.deliveredAt = at;
+    patch.returnedAt = null;
+  } else if (status === "returned") {
+    patch.sentAt = current.sentAt ?? at;
+    patch.confirmedAt = current.confirmedAt ?? at;
+    patch.deliveredAt = current.deliveredAt ?? at;
+    patch.returnedAt = at;
+  }
+  return patch;
 }
 
 export function parseMaterialOrderFulfillment(value: unknown): MaterialOrderFulfillment {
@@ -46,6 +92,7 @@ export function fillMaterialOrder(order: MaterialOrderDraft): MaterialOrder {
     id: order.id,
     number: order.number,
     jobId: order.jobId,
+    estimateId: order.estimateId ?? null,
     vendor: order.vendor ?? "",
     notes: order.notes ?? "",
     neededBy: order.neededBy ?? null,
@@ -58,6 +105,9 @@ export function fillMaterialOrder(order: MaterialOrderDraft): MaterialOrder {
     onCalendar: order.onCalendar !== false,
     quickNotes: parseQuickNotes(order.quickNotes),
     sentAt: order.sentAt ?? null,
+    confirmedAt: order.confirmedAt ?? null,
+    deliveredAt: order.deliveredAt ?? null,
+    returnedAt: order.returnedAt ?? null,
     branch: order.branch ?? "",
     accountNumber: order.accountNumber ?? "",
   };

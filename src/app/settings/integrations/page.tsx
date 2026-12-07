@@ -83,6 +83,33 @@ const CARDS: Connection[] = [
     admin: true,
     status: "unknown",
   },
+  {
+    id: "abc_supply",
+    name: "ABC Supply",
+    detail: "Save partner credentials for material orders. Live portal submit waits on ABC API access.",
+    href: "/settings/integrations/abc-supply",
+    mark: "ABC",
+    admin: true,
+    status: "unknown",
+  },
+  {
+    id: "srs_roof_hub",
+    name: "SRS / Roof Hub",
+    detail: "Save Roof Hub credentials for material orders. Orders keep emailing until the partner API is approved.",
+    href: "/settings/integrations/srs-roof-hub",
+    mark: "SRS",
+    admin: true,
+    status: "unknown",
+  },
+  {
+    id: "beacon_pro",
+    name: "Beacon PRO+",
+    detail: "Save Beacon PRO+ credentials for matching vendors. PDF email stays the send path until API submit is live.",
+    href: "/settings/integrations/beacon-pro",
+    mark: "B",
+    admin: true,
+    status: "unknown",
+  },
 ];
 
 export default function IntegrationsIndexPage() {
@@ -108,18 +135,27 @@ function IntegrationsHub({ admin }: { admin: boolean }) {
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      const [eagle, cam, stripe, text] = await Promise.all([
+      const [eagle, cam, stripe, text, suppliers] = await Promise.all([
         fetch("/api/eagleview/setup").then((response) => response.json()).catch(() => ({})),
         fetch("/api/companycam/setup").then((response) => response.json()).catch(() => ({})),
         fetch("/api/stripe/company").then((response) => response.json()).catch(() => ({})),
         fetch("/api/share/text").then((response) => response.json()).catch(() => ({})),
+        fetch("/api/suppliers/setup").then((response) => response.json()).catch(() => ({})),
       ]);
       if (cancelled) return;
+      const supplierLinked = new Set(
+        Array.isArray(suppliers.connections)
+          ? suppliers.connections.filter((row: { linked?: boolean; provider?: string }) => row.linked).map((row: { provider?: string }) => row.provider)
+          : [],
+      );
       const linked: Record<string, boolean> = {
         eagleview: Boolean(eagle.linked || eagle.configured),
         companycam: Boolean(cam.linked),
         stripe: Boolean(stripe.connected),
         messaging: Boolean(text.configured),
+        abc_supply: supplierLinked.has("abc_supply"),
+        srs_roof_hub: supplierLinked.has("srs_roof_hub"),
+        beacon_pro: supplierLinked.has("beacon_pro"),
       };
       setCards((current) =>
         current.map((card) =>
