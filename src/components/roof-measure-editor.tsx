@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -43,6 +44,7 @@ import {
   type RoofReportStatus,
   type StoredRoofReport,
 } from "@/lib/roof-measure-store";
+import { roofReportApplyBlockers } from "@/lib/roof-measure-apply";
 import {
   EDGE_COLORS,
   EDGE_KIND_LABELS,
@@ -61,6 +63,7 @@ import {
   pitchLabel,
   polygonCentroid,
   removeFacet,
+  setAllFacetPitches,
   setEdgeKind,
   setFacetPitch,
   setFeetPerPixel,
@@ -116,6 +119,7 @@ async function jpegDataUrl(src: string) {
 
 export function RoofMeasureEditor({ jobId }: { jobId: string }) {
   const crm = useCrm();
+  const router = useRouter();
   const job = crm.getJob(jobId);
   const deleted = job ? isDeletedJob(job) : false;
   const photos = crm.photos.filter((photo) => photo.jobId === jobId && !photo.deletedAt);
@@ -482,6 +486,121 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
     }
   }
 
+  async function persistReadyReport() {
+    if (!job || deleted) return false;
+    const report: StoredRoofReport = {
+      id: reportId,
+      status: "ready",
+      imagePath,
+      imageWidth: imageSize.w,
+      imageHeight: imageSize.h,
+      drawing: drawingRef.current,
+      updatedAt: new Date().toISOString(),
+    };
+    writeLocalRoofReport(jobId, report);
+    const result = await saveRemoteRoofReport({
+      jobId,
+      companyId: crm.user.companyId,
+      report,
+    });
+    if (!result.ok) {
+      if (result.missing) {
+        setRemoteNote(missingRoofReportsMessage());
+        toast.error("Save the roof report to the company before applying it.");
+      } else {
+        toast.error(result.message);
+      }
+      return false;
+    }
+    setReportId(result.id);
+    setStatus("ready");
+    setRemoteNote("");
+    return true;
+  }
+
+  async function applyToEstimate() {
+    if (!job || deleted) return;
+    const estimate =
+      crm.estimates.find((item) => item.jobId === jobId && !item.archivedAt) ??
+      crm.estimates.find(
+        (item) =>
+          !item.archivedAt &&
+          Boolean(job.opportunityId) &&
+          item.opportunityId === job.opportunityId,
+      );
+    if (!estimate) {
+      toast.error("Create an estimate on this job first.");
+      return;
+    }
+    if (status !== "ready") {
+      toast.error("Mark the report ready before applying measurements.");
+      return;
+    }
+    setSaving(true);
+    try {
+      if (!(await persistReadyReport())) return;
+      const response = await fetch("/api/roof-measure/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId, estimateId: estimate.id, includeWaste: true }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        error?: string;
+        quantity?: number;
+        updatedLineIds?: string[];
+      } | null;
+      if (!response.ok) {
+        toast.error(data?.error || "Could not apply roof measurements.");
+        return;
+      }
+      const lineCount = data?.updatedLineIds?.length ?? 0;
+      toast.success(
+        lineCount > 1
+          ? `Applied roof measurements to ${lineCount} estimate lines.`
+          : `Applied ${data?.quantity ?? "—"} squares to the estimate.`,
+      );
+      try {
+        await crm.reload();
+      } catch {
+        /* estimate already updated */
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function seedMaterialOrder() {
+    if (!job || deleted) return;
+    if (status !== "ready") {
+      toast.error("Mark the report ready before creating a material order.");
+      return;
+    }
+    setSaving(true);
+    try {
+      if (!(await persistReadyReport())) return;
+      const response = await fetch("/api/roof-measure/material-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId, source: "roof_report" }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        error?: string;
+        materialOrderId?: string;
+        lineCount?: number;
+      } | null;
+      if (!response.ok || !data?.materialOrderId) {
+        toast.error(data?.error || "Could not create a material order from this report.");
+        return;
+      }
+      toast.success(
+        `Material order ready with ${data.lineCount ?? 0} line${(data.lineCount ?? 0) === 1 ? "" : "s"}.`,
+      );
+      router.push(`/material-orders/${data.materialOrderId}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function download() {
     if (!job) return;
     let imageDataUrl: string | null = null;
@@ -571,9 +690,22 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
             size="sm"
             disabled={saving || deleted}
             onClick={() => {
-              const next = status === "ready" ? "draft" : "ready";
-              setStatus(next);
-              void save(next);
+              if (status === "ready") {
+                setStatus("draft");
+                void save("draft");
+                return;
+              }
+              const blockers = roofReportApplyBlockers({
+                status: "ready",
+                drawing: drawingRef.current,
+                imagePath,
+              });
+              if (blockers.length) {
+                toast.error(blockers[0]);
+                return;
+              }
+              setStatus("ready");
+              void save("ready");
             }}
           >
             {status === "ready" ? "Back to draft" : "Mark ready"}
@@ -802,10 +934,23 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
                 inputMode="decimal"
                 value={wasteInput}
                 disabled={deleted}
-                onChange={(event) => {
-                  setWasteInput(event.target.value);
-                  const value = Number(event.target.value);
-                  if (Number.isFinite(value)) replaceDrawing(setWastePercent(drawingRef.current, value), true);
+                onChange={(event) => setWasteInput(event.target.value)}
+                onBlur={() => {
+                  const value = Number(wasteInput);
+                  if (!Number.isFinite(value)) {
+                    setWasteInput(String(drawingRef.current.wastePercent));
+                    return;
+                  }
+                  const next = setWastePercent(drawingRef.current, value);
+                  setWasteInput(String(next.wastePercent));
+                  if (next.wastePercent !== drawingRef.current.wastePercent) {
+                    commit(next);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    (event.target as HTMLInputElement).blur();
+                  }
                 }}
               />
               <Button
@@ -825,6 +970,33 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
               Squares include pitch. Hip, valley, rake, and step flashing stretch by the steepest adjoining pitch.
             </p>
           </div>
+
+          {drawing.facets.length > 1 ? (
+            <div className="space-y-2">
+              <Label htmlFor="roof-all-pitch">All facets pitch</Label>
+              <select
+                id="roof-all-pitch"
+                className="h-8 w-full rounded-md border bg-background px-2 text-sm"
+                disabled={deleted}
+                defaultValue=""
+                onChange={(event) => {
+                  const rise = Number(event.target.value);
+                  if (!Number.isFinite(rise)) return;
+                  commit(setAllFacetPitches(drawingRef.current, rise));
+                  event.target.value = "";
+                }}
+              >
+                <option value="" disabled>
+                  Set every plane…
+                </option>
+                {PITCH_RISES.map((rise) => (
+                  <option key={rise} value={rise}>
+                    {pitchLabel(rise)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
 
           {scaleClicks.length === 2 ? (
             <div className="space-y-2 rounded-md border p-3">
@@ -903,6 +1075,33 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
               </select>
             </div>
           ) : null}
+
+          <div className="space-y-2 border-t pt-4">
+            <p className="text-[11px] font-semibold tracking-[0.16em] uppercase">Use measurements</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full"
+              disabled={deleted || saving || status !== "ready" || !totals.calibrated}
+              onClick={() => void applyToEstimate()}
+            >
+              Apply to estimate
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full"
+              disabled={deleted || saving || status !== "ready" || !totals.calibrated}
+              onClick={() => void seedMaterialOrder()}
+            >
+              Create material order
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Mark the report ready first. Estimate lines need measurement mapping or titles like shingle / ridge / valley.
+            </p>
+          </div>
 
           <div className="space-y-2 border-t pt-4">
             <p className="text-[11px] font-semibold tracking-[0.16em] uppercase">Photo</p>

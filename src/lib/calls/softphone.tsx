@@ -22,10 +22,13 @@ type ActiveCall = {
   toNumber: string;
   direction: "inbound" | "outbound";
   startedAt: number;
+  consentNotice?: string;
+  showConsent?: boolean;
 };
 
 type SoftphoneContextValue = {
   ready: boolean;
+  missing: boolean;
   muted: boolean;
   active: ActiveCall | null;
   incoming: IncomingCallLeg[];
@@ -48,6 +51,20 @@ export function useSoftphone() {
   return value;
 }
 
+function attachRemoteAudio(track: { kind: Track.Kind; attach: () => HTMLMediaElement }) {
+  if (track.kind !== Track.Kind.Audio) return;
+  const element = track.attach();
+  element.autoplay = true;
+  element.dataset.livekitSoftphone = "1";
+  document.body.appendChild(element);
+}
+
+function detachRemoteAudio(track: { detach: () => HTMLMediaElement[] }) {
+  track.detach().forEach((element) => {
+    element.remove();
+  });
+}
+
 export function SoftphoneProvider({ children }: { children: ReactNode }) {
   const crm = useCrm();
   const [room, setRoom] = useState<Room | null>(null);
@@ -56,9 +73,15 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   const [incoming, setIncoming] = useState<IncomingCallLeg[]>([]);
   const [dialing, setDialing] = useState(false);
   const [ready, setReady] = useState(false);
+  const [missing, setMissing] = useState(false);
 
   const disconnectRoom = useCallback(async () => {
     if (room) {
+      for (const participant of room.remoteParticipants.values()) {
+        for (const publication of participant.audioTrackPublications.values()) {
+          if (publication.track) detachRemoteAudio(publication.track);
+        }
+      }
       room.disconnect();
       setRoom(null);
     }
@@ -74,6 +97,8 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
       fromNumber?: string;
       toNumber?: string;
       direction: "inbound" | "outbound";
+      consentNotice?: string;
+      showConsent?: boolean;
     }) => {
       await disconnectRoom();
       const next = new Room({
@@ -84,7 +109,18 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
         setRoom(null);
         setActive(null);
       });
+      next.on(RoomEvent.TrackSubscribed, (track) => {
+        attachRemoteAudio(track);
+      });
+      next.on(RoomEvent.TrackUnsubscribed, (track) => {
+        detachRemoteAudio(track);
+      });
       await next.connect(payload.url, payload.token);
+      for (const participant of next.remoteParticipants.values()) {
+        for (const publication of participant.audioTrackPublications.values()) {
+          if (publication.track) attachRemoteAudio(publication.track);
+        }
+      }
       await next.localParticipant.setMicrophoneEnabled(true);
       setRoom(next);
       setActive({
@@ -94,6 +130,8 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
         toNumber: payload.toNumber || "",
         direction: payload.direction,
         startedAt: Date.now(),
+        consentNotice: payload.consentNotice,
+        showConsent: payload.showConsent,
       });
     },
     [disconnectRoom],
@@ -109,8 +147,12 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     }
     try {
       const response = await fetch("/api/calls/incoming");
-      const data = (await response.json()) as { incoming?: IncomingCallLeg[]; missing?: boolean };
+      const data = (await response.json()) as {
+        incoming?: IncomingCallLeg[];
+        missing?: boolean;
+      };
       setIncoming(data.incoming ?? []);
+      setMissing(Boolean(data.missing));
       setReady(!data.missing);
     } catch {
       setIncoming([]);
@@ -142,6 +184,10 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
           token?: string;
           url?: string;
           toNumber?: string;
+          recordingEnabled?: boolean;
+          consentNotice?: string;
+          playConsentOnOutbound?: boolean;
+          playConsentOnInbound?: boolean;
         };
         if (!response.ok || !data.token || !data.url || !data.sessionId || !data.roomName) {
           throw new Error(data.error || "Could not dial.");
@@ -153,6 +199,8 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
           roomName: data.roomName,
           toNumber: to,
           direction: "outbound",
+          consentNotice: data.consentNotice,
+          showConsent: Boolean(data.recordingEnabled && data.playConsentOnOutbound !== false),
         });
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Could not dial.");
@@ -180,6 +228,10 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
           url?: string;
           fromNumber?: string;
           toNumber?: string;
+          recordingEnabled?: boolean;
+          consentNotice?: string;
+          playConsentOnOutbound?: boolean;
+          playConsentOnInbound?: boolean;
         };
         if (!response.ok || !data.token || !data.url || !data.sessionId || !data.roomName) {
           throw new Error(data.error || "Could not answer.");
@@ -192,6 +244,8 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
           fromNumber: data.fromNumber,
           toNumber: data.toNumber,
           direction: "inbound",
+          consentNotice: data.consentNotice,
+          showConsent: Boolean(data.recordingEnabled && data.playConsentOnInbound),
         });
         setIncoming((rows) => rows.filter((row) => row.legId !== legId));
       } catch (error) {
@@ -203,8 +257,19 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
 
   const decline = useCallback(async (legId: string) => {
     setIncoming((rows) => rows.filter((row) => row.legId !== legId));
-    // Declining a softphone leg leaves cells ringing until timeout / another answer.
-    void legId;
+    try {
+      const response = await fetch("/api/calls/decline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ legId }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        toast.error(data.error || "Could not decline that call.");
+      }
+    } catch {
+      toast.error("Could not decline that call.");
+    }
   }, []);
 
   const hangup = useCallback(async () => {
@@ -300,6 +365,7 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   const value = useMemo<SoftphoneContextValue>(
     () => ({
       ready,
+      missing,
       muted,
       active,
       incoming,
@@ -315,6 +381,7 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     }),
     [
       ready,
+      missing,
       muted,
       active,
       incoming,

@@ -63,9 +63,13 @@ export function AccountingCloseouts({
 
   if (rows.length === 0) {
     return (
-      <p className="text-sm text-[#6f6a64]">
-        No closeouts yet. A project manager submits one from the job.
-      </p>
+      <section className={cn(accCard, "px-5 py-8")}>
+        <h3 className="text-base font-semibold text-[#1a1a1a]">No closeouts yet</h3>
+        <p className="mt-2 max-w-xl text-sm text-[#6f6a64]">
+          A project manager submits one from the job Financials tab. Accounting then matches QuickBooks lines,
+          reclassifies expenses, and releases the sheet for payout.
+        </p>
+      </section>
     );
   }
 

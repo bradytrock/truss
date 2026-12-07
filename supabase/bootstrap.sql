@@ -13,17 +13,12 @@ do $$ begin
   'estimating',
   'bid_submitted',
   'interview',
-  'supplementing',
   'awarded',
-  'lost',
-  'unqualified'
+  'lost'
 );
 exception
   when duplicate_object then null;
 end $$;
-
-alter type public.pipeline_stage add value if not exists 'supplementing';
-alter type public.pipeline_stage add value if not exists 'unqualified';
 
 do $$ begin
   create type public.job_status as enum (
@@ -2293,8 +2288,7 @@ create table if not exists public.account_invites (
   token text not null unique,
   expires_at timestamptz not null,
   created_at timestamptz not null default now(),
-  created_by uuid references public.profiles (id) on delete set null,
-  used_at timestamptz
+  created_by uuid references public.profiles (id) on delete set null
 );
 
 create index if not exists account_invites_company_id_idx on public.account_invites (company_id);
@@ -2417,7 +2411,6 @@ begin
   join public.team_members tm on tm.id = i.staff_id
   join public.companies c on c.id = i.company_id
   where i.token = p_token
-    and i.used_at is null
     and i.expires_at > now()
     and tm.locked = false
   limit 1;
@@ -2453,35 +2446,19 @@ begin
   from auth.users u
   where u.id = uid;
 
-  update public.account_invites
-  set used_at = now()
-  where token = p_token
-    and used_at is null
-    and expires_at > now()
-  returning company_id, staff_id, email
-    into invite_company, invite_staff, invite_email;
-
-  if invite_company is null then
-    raise exception 'That invite is missing, already used, or expired.';
-  end if;
-
-  select tm.role, tm.title
-    into invite_role, seat_title
-  from public.team_members tm
-  where tm.id = invite_staff
+  select i.company_id, i.staff_id, i.email, tm.role, tm.title
+    into invite_company, invite_staff, invite_email, invite_role, seat_title
+  from public.account_invites i
+  join public.team_members tm on tm.id = i.staff_id
+  where i.token = p_token
+    and i.expires_at > now()
     and tm.locked = false;
 
-  if invite_role is null then
-    update public.account_invites
-    set used_at = null
-    where token = p_token and staff_id = invite_staff;
-    raise exception 'That invite is missing, already used, or expired.';
+  if invite_company is null then
+    raise exception 'That invite is missing or expired.';
   end if;
 
   if lower(invite_email) is distinct from lower(coalesce(user_email, '')) then
-    update public.account_invites
-    set used_at = null
-    where token = p_token and staff_id = invite_staff;
     raise exception 'Sign in with the email this invite was sent to.';
   end if;
 
@@ -2559,7 +2536,6 @@ begin
     from public.account_invites i
     join public.team_members tm on tm.id = i.staff_id
     where i.token = invite_token
-      and i.used_at is null
       and i.expires_at > now()
       and coalesce(tm.locked, false) = false;
 
@@ -2757,7 +2733,6 @@ begin
     from public.account_invites i
     join public.team_members tm on tm.id = i.staff_id
     where i.token = invite_token
-      and i.used_at is null
       and i.expires_at > now()
       and coalesce(tm.locked, false) = false;
 
@@ -2897,36 +2872,20 @@ begin
   from auth.users u
   where u.id = uid;
 
-  update public.account_invites
-  set used_at = now()
-  where token = p_token
-    and used_at is null
-    and expires_at > now()
-  returning company_id, staff_id, email
-    into invite_company, invite_staff, invite_email;
-
-  if invite_company is null then
-    raise exception 'That invite is missing, already used, or expired.';
-  end if;
-
-  select tm.role, tm.title
-    into invite_role, seat_title
-  from public.team_members tm
-  where tm.id = invite_staff
+  select i.company_id, i.staff_id, i.email, tm.role, tm.title
+    into invite_company, invite_staff, invite_email, invite_role, seat_title
+  from public.account_invites i
+  join public.team_members tm on tm.id = i.staff_id
+  where i.token = p_token
+    and i.expires_at > now()
     and coalesce(tm.locked, false) = false;
 
-  if invite_role is null then
-    update public.account_invites
-    set used_at = null
-    where token = p_token and staff_id = invite_staff;
-    raise exception 'That invite is missing, already used, or expired.';
+  if invite_company is null then
+    raise exception 'That invite is missing or expired.';
   end if;
 
   if nullif(trim(coalesce(invite_email, '')), '') is not null
      and lower(trim(invite_email)) is distinct from lower(trim(coalesce(user_email, ''))) then
-    update public.account_invites
-    set used_at = null
-    where token = p_token and staff_id = invite_staff;
     raise exception 'Sign in with the email this invite was sent to.';
   end if;
 
@@ -3009,7 +2968,6 @@ as $$
   join public.team_members tm on tm.id = i.staff_id
   join public.companies c on c.id = i.company_id
   where i.token = p_token
-    and i.used_at is null
     and i.expires_at > now()
     and coalesce(tm.locked, false) = false
   limit 1;
@@ -4344,7 +4302,7 @@ begin
     from public.opportunities o
     where o.company_id = v_contact.company_id
       and o.primary_contact_id = v_contact.id
-      and o.stage not in ('lost', 'unqualified')
+      and o.stage <> 'lost'
     order by o.created_at desc
     limit 1;
   else
@@ -7222,50 +7180,8 @@ create table if not exists public.qb_vendors (
   list_id text not null default '',
   name text not null,
   is_active boolean not null default true,
-  synced_at timestamptz not null default now(),
-  company_name text not null default '',
-  first_name text not null default '',
-  last_name text not null default '',
-  street text not null default '',
-  street2 text not null default '',
-  city text not null default '',
-  state text not null default '',
-  postal_code text not null default '',
-  phone text not null default '',
-  alt_phone text not null default '',
-  fax text not null default '',
-  email text not null default '',
-  contact text not null default '',
-  account_number text not null default '',
-  vendor_type text not null default '',
-  terms text not null default '',
-  tax_id text not null default '',
-  credit_limit text not null default '',
-  balance text not null default '',
-  notes text not null default ''
+  synced_at timestamptz not null default now()
 );
-
-alter table public.qb_vendors
-  add column if not exists company_name text not null default '',
-  add column if not exists first_name text not null default '',
-  add column if not exists last_name text not null default '',
-  add column if not exists street text not null default '',
-  add column if not exists street2 text not null default '',
-  add column if not exists city text not null default '',
-  add column if not exists state text not null default '',
-  add column if not exists postal_code text not null default '',
-  add column if not exists phone text not null default '',
-  add column if not exists alt_phone text not null default '',
-  add column if not exists fax text not null default '',
-  add column if not exists email text not null default '',
-  add column if not exists contact text not null default '',
-  add column if not exists account_number text not null default '',
-  add column if not exists vendor_type text not null default '',
-  add column if not exists terms text not null default '',
-  add column if not exists tax_id text not null default '',
-  add column if not exists credit_limit text not null default '',
-  add column if not exists balance text not null default '',
-  add column if not exists notes text not null default '';
 
 create unique index if not exists qb_vendors_company_list_id_idx
   on public.qb_vendors (company_id, list_id);
@@ -7372,60 +7288,10 @@ begin
     if v_list = '' then
       continue;
     end if;
-    insert into public.qb_vendors (
-      company_id, list_id, name, is_active, synced_at,
-      company_name, first_name, last_name, street, street2, city, state, postal_code,
-      phone, alt_phone, fax, email, contact, account_number, vendor_type, terms,
-      tax_id, credit_limit, balance, notes
-    )
-    values (
-      sess.company_id, v_list, v_name, v_active, now(),
-      coalesce(nullif(trim(item->>'companyName'), ''), ''),
-      coalesce(nullif(trim(item->>'firstName'), ''), ''),
-      coalesce(nullif(trim(item->>'lastName'), ''), ''),
-      coalesce(nullif(trim(item->>'street'), ''), ''),
-      coalesce(nullif(trim(item->>'street2'), ''), ''),
-      coalesce(nullif(trim(item->>'city'), ''), ''),
-      coalesce(nullif(trim(item->>'state'), ''), ''),
-      coalesce(nullif(trim(item->>'postalCode'), ''), ''),
-      coalesce(nullif(trim(item->>'phone'), ''), ''),
-      coalesce(nullif(trim(item->>'altPhone'), ''), ''),
-      coalesce(nullif(trim(item->>'fax'), ''), ''),
-      coalesce(nullif(trim(item->>'email'), ''), ''),
-      coalesce(nullif(trim(item->>'contact'), ''), ''),
-      coalesce(nullif(trim(item->>'accountNumber'), ''), ''),
-      coalesce(nullif(trim(item->>'vendorType'), ''), ''),
-      coalesce(nullif(trim(item->>'terms'), ''), ''),
-      coalesce(nullif(trim(item->>'taxId'), ''), ''),
-      coalesce(nullif(trim(item->>'creditLimit'), ''), ''),
-      coalesce(nullif(trim(item->>'balance'), ''), ''),
-      coalesce(nullif(trim(item->>'notes'), ''), '')
-    )
+    insert into public.qb_vendors (company_id, list_id, name, is_active, synced_at)
+    values (sess.company_id, v_list, v_name, v_active, now())
     on conflict (company_id, list_id)
-    do update set
-      name = excluded.name,
-      is_active = excluded.is_active,
-      synced_at = now(),
-      company_name = excluded.company_name,
-      first_name = excluded.first_name,
-      last_name = excluded.last_name,
-      street = excluded.street,
-      street2 = excluded.street2,
-      city = excluded.city,
-      state = excluded.state,
-      postal_code = excluded.postal_code,
-      phone = excluded.phone,
-      alt_phone = excluded.alt_phone,
-      fax = excluded.fax,
-      email = excluded.email,
-      contact = excluded.contact,
-      account_number = excluded.account_number,
-      vendor_type = excluded.vendor_type,
-      terms = excluded.terms,
-      tax_id = excluded.tax_id,
-      credit_limit = excluded.credit_limit,
-      balance = excluded.balance,
-      notes = excluded.notes;
+    do update set name = excluded.name, is_active = excluded.is_active, synced_at = now();
   end loop;
 
   if p_done then
@@ -8176,10 +8042,6 @@ alter table public.companies
 
 alter table public.catalog_items
   add column if not exists margin_percent numeric(8, 2) not null default 0;
-
--- ========== 20260915120000_catalog_item_description.sql ==========
-alter table public.catalog_items
-  add column if not exists description text not null default '';
 
 -- ========== 20260828150000_price_lists.sql ==========
 -- Dated price lists. A new list becomes current; the previous list is
@@ -10000,27 +9862,6 @@ notify pgrst, 'reload schema';
 
 alter table public.companies
   add column if not exists default_email_signature text not null default '';
-
-alter table public.companies
-  add column if not exists email_templates jsonb not null default '{}'::jsonb;
-
-comment on column public.companies.email_templates is
-  'Per-email subject, headline, message, and button overrides. Empty fields use the built-in wording.';
-
-create or replace function public.company_email_templates(p_company_id uuid)
-returns jsonb
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce(email_templates, '{}'::jsonb)
-  from public.companies
-  where id = p_company_id;
-$$;
-
-revoke all on function public.company_email_templates(uuid) from public;
-grant execute on function public.company_email_templates(uuid) to anon, authenticated;
 
 alter table public.team_members
   add column if not exists email_signature text not null default '';
@@ -12699,7 +12540,7 @@ begin
         from public.opportunities o
         where o.referral_contact_id = inv.contact_id
           and o.company_id = inv.company_id
-          and o.stage::text not in ('lost', 'unqualified', 'awarded')
+          and o.stage::text not in ('lost', 'awarded')
       ), 0)
     )
   );
@@ -12742,8 +12583,7 @@ $$;
 revoke all on function public.realtor_listing_watches() from public;
 grant execute on function public.realtor_listing_watches() to anon, authenticated;
 
-
--- ===== marketing suite =====
+-- ========== 20260906140000_marketing_suite.sql ==========
 -- Marketing Suite: templates stay in app code; materials/campaigns/assets/events persist per company.
 -- Material ids are text to match client-generated ids (mat_…).
 
@@ -12932,6 +12772,36 @@ $$;
 
 revoke all on function public.record_marketing_event(text, text) from public;
 grant execute on function public.record_marketing_event(text, text) to anon, authenticated;
+
+-- ========== 20260906170000_estimate_quantity_formula.sql ==========
+-- Per-line quantity formulas for EagleView apply (templates → estimates).
+
+alter table public.estimate_template_lines
+  add column if not exists quantity_formula text not null default '';
+
+alter table public.estimate_lines
+  add column if not exists quantity_formula text not null default '';
+
+-- ========== 20260906173000_estimate_line_coverage_mapping.sql ==========
+-- Mapping + coverage for EagleView qty: qty = measurement / coverage.
+
+alter table public.estimate_template_lines
+  add column if not exists measurement_key text not null default '';
+
+alter table public.estimate_template_lines
+  add column if not exists coverage_amount numeric(14, 4) not null default 1;
+
+alter table public.estimate_template_lines
+  add column if not exists coverage_unit text not null default 'squares';
+
+alter table public.estimate_lines
+  add column if not exists measurement_key text not null default '';
+
+alter table public.estimate_lines
+  add column if not exists coverage_amount numeric(14, 4) not null default 1;
+
+alter table public.estimate_lines
+  add column if not exists coverage_unit text not null default 'squares';
 
 -- ========== 20260906180000_estimate_margin_percent.sql ==========
 -- Whole-estimate margin markup on the included line sum before discount/tax.
@@ -13386,8 +13256,50 @@ grant execute on function public.shared_estimate(text) to anon, authenticated;
 revoke all on function public.sign_shared_estimate(text, text, text) from public;
 grant execute on function public.sign_shared_estimate(text, text, text) to anon, authenticated;
 
+-- ========== 20260910170000_monthly_sales_quota.sql ==========
+-- Monthly sales goal: company default + optional per-seat override.
+-- Null on team_members means inherit companies.default_monthly_sales_quota.
 
--- Email campaigns (20260914180000_email_campaigns.sql)
+alter table public.companies
+  add column if not exists default_monthly_sales_quota numeric(14, 2) not null default 0;
+
+alter table public.team_members
+  add column if not exists monthly_sales_quota numeric(14, 2);
+
+comment on column public.companies.default_monthly_sales_quota is
+  'Default monthly signed-contract goal (USD) for seats without their own quota.';
+
+comment on column public.team_members.monthly_sales_quota is
+  'Optional monthly signed-contract goal (USD). Null inherits the company default.';
+
+-- ========== 20260914140000_job_primary_photo.sql ==========
+-- Primary project photo: stable cover for the job header / front of the project page.
+alter table public.jobs
+  add column if not exists primary_photo_id uuid;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'jobs_primary_photo_id_fkey'
+  ) then
+    alter table public.jobs
+      add constraint jobs_primary_photo_id_fkey
+      foreign key (primary_photo_id)
+      references public.job_photos (id)
+      on delete set null;
+  end if;
+end $$;
+
+create index if not exists jobs_primary_photo_id_idx
+  on public.jobs (primary_photo_id)
+  where primary_photo_id is not null;
+
+comment on column public.jobs.primary_photo_id is
+  'Job photo shown as the project header / front-page cover. Null falls back to the newest live photo.';
+
+-- ========== 20260914180000_email_campaigns.sql ==========
 -- Email campaigns: lists from the book, Resend sends, and an unsubscribe list.
 -- Separate from marketing_campaigns (print/neighborhood stubs).
 
@@ -13537,14 +13449,2976 @@ grant execute on function public.email_unsubscribe_info(text) to anon, authentic
 revoke all on function public.unsubscribe_email_campaign(text) from public;
 grant execute on function public.unsubscribe_email_campaign(text) to anon, authenticated;
 
+-- ========== 20260915120000_catalog_item_description.sql ==========
+-- Price book items can carry a proposal description that copies onto
+-- new estimate and template lines. Existing items stay blank until written.
+alter table public.catalog_items
+  add column if not exists description text not null default '';
+
+update public.estimate_lines
+set description = ''
+where trim(description) ilike 'new item';
+
+update public.estimate_template_lines
+set description = ''
+where trim(description) ilike 'new item';
+
 -- ========== 20260915160000_estimate_options.sql ==========
 -- Named estimate options (not only Good / Better / Best).
+-- Shared work still uses package = ''. Each option section uses its own key (opt_1, …).
 
 alter table public.estimates drop constraint if exists estimates_selected_package_check;
 alter table public.estimate_lines drop constraint if exists estimate_lines_package_check;
 
+create or replace function public.select_shared_estimate_package(
+  p_token text,
+  p_package text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  v_token text;
+  v_package text;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return null;
+  end if;
+  v_package := trim(coalesce(p_package, ''));
+  if v_package = '' then
+    raise exception 'Option is required';
+  end if;
+  v_token := trim(p_token);
+
+  select * into est
+  from public.estimates
+  where share_token = v_token
+     or (second_share_token <> '' and second_share_token = v_token)
+  limit 1;
+  if not found then
+    return null;
+  end if;
+  if est.status not in ('draft', 'sent', 'viewed') then
+    return public.shared_estimate(v_token);
+  end if;
+  if coalesce(est.package_mode, '') <> 'gbb' then
+    return public.shared_estimate(v_token);
+  end if;
+  if v_package not in ('good', 'better', 'best')
+     and not exists (
+       select 1
+       from public.estimate_lines line
+       where line.estimate_id = est.id
+         and line.package = v_package
+     )
+  then
+    raise exception 'Unknown option';
+  end if;
+
+  update public.estimates
+  set selected_package = v_package
+  where id = est.id;
+
+  return public.shared_estimate(v_token);
+end;
+$$;
+
+revoke all on function public.select_shared_estimate_package(text, text) from public;
+grant execute on function public.select_shared_estimate_package(text, text) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20260915210000_invite_used_once.sql ==========
+-- Invite tokens are one-time: preview and claim ignore a used or expired row.
+-- claim_invite stamps used_at first so two people cannot consume the same link.
+
+alter table public.account_invites
+  add column if not exists used_at timestamptz;
+
+create or replace function public.claim_invite(p_token text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+#variable_conflict use_variable
+declare
+  uid uuid := auth.uid();
+  user_email text;
+  invite_company uuid;
+  invite_staff uuid;
+  invite_email text;
+  invite_role public.seat_role;
+  seat_title text;
+  v_full_name text;
+  v_initials text;
+  old_company uuid;
+begin
+  begin
+    perform set_config('row_security', 'off', true);
+  exception
+    when others then null;
+  end;
+
+  if uid is null then
+    raise exception 'Sign in to accept this invite.';
+  end if;
+
+  select u.email,
+         coalesce(nullif(trim(u.raw_user_meta_data->>'full_name'), ''), split_part(u.email, '@', 1))
+    into user_email, v_full_name
+  from auth.users u
+  where u.id = uid;
+
+  update public.account_invites
+  set used_at = now()
+  where token = p_token
+    and used_at is null
+    and expires_at > now()
+  returning company_id, staff_id, email
+    into invite_company, invite_staff, invite_email;
+
+  if invite_company is null then
+    raise exception 'That invite is missing, already used, or expired.';
+  end if;
+
+  select tm.role, tm.title
+    into invite_role, seat_title
+  from public.team_members tm
+  where tm.id = invite_staff
+    and coalesce(tm.locked, false) = false;
+
+  if invite_role is null then
+    update public.account_invites
+    set used_at = null
+    where token = p_token and staff_id = invite_staff;
+    raise exception 'That invite is missing, already used, or expired.';
+  end if;
+
+  if nullif(trim(coalesce(invite_email, '')), '') is not null
+     and lower(trim(invite_email)) is distinct from lower(trim(coalesce(user_email, ''))) then
+    update public.account_invites
+    set used_at = null
+    where token = p_token and staff_id = invite_staff;
+    raise exception 'Sign in with the email this invite was sent to.';
+  end if;
+
+  select company_id into old_company
+  from public.profiles
+  where id = uid;
+
+  v_initials := upper(left(regexp_replace(v_full_name, '\s+', ' ', 'g'), 1))
+    || coalesce(upper(left(split_part(v_full_name, ' ', 2), 1)), '');
+
+  insert into public.profiles (id, company_id, full_name, title, initials, role, staff_id)
+  select uid, invite_company, v_full_name, seat_title, v_initials, invite_role, invite_staff
+  on conflict (id) do update
+    set company_id = excluded.company_id,
+        full_name = excluded.full_name,
+        title = excluded.title,
+        initials = excluded.initials,
+        role = excluded.role,
+        staff_id = excluded.staff_id;
+
+  update public.team_members tm
+  set
+    name = v_full_name,
+    title = seat_title,
+    initials = v_initials,
+    email = coalesce(user_email, tm.email),
+    invite_expires_at = null,
+    locked = false
+  where tm.id = invite_staff;
+
+  delete from public.account_invites where staff_id = invite_staff;
+
+  if old_company is not null
+     and old_company is distinct from invite_company
+     and not exists (select 1 from public.profiles p where p.company_id = old_company)
+     and not exists (select 1 from public.jobs j where j.company_id = old_company)
+     and not exists (select 1 from public.contacts c where c.company_id = old_company)
+     and not exists (select 1 from public.opportunities o where o.company_id = old_company) then
+    begin
+      delete from public.team_members where company_id = old_company;
+      delete from public.companies where id = old_company;
+    exception
+      when others then null;
+    end;
+  end if;
+
+  return invite_company;
+end;
+$$;
+
+revoke all on function public.claim_invite(text) from public;
+grant execute on function public.claim_invite(text) to authenticated;
+
+drop function if exists public.invite_preview(text);
+
+create or replace function public.invite_preview(p_token text)
+returns table (
+  company_id uuid,
+  company_name text,
+  seat_name text,
+  seat_title text,
+  seat_role public.seat_role,
+  email text,
+  expires_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    c.id as company_id,
+    c.name as company_name,
+    tm.name as seat_name,
+    tm.title as seat_title,
+    tm.role as seat_role,
+    i.email,
+    i.expires_at
+  from public.account_invites i
+  join public.team_members tm on tm.id = i.staff_id
+  join public.companies c on c.id = i.company_id
+  where i.token = p_token
+    and i.used_at is null
+    and i.expires_at > now()
+    and coalesce(tm.locked, false) = false
+  limit 1;
+$$;
+
+revoke all on function public.invite_preview(text) from public;
+grant execute on function public.invite_preview(text) to anon, authenticated;
+
+-- ========== 20260915220000_qb_vendor_details.sql ==========
+-- Keep the full QuickBooks vendor card so Contacts can show payee details and inactive status.
+
+alter table public.qb_vendors
+  add column if not exists company_name text not null default '',
+  add column if not exists first_name text not null default '',
+  add column if not exists last_name text not null default '',
+  add column if not exists street text not null default '',
+  add column if not exists street2 text not null default '',
+  add column if not exists city text not null default '',
+  add column if not exists state text not null default '',
+  add column if not exists postal_code text not null default '',
+  add column if not exists phone text not null default '',
+  add column if not exists alt_phone text not null default '',
+  add column if not exists fax text not null default '',
+  add column if not exists email text not null default '',
+  add column if not exists contact text not null default '',
+  add column if not exists account_number text not null default '',
+  add column if not exists vendor_type text not null default '',
+  add column if not exists terms text not null default '',
+  add column if not exists tax_id text not null default '',
+  add column if not exists credit_limit text not null default '',
+  add column if not exists balance text not null default '',
+  add column if not exists notes text not null default '';
+
+create or replace function public.qbwc_save_vendors(
+  p_ticket uuid,
+  p_vendors jsonb default '[]'::jsonb,
+  p_iterator_id text default '',
+  p_done boolean default false,
+  p_abort boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  sess public.qbwc_sessions%rowtype;
+  item jsonb;
+  v_name text;
+  v_list text;
+  v_active boolean;
+  v_started timestamptz;
+begin
+  select * into sess from public.qbwc_sessions where ticket = p_ticket;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'ticket');
+  end if;
+
+  if p_abort then
+    update public.qbwc_sessions
+    set vendor_sync = false, vendor_iterator_id = '', step = 'customer_query', updated_at = now()
+    where ticket = p_ticket;
+    return jsonb_build_object('ok', true, 'aborted', true);
+  end if;
+
+  for item in select value from jsonb_array_elements(coalesce(p_vendors, '[]'::jsonb))
+  loop
+    v_name := nullif(trim(coalesce(item->>'name', '')), '');
+    if v_name is null then
+      continue;
+    end if;
+    v_list := coalesce(nullif(trim(item->>'listId'), ''), '');
+    v_active := coalesce((item->>'isActive')::boolean, true);
+    if v_list = '' then
+      continue;
+    end if;
+    insert into public.qb_vendors (
+      company_id, list_id, name, is_active, synced_at,
+      company_name, first_name, last_name, street, street2, city, state, postal_code,
+      phone, alt_phone, fax, email, contact, account_number, vendor_type, terms,
+      tax_id, credit_limit, balance, notes
+    )
+    values (
+      sess.company_id, v_list, v_name, v_active, now(),
+      coalesce(nullif(trim(item->>'companyName'), ''), ''),
+      coalesce(nullif(trim(item->>'firstName'), ''), ''),
+      coalesce(nullif(trim(item->>'lastName'), ''), ''),
+      coalesce(nullif(trim(item->>'street'), ''), ''),
+      coalesce(nullif(trim(item->>'street2'), ''), ''),
+      coalesce(nullif(trim(item->>'city'), ''), ''),
+      coalesce(nullif(trim(item->>'state'), ''), ''),
+      coalesce(nullif(trim(item->>'postalCode'), ''), ''),
+      coalesce(nullif(trim(item->>'phone'), ''), ''),
+      coalesce(nullif(trim(item->>'altPhone'), ''), ''),
+      coalesce(nullif(trim(item->>'fax'), ''), ''),
+      coalesce(nullif(trim(item->>'email'), ''), ''),
+      coalesce(nullif(trim(item->>'contact'), ''), ''),
+      coalesce(nullif(trim(item->>'accountNumber'), ''), ''),
+      coalesce(nullif(trim(item->>'vendorType'), ''), ''),
+      coalesce(nullif(trim(item->>'terms'), ''), ''),
+      coalesce(nullif(trim(item->>'taxId'), ''), ''),
+      coalesce(nullif(trim(item->>'creditLimit'), ''), ''),
+      coalesce(nullif(trim(item->>'balance'), ''), ''),
+      coalesce(nullif(trim(item->>'notes'), ''), '')
+    )
+    on conflict (company_id, list_id)
+    do update set
+      name = excluded.name,
+      is_active = excluded.is_active,
+      synced_at = now(),
+      company_name = excluded.company_name,
+      first_name = excluded.first_name,
+      last_name = excluded.last_name,
+      street = excluded.street,
+      street2 = excluded.street2,
+      city = excluded.city,
+      state = excluded.state,
+      postal_code = excluded.postal_code,
+      phone = excluded.phone,
+      alt_phone = excluded.alt_phone,
+      fax = excluded.fax,
+      email = excluded.email,
+      contact = excluded.contact,
+      account_number = excluded.account_number,
+      vendor_type = excluded.vendor_type,
+      terms = excluded.terms,
+      tax_id = excluded.tax_id,
+      credit_limit = excluded.credit_limit,
+      balance = excluded.balance,
+      notes = excluded.notes;
+  end loop;
+
+  if p_done then
+    v_started := coalesce(sess.vendor_sync_started_at, now() - interval '1 second');
+    update public.qb_vendors
+    set is_active = false
+    where company_id = sess.company_id
+      and synced_at < v_started;
+    update public.qbwc_connectors
+    set vendors_synced_at = now(), vendor_sync_requested = false, last_error = '', updated_at = now()
+    where company_id = sess.company_id;
+    update public.qbwc_sessions
+    set vendor_sync = false, vendor_iterator_id = '', vendor_sync_started_at = null,
+        step = 'customer_query', last_error = '', updated_at = now()
+    where ticket = p_ticket;
+  else
+    update public.qbwc_sessions
+    set vendor_iterator_id = coalesce(p_iterator_id, ''),
+        step = 'vendor_list_query',
+        last_error = '',
+        updated_at = now()
+    where ticket = p_ticket;
+  end if;
+
+  return jsonb_build_object('ok', true, 'done', p_done);
+end;
+$$;
+
+revoke all on function public.qbwc_save_vendors(uuid, jsonb, text, boolean, boolean) from public;
+grant execute on function public.qbwc_save_vendors(uuid, jsonb, text, boolean, boolean) to anon, authenticated;
+
+-- ========== 20260915230000_qbwc_invoice_drafts_and_bills.sql ==========
+-- Queued invoices can still be drafts — accounting send-to-QB marks them sent,
+-- but the connector must not skip a queued draft if that write lagged.
+-- ACH / debit / cash expenses post as vendor bills, not fake checks.
+
+create or replace function public.qbwc_pick_invoice(p_company uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+begin
+  select inv.id into v_id
+  from public.invoices inv
+  where inv.company_id = p_company
+    and inv.qb_status = 'queued'
+    and inv.status <> 'void'
+    and inv.job_id is not null
+    and exists (
+      select 1 from public.invoice_lines line where line.invoice_id = inv.id
+    )
+  order by inv.issued_at, inv.number
+  limit 1;
+  return v_id;
+end;
+$$;
+
+create or replace function public.qbwc_expense_payload(p_expense uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  exp public.expenses%rowtype;
+  job public.jobs%rowtype;
+  company public.companies%rowtype;
+  conn public.qbwc_connectors%rowtype;
+  v_customer text;
+  v_phone text;
+  v_account text;
+  v_pay text;
+  v_pay_account text;
+  v_has_job boolean;
+  v_job_code text;
+begin
+  select * into exp from public.expenses where id = p_expense;
+  if not found then
+    return null;
+  end if;
+  select * into job from public.jobs where id = exp.job_id;
+  select * into company from public.companies where id = exp.company_id;
+  select * into conn from public.qbwc_connectors where company_id = exp.company_id;
+
+  v_has_job := job.id is not null;
+  v_job_code := case
+    when not v_has_job then ''
+    else coalesce(nullif(trim(job.code), ''), nullif(trim(job.name), ''), 'Job')
+  end;
+
+  v_account := case exp.account
+    when 'materials' then 'Job materials'
+    when 'subcontractors' then 'Subcontractors'
+    when 'equipment_rental' then 'Equipment rental'
+    when 'dumpsters' then 'Dumpsters / disposal'
+    when 'permits' then 'Permits & fees'
+    when 'labor' then 'Direct labor'
+    when 'fuel' then 'Fuel'
+    when 'office' then 'Office / overhead'
+    when 'insurance' then 'Insurance'
+    else 'Other'
+  end;
+  v_pay := case
+    when exp.method = 'credit_card' then 'credit_card'
+    when exp.method = 'check' then 'check'
+    else 'bill'
+  end;
+  v_pay_account := case
+    when v_pay = 'credit_card' then coalesce(nullif(trim(conn.cc_account_name), ''), 'Credit Card')
+    when v_pay = 'bill' then 'Accounts Payable'
+    else coalesce(nullif(trim(conn.bank_account_name), ''), 'Checking')
+  end;
+
+  if v_has_job then
+    v_customer := coalesce(
+      (select name from public.clients where id = (
+        select client_id from public.invoices where job_id = job.id and client_id is not null limit 1
+      )),
+      (select name from public.contacts where id = job.primary_contact_id),
+      (select c.name
+         from public.opportunities o
+         join public.contacts c on c.id = o.primary_contact_id
+        where o.id = job.opportunity_id),
+      (select name from public.clients where id = (
+        select client_id from public.opportunities where id = job.opportunity_id
+      )),
+      'Homeowner'
+    );
+  else
+    v_customer := '';
+  end if;
+  v_phone := coalesce(
+    (select phone from public.contacts where id = job.primary_contact_id),
+    company.phone,
+    ''
+  );
+
+  return jsonb_build_object(
+    'kind', 'expense',
+    'expenseId', exp.id,
+    'number', exp.number,
+    'vendor', exp.vendor,
+    'accountName', v_account,
+    'amount', exp.amount,
+    'payWith', v_pay,
+    'txnDate', exp.incurred_at,
+    'memo', coalesce(exp.memo, ''),
+    'payAccount', v_pay_account,
+    'customerName', v_customer,
+    'jobId', job.id,
+    'jobCode', v_job_code,
+    'jobName', coalesce(job.name, ''),
+    'street', coalesce(job.street, ''),
+    'city', coalesce(job.city, ''),
+    'state', coalesce(job.state, ''),
+    'postalCode', coalesce(job.postal_code, ''),
+    'phone', coalesce(v_phone, ''),
+    'hasJob', v_has_job
+  );
+end;
+$$;
+
+-- ========== 20260915240000_qbwc_job_vendor_bills.sql ==========
+-- Job costs post as vendor bills on Customer:Job.
+-- ACH/debit/cash that already went in as checks are re-queued so the
+-- connector can void those checks and add bills on the same job.
+
+alter table public.expenses
+  add column if not exists qb_txn_kind text not null default '';
+
+create or replace function public.qbwc_expense_payload(p_expense uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  exp public.expenses%rowtype;
+  job public.jobs%rowtype;
+  company public.companies%rowtype;
+  conn public.qbwc_connectors%rowtype;
+  v_customer text;
+  v_phone text;
+  v_account text;
+  v_pay text;
+  v_pay_account text;
+  v_has_job boolean;
+  v_job_code text;
+  v_replace text;
+begin
+  select * into exp from public.expenses where id = p_expense;
+  if not found then
+    return null;
+  end if;
+  select * into job from public.jobs where id = exp.job_id;
+  select * into company from public.companies where id = exp.company_id;
+  select * into conn from public.qbwc_connectors where company_id = exp.company_id;
+
+  v_has_job := job.id is not null;
+  v_job_code := case
+    when not v_has_job then ''
+    else coalesce(nullif(trim(job.code), ''), nullif(trim(job.name), ''), 'Job')
+  end;
+
+  v_account := case exp.account
+    when 'materials' then 'Job materials'
+    when 'subcontractors' then 'Subcontractors'
+    when 'equipment_rental' then 'Equipment rental'
+    when 'dumpsters' then 'Dumpsters / disposal'
+    when 'permits' then 'Permits & fees'
+    when 'labor' then 'Direct labor'
+    when 'fuel' then 'Fuel'
+    when 'office' then 'Office / overhead'
+    when 'insurance' then 'Insurance'
+    else 'Other'
+  end;
+  v_pay := case
+    when exp.method = 'credit_card' then 'credit_card'
+    when v_has_job then 'bill'
+    when exp.method = 'check' then 'check'
+    else 'bill'
+  end;
+  v_pay_account := case
+    when v_pay = 'credit_card' then coalesce(nullif(trim(conn.cc_account_name), ''), 'Credit Card')
+    when v_pay = 'bill' then 'Accounts Payable'
+    else coalesce(nullif(trim(conn.bank_account_name), ''), 'Checking')
+  end;
+  v_replace := case
+    when v_pay = 'bill'
+      and coalesce(exp.qb_txn_kind, '') in ('', 'check')
+      and coalesce(exp.qb_txn_id, '') <> ''
+    then exp.qb_txn_id
+    else ''
+  end;
+
+  if v_has_job then
+    v_customer := coalesce(
+      (select name from public.clients where id = (
+        select client_id from public.invoices where job_id = job.id and client_id is not null limit 1
+      )),
+      (select name from public.contacts where id = job.primary_contact_id),
+      (select c.name
+         from public.opportunities o
+         join public.contacts c on c.id = o.primary_contact_id
+        where o.id = job.opportunity_id),
+      (select name from public.clients where id = (
+        select client_id from public.opportunities where id = job.opportunity_id
+      )),
+      'Homeowner'
+    );
+  else
+    v_customer := '';
+  end if;
+  v_phone := coalesce(
+    (select phone from public.contacts where id = job.primary_contact_id),
+    company.phone,
+    ''
+  );
+
+  return jsonb_build_object(
+    'kind', 'expense',
+    'expenseId', exp.id,
+    'number', exp.number,
+    'vendor', exp.vendor,
+    'accountName', v_account,
+    'amount', exp.amount,
+    'payWith', v_pay,
+    'txnDate', exp.incurred_at,
+    'memo', coalesce(exp.memo, ''),
+    'payAccount', v_pay_account,
+    'customerName', v_customer,
+    'jobId', job.id,
+    'jobCode', v_job_code,
+    'jobName', coalesce(job.name, ''),
+    'street', coalesce(job.street, ''),
+    'city', coalesce(job.city, ''),
+    'state', coalesce(job.state, ''),
+    'postalCode', coalesce(job.postal_code, ''),
+    'phone', coalesce(v_phone, ''),
+    'hasJob', v_has_job,
+    'replaceTxnId', v_replace
+  );
+end;
+$$;
+
+create or replace function public.qbwc_apply_response(
+  p_ticket uuid,
+  p_action text,
+  p_next_step text default '',
+  p_txn_id text default '',
+  p_error text default '',
+  p_customer_name text default '',
+  p_customer_list_id text default '',
+  p_job_list_id text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  sess public.qbwc_sessions%rowtype;
+begin
+  select * into sess from public.qbwc_sessions where ticket = p_ticket;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'ticket');
+  end if;
+
+  if p_action = 'next' and coalesce(p_next_step, '') <> '' then
+    update public.qbwc_sessions
+    set step = p_next_step,
+        last_error = '',
+        resolved_customer = case
+          when coalesce(p_customer_name, '') <> '' then p_customer_name
+          else resolved_customer
+        end,
+        resolved_customer_list_id = case
+          when coalesce(p_customer_list_id, '') <> '' then p_customer_list_id
+          else resolved_customer_list_id
+        end,
+        resolved_job_list_id = case
+          when coalesce(p_job_list_id, '') <> '' then p_job_list_id
+          else resolved_job_list_id
+        end,
+        updated_at = now()
+    where ticket = p_ticket;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'complete' then
+    if sess.invoice_id is not null then
+      update public.invoices
+      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
+      where id = sess.invoice_id;
+    elsif sess.expense_id is not null then
+      update public.expenses
+      set qb_status = 'entered',
+          qb_txn_id = coalesce(p_txn_id, ''),
+          qb_txn_kind = case
+            when method = 'credit_card' then 'credit_card'
+            when job_id is not null then 'bill'
+            when method = 'check' then 'check'
+            else 'bill'
+          end
+      where id = sess.expense_id;
+    elsif sess.payment_id is not null then
+      update public.payments
+      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
+      where id = sess.payment_id;
+    else
+      return jsonb_build_object('ok', false, 'reason', 'action');
+    end if;
+    update public.qbwc_sessions
+    set invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query', last_error = '',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    update public.qbwc_connectors
+    set last_error = '', updated_at = now()
+    where company_id = sess.company_id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'fail' then
+    if sess.invoice_id is not null then
+      update public.invoices set qb_status = 'error' where id = sess.invoice_id;
+    end if;
+    if sess.expense_id is not null then
+      update public.expenses set qb_status = 'error' where id = sess.expense_id;
+    end if;
+    if sess.payment_id is not null then
+      update public.payments set qb_status = 'error' where id = sess.payment_id;
+    end if;
+    update public.qbwc_sessions
+    set last_error = coalesce(p_error, 'QuickBooks rejected the request'),
+        invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    update public.qbwc_connectors
+    set last_error = coalesce(p_error, 'QuickBooks rejected the request'), updated_at = now()
+    where company_id = sess.company_id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  return jsonb_build_object('ok', false, 'reason', 'action');
+end;
+$$;
+
+update public.expenses
+set qb_status = 'queued',
+    qb_txn_kind = 'check'
+where job_id is not null
+  and method not in ('credit_card', 'check')
+  and qb_status = 'entered'
+  and coalesce(qb_txn_id, '') <> '';
+
+-- ========== 20260916020000_qbwc_expenses_never_checks.sql ==========
+-- Expenses are never QuickBooks checks. Credit card → charge; everything else
+-- (ACH, debit, cash, check method) → vendor bill so accounting can pay it.
+
+create or replace function public.qbwc_expense_payload(p_expense uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  exp public.expenses%rowtype;
+  job public.jobs%rowtype;
+  company public.companies%rowtype;
+  conn public.qbwc_connectors%rowtype;
+  v_customer text;
+  v_phone text;
+  v_account text;
+  v_pay text;
+  v_pay_account text;
+  v_has_job boolean;
+  v_job_code text;
+  v_replace text;
+begin
+  select * into exp from public.expenses where id = p_expense;
+  if not found then
+    return null;
+  end if;
+  select * into job from public.jobs where id = exp.job_id;
+  select * into company from public.companies where id = exp.company_id;
+  select * into conn from public.qbwc_connectors where company_id = exp.company_id;
+
+  v_has_job := job.id is not null;
+  v_job_code := case
+    when not v_has_job then ''
+    else coalesce(nullif(trim(job.code), ''), nullif(trim(job.name), ''), 'Job')
+  end;
+
+  v_account := case exp.account
+    when 'materials' then 'Job materials'
+    when 'subcontractors' then 'Subcontractors'
+    when 'equipment_rental' then 'Equipment rental'
+    when 'dumpsters' then 'Dumpsters / disposal'
+    when 'permits' then 'Permits & fees'
+    when 'labor' then 'Direct labor'
+    when 'fuel' then 'Fuel'
+    when 'office' then 'Office / overhead'
+    when 'insurance' then 'Insurance'
+    else 'Other'
+  end;
+  v_pay := case when exp.method = 'credit_card' then 'credit_card' else 'bill' end;
+  v_pay_account := case
+    when v_pay = 'credit_card' then coalesce(nullif(trim(conn.cc_account_name), ''), 'Credit Card')
+    else 'Accounts Payable'
+  end;
+  v_replace := case
+    when v_pay = 'bill'
+      and coalesce(exp.qb_txn_kind, '') in ('', 'check')
+      and coalesce(exp.qb_txn_id, '') <> ''
+    then exp.qb_txn_id
+    else ''
+  end;
+
+  if v_has_job then
+    v_customer := coalesce(
+      (select name from public.clients where id = (
+        select client_id from public.invoices where job_id = job.id and client_id is not null limit 1
+      )),
+      (select name from public.contacts where id = job.primary_contact_id),
+      (select c.name
+         from public.opportunities o
+         join public.contacts c on c.id = o.primary_contact_id
+        where o.id = job.opportunity_id),
+      (select name from public.clients where id = (
+        select client_id from public.opportunities where id = job.opportunity_id
+      )),
+      'Homeowner'
+    );
+  else
+    v_customer := '';
+  end if;
+  v_phone := coalesce(
+    (select phone from public.contacts where id = job.primary_contact_id),
+    company.phone,
+    ''
+  );
+
+  return jsonb_build_object(
+    'kind', 'expense',
+    'expenseId', exp.id,
+    'number', exp.number,
+    'vendor', exp.vendor,
+    'accountName', v_account,
+    'amount', exp.amount,
+    'payWith', v_pay,
+    'txnDate', exp.incurred_at,
+    'memo', coalesce(exp.memo, ''),
+    'payAccount', v_pay_account,
+    'customerName', v_customer,
+    'jobId', job.id,
+    'jobCode', v_job_code,
+    'jobName', coalesce(job.name, ''),
+    'street', coalesce(job.street, ''),
+    'city', coalesce(job.city, ''),
+    'state', coalesce(job.state, ''),
+    'postalCode', coalesce(job.postal_code, ''),
+    'phone', coalesce(v_phone, ''),
+    'hasJob', v_has_job,
+    'replaceTxnId', v_replace
+  );
+end;
+$$;
+
+create or replace function public.qbwc_apply_response(
+  p_ticket uuid,
+  p_action text,
+  p_next_step text default '',
+  p_txn_id text default '',
+  p_error text default '',
+  p_customer_name text default '',
+  p_customer_list_id text default '',
+  p_job_list_id text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  sess public.qbwc_sessions%rowtype;
+begin
+  select * into sess from public.qbwc_sessions where ticket = p_ticket;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'ticket');
+  end if;
+
+  if p_action = 'next' and coalesce(p_next_step, '') <> '' then
+    update public.qbwc_sessions
+    set step = p_next_step,
+        last_error = '',
+        resolved_customer = case
+          when coalesce(p_customer_name, '') <> '' then p_customer_name
+          else resolved_customer
+        end,
+        resolved_customer_list_id = case
+          when coalesce(p_customer_list_id, '') <> '' then p_customer_list_id
+          else resolved_customer_list_id
+        end,
+        resolved_job_list_id = case
+          when coalesce(p_job_list_id, '') <> '' then p_job_list_id
+          else resolved_job_list_id
+        end,
+        updated_at = now()
+    where ticket = p_ticket;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'complete' then
+    if sess.invoice_id is not null then
+      update public.invoices
+      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
+      where id = sess.invoice_id;
+    elsif sess.expense_id is not null then
+      update public.expenses
+      set qb_status = 'entered',
+          qb_txn_id = coalesce(p_txn_id, ''),
+          qb_txn_kind = case
+            when method = 'credit_card' then 'credit_card'
+            else 'bill'
+          end
+      where id = sess.expense_id;
+    elsif sess.payment_id is not null then
+      update public.payments
+      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
+      where id = sess.payment_id;
+    else
+      return jsonb_build_object('ok', false, 'reason', 'action');
+    end if;
+    update public.qbwc_sessions
+    set invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query', last_error = '',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    update public.qbwc_connectors
+    set last_error = '', updated_at = now()
+    where company_id = sess.company_id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'fail' then
+    if sess.invoice_id is not null then
+      update public.invoices set qb_status = 'error' where id = sess.invoice_id;
+    end if;
+    if sess.expense_id is not null then
+      update public.expenses set qb_status = 'error' where id = sess.expense_id;
+    end if;
+    if sess.payment_id is not null then
+      update public.payments set qb_status = 'error' where id = sess.payment_id;
+    end if;
+    update public.qbwc_sessions
+    set last_error = coalesce(p_error, 'QuickBooks rejected the request'),
+        invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    update public.qbwc_connectors
+    set last_error = coalesce(p_error, 'QuickBooks rejected the request'), updated_at = now()
+    where company_id = sess.company_id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  return jsonb_build_object('ok', false, 'reason', 'action');
+end;
+$$;
+
+-- ========== 20260916030000_qbwc_bill_job_customer_ref.sql ==========
+-- Hang vendor bills on the CRM job (Customer:Job ListID). Re-queue bills that
+-- already landed in A/P with no job so they can be voided and posted again.
+
+create or replace function public.qbwc_expense_payload(p_expense uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  exp public.expenses%rowtype;
+  job public.jobs%rowtype;
+  company public.companies%rowtype;
+  conn public.qbwc_connectors%rowtype;
+  v_customer text;
+  v_phone text;
+  v_account text;
+  v_pay text;
+  v_pay_account text;
+  v_has_job boolean;
+  v_job_code text;
+  v_replace text;
+  v_replace_kind text;
+begin
+  select * into exp from public.expenses where id = p_expense;
+  if not found then
+    return null;
+  end if;
+  select * into job from public.jobs where id = exp.job_id;
+  select * into company from public.companies where id = exp.company_id;
+  select * into conn from public.qbwc_connectors where company_id = exp.company_id;
+
+  v_has_job := job.id is not null;
+  v_job_code := case
+    when not v_has_job then ''
+    else coalesce(nullif(trim(job.code), ''), nullif(trim(job.name), ''), 'Job')
+  end;
+
+  v_account := case exp.account
+    when 'materials' then 'Job materials'
+    when 'subcontractors' then 'Subcontractors'
+    when 'equipment_rental' then 'Equipment rental'
+    when 'dumpsters' then 'Dumpsters / disposal'
+    when 'permits' then 'Permits & fees'
+    when 'labor' then 'Direct labor'
+    when 'fuel' then 'Fuel'
+    when 'office' then 'Office / overhead'
+    when 'insurance' then 'Insurance'
+    else 'Other'
+  end;
+  v_pay := case when exp.method = 'credit_card' then 'credit_card' else 'bill' end;
+  v_pay_account := case
+    when v_pay = 'credit_card' then coalesce(nullif(trim(conn.cc_account_name), ''), 'Credit Card')
+    else 'Accounts Payable'
+  end;
+  v_replace := case
+    when v_pay = 'bill' and coalesce(exp.qb_txn_id, '') <> ''
+      and coalesce(exp.qb_txn_kind, '') in ('', 'check', 'bill')
+    then exp.qb_txn_id
+    else ''
+  end;
+  v_replace_kind := case
+    when v_replace = '' then ''
+    when exp.qb_txn_kind = 'bill' then 'bill'
+    else 'check'
+  end;
+
+  if v_has_job then
+    v_customer := coalesce(
+      (select name from public.clients where id = (
+        select client_id from public.invoices where job_id = job.id and client_id is not null limit 1
+      )),
+      (select name from public.contacts where id = job.primary_contact_id),
+      (select c.name
+         from public.opportunities o
+         join public.contacts c on c.id = o.primary_contact_id
+        where o.id = job.opportunity_id),
+      (select name from public.clients where id = (
+        select client_id from public.opportunities where id = job.opportunity_id
+      )),
+      'Homeowner'
+    );
+  else
+    v_customer := '';
+  end if;
+  v_phone := coalesce(
+    (select phone from public.contacts where id = job.primary_contact_id),
+    company.phone,
+    ''
+  );
+
+  return jsonb_build_object(
+    'kind', 'expense',
+    'expenseId', exp.id,
+    'number', exp.number,
+    'vendor', exp.vendor,
+    'accountName', v_account,
+    'amount', exp.amount,
+    'payWith', v_pay,
+    'txnDate', exp.incurred_at,
+    'memo', coalesce(exp.memo, ''),
+    'payAccount', v_pay_account,
+    'customerName', v_customer,
+    'jobId', job.id,
+    'jobCode', v_job_code,
+    'jobName', coalesce(job.name, ''),
+    'street', coalesce(job.street, ''),
+    'city', coalesce(job.city, ''),
+    'state', coalesce(job.state, ''),
+    'postalCode', coalesce(job.postal_code, ''),
+    'phone', coalesce(v_phone, ''),
+    'hasJob', v_has_job,
+    'replaceTxnId', v_replace,
+    'replaceTxnKind', v_replace_kind
+  );
+end;
+$$;
+
+-- ========== 20260916040000_stripe_pending_payments.sql ==========
+-- Card payments from Stripe start pending. Accounting matches Stripe, then
+-- posts them as a job deposit. Share links show every way to pay.
+
+alter table public.payments
+  add column if not exists estimate_id uuid references public.estimates (id) on delete set null,
+  add column if not exists posting_status text not null default 'posted',
+  add column if not exists posted_at timestamptz,
+  add column if not exists posted_by text not null default '',
+  add column if not exists stripe_payment_intent_id text not null default '',
+  add column if not exists stripe_checkout_session_id text not null default '';
+
+alter table public.payments drop constraint if exists payments_posting_status_check;
+alter table public.payments
+  add constraint payments_posting_status_check
+  check (posting_status in ('pending', 'posted', 'rejected'));
+
+update public.payments
+set posting_status = 'posted'
+where posting_status is null or posting_status = '';
+
+create index if not exists payments_estimate_id_idx on public.payments (estimate_id);
+create index if not exists payments_posting_status_idx on public.payments (company_id, posting_status);
+
+create unique index if not exists payments_stripe_payment_intent_uidx
+  on public.payments (stripe_payment_intent_id)
+  where stripe_payment_intent_id <> '';
+
+create unique index if not exists payments_stripe_checkout_session_uidx
+  on public.payments (stripe_checkout_session_id)
+  where stripe_checkout_session_id <> '';
+
+create or replace function public.shared_invoice(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  inv public.invoices%rowtype;
+  company public.companies%rowtype;
+  contact_name text;
+  estimate_opp uuid;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return null;
+  end if;
+  select * into inv
+  from public.invoices
+  where share_token = trim(p_token)
+  limit 1;
+  if not found then
+    return null;
+  end if;
+  select * into company from public.companies where id = inv.company_id;
+  select c.name into contact_name
+  from public.jobs j
+  join public.contacts c on c.id = j.primary_contact_id
+  where j.id = inv.job_id;
+  select e.opportunity_id into estimate_opp from public.estimates e where e.id = inv.estimate_id;
+  return jsonb_build_object(
+    'customer', coalesce(contact_name, 'Homeowner'),
+    'company', jsonb_build_object(
+      'name', coalesce(company.name, ''),
+      'slug', coalesce(company.slug, ''),
+      'phone', coalesce(company.phone, ''),
+      'email', coalesce(company.email, ''),
+      'website', coalesce(company.website, ''),
+      'street', coalesce(company.street, ''),
+      'city', coalesce(company.city, ''),
+      'state', coalesce(company.state, ''),
+      'postalCode', coalesce(company.postal_code, ''),
+      'licenseNumber', coalesce(company.license_number, ''),
+      'logoUrl', coalesce(company.logo_url, ''),
+      'paymentVenmo', coalesce(company.payment_venmo, ''),
+      'paymentZelle', coalesce(company.payment_zelle, ''),
+      'paymentCashapp', coalesce(company.payment_cashapp, ''),
+      'paymentPaypal', coalesce(company.payment_paypal, ''),
+      'paymentNote', coalesce(company.payment_note, '')
+    ),
+    'projectManager', public.document_project_manager(inv.company_id, inv.job_id, estimate_opp),
+    'invoice', jsonb_build_object(
+      'id', inv.id,
+      'number', inv.number,
+      'name', inv.name,
+      'clientId', inv.client_id,
+      'jobId', inv.job_id,
+      'estimateId', inv.estimate_id,
+      'status', inv.status,
+      'issuedAt', inv.issued_at,
+      'dueAt', inv.due_at,
+      'notes', coalesce(inv.notes, ''),
+      'terms', coalesce(inv.terms, ''),
+      'shareToken', inv.share_token
+    ),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', line.id,
+        'invoiceId', line.invoice_id,
+        'description', line.description,
+        'quantity', line.quantity,
+        'unit', line.unit,
+        'unitCost', line.unit_cost,
+        'sortOrder', line.sort_order
+      ) order by line.sort_order)
+      from public.invoice_lines line
+      where line.invoice_id = inv.id
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', payment.id,
+        'invoiceId', payment.invoice_id,
+        'jobId', payment.job_id,
+        'estimateId', payment.estimate_id,
+        'amount', payment.amount,
+        'method', payment.method,
+        'paidAt', payment.paid_at,
+        'reference', payment.reference,
+        'postingStatus', payment.posting_status
+      ) order by payment.paid_at)
+      from public.payments payment
+      where payment.invoice_id = inv.id
+        and payment.posting_status in ('pending', 'posted')
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.shared_estimate(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  company public.companies%rowtype;
+  contact_name text;
+  second_name text;
+  customer_name text;
+  work_market text;
+  v_token text;
+  v_role text;
+  v_owner text;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return null;
+  end if;
+  v_token := trim(p_token);
+  select * into est
+  from public.estimates
+  where share_token = v_token
+     or (second_share_token <> '' and second_share_token = v_token)
+  limit 1;
+  if not found then
+    return null;
+  end if;
+
+  if est.second_contact_id is not null
+     and est.second_share_token <> ''
+     and est.second_share_token = v_token
+     and est.share_token is distinct from v_token then
+    v_role := 'second';
+  else
+    v_role := 'primary';
+  end if;
+
+  if est.status = 'sent' then
+    update public.estimates set status = 'viewed' where id = est.id;
+    est.status := 'viewed';
+  end if;
+
+  if est.status in ('sent', 'viewed', 'accepted')
+     and (est.owner_signed_at is null or coalesce(est.owner_signed_name, '') = '') then
+    v_owner := coalesce(
+      nullif(est.owner_signed_name, ''),
+      (
+        select tm.name
+        from public.jobs j
+        join public.team_members tm on tm.id = j.owner_staff_id
+        where j.id = est.job_id
+        limit 1
+      ),
+      (
+        select tm.name
+        from public.opportunities o
+        join public.team_members tm on tm.id = o.owner_staff_id
+        where o.id = est.opportunity_id
+        limit 1
+      ),
+      (select c.name from public.companies c where c.id = est.company_id),
+      'Contractor'
+    );
+    update public.estimates
+    set
+      owner_signed_at = coalesce(owner_signed_at, sent_at, now()),
+      owner_signed_name = coalesce(nullif(owner_signed_name, ''), v_owner)
+    where id = est.id
+    returning * into est;
+  end if;
+
+  select * into company from public.companies where id = est.company_id;
+  select name into contact_name from public.contacts where id = est.contact_id;
+  select name into second_name from public.contacts where id = est.second_contact_id;
+  customer_name := coalesce(contact_name, 'Homeowner');
+  if second_name is not null and second_name <> '' and second_name is distinct from contact_name then
+    customer_name := customer_name || ' and ' || second_name;
+  end if;
+  select coalesce(
+    (select nullif(j.market, '') from public.jobs j where j.id = est.job_id),
+    (select nullif(o.market, '') from public.opportunities o where o.id = est.opportunity_id),
+    'residential'
+  ) into work_market;
+  return jsonb_build_object(
+    'customer', customer_name,
+    'primaryCustomer', coalesce(contact_name, 'Homeowner'),
+    'secondCustomer', second_name,
+    'viewerSigner', v_role,
+    'market', work_market,
+    'company', jsonb_build_object(
+      'name', coalesce(company.name, ''),
+      'slug', coalesce(company.slug, ''),
+      'phone', coalesce(company.phone, ''),
+      'email', coalesce(company.email, ''),
+      'website', coalesce(company.website, ''),
+      'street', coalesce(company.street, ''),
+      'city', coalesce(company.city, ''),
+      'state', coalesce(company.state, ''),
+      'postalCode', coalesce(company.postal_code, ''),
+      'licenseNumber', coalesce(company.license_number, ''),
+      'logoUrl', coalesce(company.logo_url, ''),
+      'paymentVenmo', coalesce(company.payment_venmo, ''),
+      'paymentZelle', coalesce(company.payment_zelle, ''),
+      'paymentCashapp', coalesce(company.payment_cashapp, ''),
+      'paymentPaypal', coalesce(company.payment_paypal, ''),
+      'paymentNote', coalesce(company.payment_note, '')
+    ),
+    'projectManager', public.document_project_manager(est.company_id, est.job_id, est.opportunity_id),
+    'estimate', jsonb_build_object(
+      'id', est.id,
+      'number', est.number,
+      'name', est.name,
+      'clientId', est.client_id,
+      'opportunityId', est.opportunity_id,
+      'jobId', est.job_id,
+      'contactId', est.contact_id,
+      'secondContactId', est.second_contact_id,
+      'status', est.status,
+      'notes', coalesce(est.notes, ''),
+      'validUntil', est.valid_until,
+      'sentAt', est.sent_at,
+      'acceptedAt', est.accepted_at,
+      'secondAcceptedAt', est.second_accepted_at,
+      'ownerSignedAt', est.owner_signed_at,
+      'ownerSignedName', est.owner_signed_name,
+      'createdAt', est.created_at,
+      'taxRate', case when work_market = 'commercial' then est.tax_rate else 0 end,
+      'discountKind', est.discount_kind,
+      'discountValue', est.discount_value,
+      'depositKind', est.deposit_kind,
+      'depositValue', est.deposit_value,
+      'marginPercent', coalesce(est.margin_percent, 0),
+      'intro', est.intro,
+      'terms', est.terms,
+      'street', est.street,
+      'city', est.city,
+      'state', est.state,
+      'postalCode', est.postal_code,
+      'shareToken', est.share_token,
+      'secondShareToken', est.second_share_token,
+      'signatureName', coalesce(est.signature_name, ''),
+      'signatureImage', coalesce(est.signature_image, ''),
+      'secondSignatureName', coalesce(est.second_signature_name, ''),
+      'secondSignatureImage', coalesce(est.second_signature_image, ''),
+      'subtotalOverride', est.subtotal_override,
+      'hideLinePrices', coalesce(est.hide_line_prices, false),
+      'packageMode', coalesce(est.package_mode, ''),
+      'selectedPackage', coalesce(est.selected_package, 'better')
+    ),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', line.id,
+        'estimateId', line.estimate_id,
+        'catalogItemId', line.catalog_item_id,
+        'title', line.title,
+        'description', line.description,
+        'quantity', line.quantity,
+        'unit', line.unit,
+        'unitCost', line.unit_cost,
+        'sortOrder', line.sort_order,
+        'groupName', line.group_name,
+        'optional', line.optional,
+        'selected', line.selected,
+        'taxable', line.taxable,
+        'package', coalesce(line.package, ''),
+        'photoIds', coalesce(line.photo_ids, '{}'::uuid[]),
+        'photos', (
+          select coalesce(jsonb_agg(
+            jsonb_build_object(
+              'id', photo.id,
+              'imageUrl', photo.image_url,
+              'caption', coalesce(photo.caption, '')
+            ) order by ord.ord
+          ), '[]'::jsonb)
+          from unnest(coalesce(line.photo_ids, '{}'::uuid[])) with ordinality as ord(id, ord)
+          join public.job_photos photo on photo.id = ord.id
+        )
+      ) order by line.sort_order)
+      from public.estimate_lines line
+      where line.estimate_id = est.id
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', payment.id,
+        'invoiceId', payment.invoice_id,
+        'jobId', payment.job_id,
+        'estimateId', payment.estimate_id,
+        'amount', payment.amount,
+        'method', payment.method,
+        'paidAt', payment.paid_at,
+        'reference', payment.reference,
+        'postingStatus', payment.posting_status
+      ) order by payment.paid_at)
+      from public.payments payment
+      where payment.estimate_id = est.id
+        and payment.posting_status in ('pending', 'posted')
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.stripe_open_balance(
+  p_token text,
+  p_kind text,
+  p_deposit_amount numeric default 0
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_token text;
+  v_kind text;
+  inv public.invoices%rowtype;
+  est public.estimates%rowtype;
+  v_total numeric(14, 2);
+  v_posted numeric(14, 2);
+  v_pending numeric(14, 2);
+  v_collected numeric(14, 2);
+  v_amount numeric(14, 2);
+  v_customer text;
+begin
+  v_token := trim(coalesce(p_token, ''));
+  v_kind := lower(trim(coalesce(p_kind, '')));
+  if length(v_token) < 6 then
+    return jsonb_build_object('ok', false, 'error', 'That payment link is not valid.');
+  end if;
+
+  if v_kind = 'invoice' then
+    select * into inv from public.invoices where share_token = v_token limit 1;
+    if not found then
+      return jsonb_build_object('ok', false, 'error', 'Invoice not found.');
+    end if;
+    if inv.status in ('draft', 'void') then
+      return jsonb_build_object('ok', false, 'error', 'This invoice cannot be paid yet.');
+    end if;
+    select coalesce(sum(line.quantity * line.unit_cost), 0) into v_total
+    from public.invoice_lines line
+    where line.invoice_id = inv.id;
+    select coalesce(sum(payment.amount), 0) into v_posted
+    from public.payments payment
+    where payment.invoice_id = inv.id
+      and payment.posting_status = 'posted';
+    select coalesce(sum(payment.amount), 0) into v_pending
+    from public.payments payment
+    where payment.invoice_id = inv.id
+      and payment.posting_status = 'pending';
+    v_amount := round(greatest(0, v_total - v_posted - v_pending), 2);
+    select c.name into v_customer
+    from public.jobs j
+    join public.contacts c on c.id = j.primary_contact_id
+    where j.id = inv.job_id;
+    return jsonb_build_object(
+      'ok', true,
+      'kind', 'invoice',
+      'companyId', inv.company_id,
+      'invoiceId', inv.id,
+      'estimateId', inv.estimate_id,
+      'jobId', inv.job_id,
+      'amount', v_amount,
+      'label', concat('Invoice ', inv.number),
+      'customer', coalesce(v_customer, inv.name, 'Homeowner'),
+      'sharePath', concat('/share/i/', inv.share_token)
+    );
+  end if;
+
+  if v_kind = 'deposit' then
+    select * into est
+    from public.estimates
+    where share_token = v_token
+       or (second_share_token <> '' and second_share_token = v_token)
+    limit 1;
+    if not found then
+      return jsonb_build_object('ok', false, 'error', 'Proposal not found.');
+    end if;
+    if est.status <> 'accepted' then
+      return jsonb_build_object('ok', false, 'error', 'Sign the proposal before paying a deposit.');
+    end if;
+    select coalesce(sum(payment.amount), 0) into v_collected
+    from public.payments payment
+    where payment.estimate_id = est.id
+      and payment.posting_status in ('pending', 'posted');
+    v_amount := round(greatest(0, coalesce(p_deposit_amount, 0) - v_collected), 2);
+    select name into v_customer from public.contacts where id = est.contact_id;
+    return jsonb_build_object(
+      'ok', true,
+      'kind', 'deposit',
+      'companyId', est.company_id,
+      'invoiceId', null,
+      'estimateId', est.id,
+      'jobId', est.job_id,
+      'amount', v_amount,
+      'label', concat('Deposit · ', est.number),
+      'customer', coalesce(v_customer, est.name, 'Homeowner'),
+      'sharePath', concat('/share/e/', v_token)
+    );
+  end if;
+
+  return jsonb_build_object('ok', false, 'error', 'Choose invoice or deposit.');
+end;
+$$;
+
+create or replace function public.stripe_record_pending_payment(
+  p_company_id uuid,
+  p_invoice_id uuid,
+  p_estimate_id uuid,
+  p_job_id uuid,
+  p_amount numeric,
+  p_paid_at timestamptz,
+  p_payment_intent text,
+  p_checkout_session text,
+  p_reference text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_intent text;
+  v_session text;
+  v_id uuid;
+  v_invoice public.invoices%rowtype;
+  v_estimate public.estimates%rowtype;
+  v_job_id uuid;
+  v_company uuid;
+begin
+  v_intent := trim(coalesce(p_payment_intent, ''));
+  v_session := trim(coalesce(p_checkout_session, ''));
+  if v_intent !~ '^pi_[A-Za-z0-9]+' or v_session !~ '^cs_[A-Za-z0-9]+' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_stripe_ids');
+  end if;
+  if coalesce(p_amount, 0) <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_amount');
+  end if;
+
+  select id into v_id from public.payments where stripe_payment_intent_id = v_intent limit 1;
+  if v_id is not null then
+    return jsonb_build_object('ok', true, 'id', v_id, 'duplicate', true);
+  end if;
+  select id into v_id from public.payments where stripe_checkout_session_id = v_session limit 1;
+  if v_id is not null then
+    return jsonb_build_object('ok', true, 'id', v_id, 'duplicate', true);
+  end if;
+
+  v_company := p_company_id;
+  v_job_id := p_job_id;
+
+  if p_invoice_id is not null then
+    select * into v_invoice from public.invoices where id = p_invoice_id;
+    if not found then
+      return jsonb_build_object('ok', false, 'error', 'invoice_not_found');
+    end if;
+    v_company := v_invoice.company_id;
+    v_job_id := coalesce(v_job_id, v_invoice.job_id);
+  end if;
+
+  if p_estimate_id is not null then
+    select * into v_estimate from public.estimates where id = p_estimate_id;
+    if not found then
+      return jsonb_build_object('ok', false, 'error', 'estimate_not_found');
+    end if;
+    v_company := v_estimate.company_id;
+    v_job_id := coalesce(v_job_id, v_estimate.job_id);
+  end if;
+
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'company_required');
+  end if;
+  if p_invoice_id is null and p_estimate_id is null and v_job_id is null then
+    return jsonb_build_object('ok', false, 'error', 'missing_target');
+  end if;
+
+  insert into public.payments (
+    company_id,
+    invoice_id,
+    job_id,
+    estimate_id,
+    amount,
+    method,
+    paid_at,
+    reference,
+    receipt_url,
+    receipt_storage_path,
+    qb_status,
+    created_by,
+    posting_status,
+    stripe_payment_intent_id,
+    stripe_checkout_session_id
+  ) values (
+    v_company,
+    p_invoice_id,
+    v_job_id,
+    p_estimate_id,
+    round(p_amount, 2),
+    'card',
+    coalesce(p_paid_at, now()),
+    coalesce(nullif(trim(p_reference), ''), v_intent),
+    '',
+    null,
+    'not_in_qb',
+    'stripe',
+    'pending',
+    v_intent,
+    v_session
+  )
+  returning id into v_id;
+
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$$;
+
+revoke all on function public.shared_invoice(text) from public;
+grant execute on function public.shared_invoice(text) to anon, authenticated;
+revoke all on function public.shared_estimate(text) from public;
+grant execute on function public.shared_estimate(text) to anon, authenticated;
+revoke all on function public.stripe_open_balance(text, text, numeric) from public;
+grant execute on function public.stripe_open_balance(text, text, numeric) to anon, authenticated;
+revoke all on function public.stripe_record_pending_payment(uuid, uuid, uuid, uuid, numeric, timestamptz, text, text, text) from public;
+grant execute on function public.stripe_record_pending_payment(uuid, uuid, uuid, uuid, numeric, timestamptz, text, text, text) to anon, authenticated;
+
+-- ========== 20260916050000_company_stripe_keys.sql ==========
+-- Per-company Stripe keys. Once saved they lock. Removal waits 24 hours
+-- and is meant to be emailed to every company admin.
+
+create table if not exists public.company_stripe_accounts (
+  company_id uuid primary key references public.companies (id) on delete cascade,
+  secret_key text not null default '',
+  webhook_secret text not null default '',
+  connected_at timestamptz,
+  revoke_at timestamptz,
+  revoke_requested_at timestamptz,
+  revoke_requested_by text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.company_stripe_accounts enable row level security;
+
+revoke all on table public.company_stripe_accounts from public, anon, authenticated;
+
+create or replace function public.stripe_apply_company_revokes()
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.company_stripe_accounts
+  set
+    secret_key = '',
+    webhook_secret = '',
+    connected_at = null,
+    revoke_at = null,
+    revoke_requested_at = null,
+    revoke_requested_by = '',
+    updated_at = now()
+  where revoke_at is not null
+    and revoke_at <= now();
+$$;
+
+create or replace function public.stripe_admin_company_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select profile.company_id
+  from public.profiles profile
+  where profile.id = auth.uid()
+    and profile.role = 'company_admin'
+  limit 1;
+$$;
+
+create or replace function public.stripe_company_status()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  acct public.company_stripe_accounts%rowtype;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_company := public.stripe_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can manage Stripe keys.');
+  end if;
+  select * into acct from public.company_stripe_accounts where company_id = v_company;
+  return jsonb_build_object(
+    'ok', true,
+    'connected', acct.company_id is not null and acct.secret_key <> '',
+    'revokeAt', acct.revoke_at,
+    'revokeRequestedBy', coalesce(acct.revoke_requested_by, ''),
+    'connectedAt', acct.connected_at
+  );
+end;
+$$;
+
+create or replace function public.stripe_company_set_keys(p_secret_key text, p_webhook_secret text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  acct public.company_stripe_accounts%rowtype;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_company := public.stripe_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can connect Stripe.');
+  end if;
+  select * into acct from public.company_stripe_accounts where company_id = v_company;
+  if acct.company_id is not null and acct.secret_key <> '' then
+    return jsonb_build_object('ok', false, 'error', 'Stripe keys are locked. Request removal to change them.');
+  end if;
+  if coalesce(trim(p_secret_key), '') = '' or coalesce(trim(p_webhook_secret), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'Secret key and webhook signing secret are required.');
+  end if;
+
+  insert into public.company_stripe_accounts (
+    company_id, secret_key, webhook_secret, connected_at, revoke_at, revoke_requested_at, revoke_requested_by, updated_at
+  ) values (
+    v_company, trim(p_secret_key), trim(p_webhook_secret), now(), null, null, '', now()
+  )
+  on conflict (company_id) do update
+  set
+    secret_key = excluded.secret_key,
+    webhook_secret = excluded.webhook_secret,
+    connected_at = now(),
+    revoke_at = null,
+    revoke_requested_at = null,
+    revoke_requested_by = '',
+    updated_at = now();
+
+  return jsonb_build_object('ok', true, 'connected', true);
+end;
+$$;
+
+create or replace function public.stripe_company_request_revoke(p_requested_by text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  acct public.company_stripe_accounts%rowtype;
+  v_when timestamptz;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_company := public.stripe_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can remove Stripe keys.');
+  end if;
+  select * into acct from public.company_stripe_accounts where company_id = v_company;
+  if acct.company_id is null or acct.secret_key = '' then
+    return jsonb_build_object('ok', false, 'error', 'Stripe is not connected.');
+  end if;
+  if acct.revoke_at is not null and acct.revoke_at > now() then
+    return jsonb_build_object(
+      'ok', true,
+      'revokeAt', acct.revoke_at,
+      'revokeRequestedBy', acct.revoke_requested_by,
+      'alreadyPending', true
+    );
+  end if;
+
+  v_when := now() + interval '24 hours';
+  update public.company_stripe_accounts
+  set
+    revoke_at = v_when,
+    revoke_requested_at = now(),
+    revoke_requested_by = coalesce(nullif(trim(p_requested_by), ''), 'A company admin'),
+    updated_at = now()
+  where company_id = v_company;
+
+  return jsonb_build_object(
+    'ok', true,
+    'revokeAt', v_when,
+    'revokeRequestedBy', coalesce(nullif(trim(p_requested_by), ''), 'A company admin')
+  );
+end;
+$$;
+
+create or replace function public.stripe_enabled_for_token(p_token text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_token text;
+  v_company uuid;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_token := trim(coalesce(p_token, ''));
+  if length(v_token) < 6 then
+    return false;
+  end if;
+  select inv.company_id into v_company
+  from public.invoices inv
+  where inv.share_token = v_token
+  limit 1;
+  if v_company is null then
+    select est.company_id into v_company
+    from public.estimates est
+    where est.share_token = v_token
+       or (est.second_share_token <> '' and est.second_share_token = v_token)
+    limit 1;
+  end if;
+  if v_company is null then
+    return false;
+  end if;
+  return exists (
+    select 1
+    from public.company_stripe_accounts acct
+    where acct.company_id = v_company
+      and acct.secret_key <> ''
+      and (acct.revoke_at is null or acct.revoke_at > now())
+  );
+end;
+$$;
+
+create or replace function public.stripe_secret_for_token(p_token text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_token text;
+  v_company uuid;
+  v_secret text;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_token := trim(coalesce(p_token, ''));
+  if length(v_token) < 6 then
+    return '';
+  end if;
+  select inv.company_id into v_company
+  from public.invoices inv
+  where inv.share_token = v_token
+  limit 1;
+  if v_company is null then
+    select est.company_id into v_company
+    from public.estimates est
+    where est.share_token = v_token
+       or (est.second_share_token <> '' and est.second_share_token = v_token)
+    limit 1;
+  end if;
+  if v_company is null then
+    return '';
+  end if;
+  select acct.secret_key into v_secret
+  from public.company_stripe_accounts acct
+  where acct.company_id = v_company
+    and acct.secret_key <> ''
+    and (acct.revoke_at is null or acct.revoke_at > now());
+  return coalesce(v_secret, '');
+end;
+$$;
+
+create or replace function public.stripe_match_webhook(p_payload text, p_header text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_ts text;
+  v_signed text;
+  v_age numeric;
+  acct public.company_stripe_accounts%rowtype;
+  v_expected text;
+  v_sig text;
+begin
+  perform public.stripe_apply_company_revokes();
+  if p_payload is null or p_header is null then
+    return jsonb_build_object('ok', false);
+  end if;
+  v_ts := nullif(substring(p_header from 't=([0-9]+)'), '');
+  if v_ts is null then
+    return jsonb_build_object('ok', false);
+  end if;
+  v_age := abs(extract(epoch from now()) - v_ts::numeric);
+  if v_age > 300 then
+    return jsonb_build_object('ok', false);
+  end if;
+  v_signed := v_ts || '.' || p_payload;
+
+  for acct in
+    select * from public.company_stripe_accounts
+    where webhook_secret <> ''
+      and secret_key <> ''
+      and (revoke_at is null or revoke_at > now())
+  loop
+    v_expected := encode(hmac(v_signed, acct.webhook_secret, 'sha256'), 'hex');
+    foreach v_sig in array regexp_split_to_array(p_header, ',')
+    loop
+      if trim(v_sig) like 'v1=%' and lower(substr(trim(v_sig), 4)) = v_expected then
+        return jsonb_build_object('ok', true, 'companyId', acct.company_id);
+      end if;
+    end loop;
+  end loop;
+  return jsonb_build_object('ok', false);
+end;
+$$;
+
+revoke all on function public.stripe_apply_company_revokes() from public;
+grant execute on function public.stripe_apply_company_revokes() to anon, authenticated;
+revoke all on function public.stripe_admin_company_id() from public;
+grant execute on function public.stripe_admin_company_id() to authenticated;
+revoke all on function public.stripe_company_status() from public;
+grant execute on function public.stripe_company_status() to authenticated;
+revoke all on function public.stripe_company_set_keys(text, text) from public;
+grant execute on function public.stripe_company_set_keys(text, text) to authenticated;
+revoke all on function public.stripe_company_request_revoke(text) from public;
+grant execute on function public.stripe_company_request_revoke(text) to authenticated;
+revoke all on function public.stripe_enabled_for_token(text) from public;
+grant execute on function public.stripe_enabled_for_token(text) to anon, authenticated;
+revoke all on function public.stripe_secret_for_token(text) from public;
+grant execute on function public.stripe_secret_for_token(text) to anon, authenticated;
+revoke all on function public.stripe_match_webhook(text, text) from public;
+grant execute on function public.stripe_match_webhook(text, text) to anon, authenticated;
+
+-- ========== 20260916060000_company_stripe_webhook_token.sql ==========
+-- Each company gets its own Stripe webhook path so events cannot land
+-- on another office.
+
+alter table public.company_stripe_accounts
+  add column if not exists webhook_token text not null default '';
+
+create unique index if not exists company_stripe_accounts_webhook_token_uidx
+  on public.company_stripe_accounts (webhook_token)
+  where webhook_token <> '';
+
+create or replace function public.stripe_apply_company_revokes()
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.company_stripe_accounts
+  set
+    secret_key = '',
+    webhook_secret = '',
+    webhook_token = '',
+    connected_at = null,
+    revoke_at = null,
+    revoke_requested_at = null,
+    revoke_requested_by = '',
+    updated_at = now()
+  where revoke_at is not null
+    and revoke_at <= now();
+$$;
+
+create or replace function public.stripe_company_status()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_company uuid;
+  acct public.company_stripe_accounts%rowtype;
+  v_token text;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_company := public.stripe_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can manage Stripe keys.');
+  end if;
+
+  select * into acct from public.company_stripe_accounts where company_id = v_company;
+  if not found then
+    v_token := encode(extensions.gen_random_bytes(24), 'hex');
+    insert into public.company_stripe_accounts (company_id, webhook_token)
+    values (v_company, v_token)
+    returning * into acct;
+  elsif acct.webhook_token = '' then
+    v_token := encode(extensions.gen_random_bytes(24), 'hex');
+    update public.company_stripe_accounts
+    set webhook_token = v_token, updated_at = now()
+    where company_id = v_company
+    returning * into acct;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'connected', acct.secret_key <> '',
+    'revokeAt', acct.revoke_at,
+    'revokeRequestedBy', coalesce(acct.revoke_requested_by, ''),
+    'connectedAt', acct.connected_at,
+    'webhookToken', acct.webhook_token
+  );
+end;
+$$;
+
+create or replace function public.stripe_company_set_keys(p_secret_key text, p_webhook_secret text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_company uuid;
+  acct public.company_stripe_accounts%rowtype;
+  v_token text;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_company := public.stripe_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can connect Stripe.');
+  end if;
+  select * into acct from public.company_stripe_accounts where company_id = v_company;
+  if acct.company_id is not null and acct.secret_key <> '' then
+    return jsonb_build_object('ok', false, 'error', 'Stripe keys are locked. Request removal to change them.');
+  end if;
+  if coalesce(trim(p_secret_key), '') = '' or coalesce(trim(p_webhook_secret), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'Secret key and webhook signing secret are required.');
+  end if;
+
+  v_token := coalesce(nullif(acct.webhook_token, ''), encode(extensions.gen_random_bytes(24), 'hex'));
+
+  insert into public.company_stripe_accounts (
+    company_id, secret_key, webhook_secret, webhook_token, connected_at, revoke_at, revoke_requested_at, revoke_requested_by, updated_at
+  ) values (
+    v_company, trim(p_secret_key), trim(p_webhook_secret), v_token, now(), null, null, '', now()
+  )
+  on conflict (company_id) do update
+  set
+    secret_key = excluded.secret_key,
+    webhook_secret = excluded.webhook_secret,
+    webhook_token = excluded.webhook_token,
+    connected_at = now(),
+    revoke_at = null,
+    revoke_requested_at = null,
+    revoke_requested_by = '',
+    updated_at = now();
+
+  return jsonb_build_object('ok', true, 'connected', true, 'webhookToken', v_token);
+end;
+$$;
+
+create or replace function public.stripe_company_request_revoke(p_requested_by text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  acct public.company_stripe_accounts%rowtype;
+  v_when timestamptz;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_company := public.stripe_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can remove Stripe keys.');
+  end if;
+  select * into acct from public.company_stripe_accounts where company_id = v_company;
+  if acct.company_id is null or acct.secret_key = '' then
+    return jsonb_build_object('ok', false, 'error', 'Stripe is not connected.');
+  end if;
+  if acct.revoke_at is not null and acct.revoke_at > now() then
+    return jsonb_build_object(
+      'ok', true,
+      'revokeAt', acct.revoke_at,
+      'revokeRequestedBy', acct.revoke_requested_by,
+      'webhookToken', acct.webhook_token,
+      'alreadyPending', true
+    );
+  end if;
+
+  v_when := now() + interval '24 hours';
+  update public.company_stripe_accounts
+  set
+    revoke_at = v_when,
+    revoke_requested_at = now(),
+    revoke_requested_by = coalesce(nullif(trim(p_requested_by), ''), 'A company admin'),
+    updated_at = now()
+  where company_id = v_company;
+
+  return jsonb_build_object(
+    'ok', true,
+    'revokeAt', v_when,
+    'revokeRequestedBy', coalesce(nullif(trim(p_requested_by), ''), 'A company admin'),
+    'webhookToken', acct.webhook_token
+  );
+end;
+$$;
+
+create or replace function public.stripe_verify_company_webhook(
+  p_token text,
+  p_payload text,
+  p_header text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_token text;
+  acct public.company_stripe_accounts%rowtype;
+  v_ts text;
+  v_signed text;
+  v_age numeric;
+  v_expected text;
+  v_sig text;
+begin
+  perform public.stripe_apply_company_revokes();
+  v_token := trim(coalesce(p_token, ''));
+  if length(v_token) < 24 then
+    return jsonb_build_object('ok', false, 'error', 'missing_token');
+  end if;
+  select * into acct
+  from public.company_stripe_accounts
+  where webhook_token = v_token
+    and secret_key <> ''
+    and webhook_secret <> ''
+    and (revoke_at is null or revoke_at > now())
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'unknown_token');
+  end if;
+  if p_payload is null or p_header is null then
+    return jsonb_build_object('ok', false, 'error', 'invalid_signature');
+  end if;
+  v_ts := nullif(substring(p_header from 't=([0-9]+)'), '');
+  if v_ts is null then
+    return jsonb_build_object('ok', false, 'error', 'invalid_signature');
+  end if;
+  v_age := abs(extract(epoch from now()) - v_ts::numeric);
+  if v_age > 300 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_signature');
+  end if;
+  v_signed := v_ts || '.' || p_payload;
+  v_expected := encode(hmac(v_signed, acct.webhook_secret, 'sha256'), 'hex');
+  foreach v_sig in array regexp_split_to_array(p_header, ',')
+  loop
+    if trim(v_sig) like 'v1=%' and lower(substr(trim(v_sig), 4)) = v_expected then
+      return jsonb_build_object('ok', true, 'companyId', acct.company_id);
+    end if;
+  end loop;
+  return jsonb_build_object('ok', false, 'error', 'invalid_signature');
+end;
+$$;
+
+create or replace function public.stripe_record_pending_payment(
+  p_company_id uuid,
+  p_invoice_id uuid,
+  p_estimate_id uuid,
+  p_job_id uuid,
+  p_amount numeric,
+  p_paid_at timestamptz,
+  p_payment_intent text,
+  p_checkout_session text,
+  p_reference text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_intent text;
+  v_session text;
+  v_id uuid;
+  v_invoice public.invoices%rowtype;
+  v_estimate public.estimates%rowtype;
+  v_job_id uuid;
+  v_company uuid;
+begin
+  v_intent := trim(coalesce(p_payment_intent, ''));
+  v_session := trim(coalesce(p_checkout_session, ''));
+  if v_intent !~ '^pi_[A-Za-z0-9]+' or v_session !~ '^cs_[A-Za-z0-9]+' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_stripe_ids');
+  end if;
+  if coalesce(p_amount, 0) <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_amount');
+  end if;
+  if p_company_id is null then
+    return jsonb_build_object('ok', false, 'error', 'company_required');
+  end if;
+
+  select id into v_id from public.payments where stripe_payment_intent_id = v_intent limit 1;
+  if v_id is not null then
+    return jsonb_build_object('ok', true, 'id', v_id, 'duplicate', true);
+  end if;
+  select id into v_id from public.payments where stripe_checkout_session_id = v_session limit 1;
+  if v_id is not null then
+    return jsonb_build_object('ok', true, 'id', v_id, 'duplicate', true);
+  end if;
+
+  v_company := p_company_id;
+  v_job_id := p_job_id;
+
+  if p_invoice_id is not null then
+    select * into v_invoice from public.invoices where id = p_invoice_id;
+    if not found then
+      return jsonb_build_object('ok', false, 'error', 'invoice_not_found');
+    end if;
+    if v_invoice.company_id is distinct from p_company_id then
+      return jsonb_build_object('ok', false, 'error', 'company_mismatch');
+    end if;
+    v_job_id := coalesce(v_job_id, v_invoice.job_id);
+  end if;
+
+  if p_estimate_id is not null then
+    select * into v_estimate from public.estimates where id = p_estimate_id;
+    if not found then
+      return jsonb_build_object('ok', false, 'error', 'estimate_not_found');
+    end if;
+    if v_estimate.company_id is distinct from p_company_id then
+      return jsonb_build_object('ok', false, 'error', 'company_mismatch');
+    end if;
+    v_job_id := coalesce(v_job_id, v_estimate.job_id);
+  end if;
+
+  if p_invoice_id is null and p_estimate_id is null and v_job_id is null then
+    return jsonb_build_object('ok', false, 'error', 'missing_target');
+  end if;
+
+  insert into public.payments (
+    company_id,
+    invoice_id,
+    job_id,
+    estimate_id,
+    amount,
+    method,
+    paid_at,
+    reference,
+    receipt_url,
+    receipt_storage_path,
+    qb_status,
+    created_by,
+    posting_status,
+    stripe_payment_intent_id,
+    stripe_checkout_session_id
+  ) values (
+    v_company,
+    p_invoice_id,
+    v_job_id,
+    p_estimate_id,
+    round(p_amount, 2),
+    'card',
+    coalesce(p_paid_at, now()),
+    coalesce(nullif(trim(p_reference), ''), v_intent),
+    '',
+    null,
+    'not_in_qb',
+    'stripe',
+    'pending',
+    v_intent,
+    v_session
+  )
+  returning id into v_id;
+
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$$;
+
+revoke all on function public.stripe_verify_company_webhook(text, text, text) from public;
+grant execute on function public.stripe_verify_company_webhook(text, text, text) to anon, authenticated;
+revoke all on function public.stripe_company_status() from public;
+grant execute on function public.stripe_company_status() to authenticated;
+revoke all on function public.stripe_company_set_keys(text, text) from public;
+grant execute on function public.stripe_company_set_keys(text, text) to authenticated;
+revoke all on function public.stripe_company_request_revoke(text) from public;
+grant execute on function public.stripe_company_request_revoke(text) to authenticated;
+revoke all on function public.stripe_record_pending_payment(uuid, uuid, uuid, uuid, numeric, timestamptz, text, text, text) from public;
+grant execute on function public.stripe_record_pending_payment(uuid, uuid, uuid, uuid, numeric, timestamptz, text, text, text) to anon, authenticated;
+
+-- ========== 20260916140000_paper_archive.sql ==========
+-- Soft-archive estimates, invoices, and material orders so they leave
+-- a job's Paper list without deleting the document.
+
+alter table public.estimates
+  add column if not exists archived_at timestamptz;
+
+alter table public.invoices
+  add column if not exists archived_at timestamptz;
+
+alter table public.material_orders
+  add column if not exists archived_at timestamptz;
+
+-- ========== 20260916150000_qbwc_bill_require_job_listid.sql ==========
+-- Job expenses cannot finish as company A/P. If BillAdd saved a TxnID without
+-- Customer:Job, keep that TxnID so the next connector run can void it and
+-- post the bill on the job ListID. Re-queue leftover entered job bills.
+
+create or replace function public.qbwc_apply_response(
+  p_ticket uuid,
+  p_action text,
+  p_next_step text default '',
+  p_txn_id text default '',
+  p_error text default '',
+  p_customer_name text default '',
+  p_customer_list_id text default '',
+  p_job_list_id text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  sess public.qbwc_sessions%rowtype;
+begin
+  select * into sess from public.qbwc_sessions where ticket = p_ticket;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'ticket');
+  end if;
+
+  if p_action = 'next' and coalesce(p_next_step, '') <> '' then
+    update public.qbwc_sessions
+    set step = p_next_step,
+        last_error = '',
+        resolved_customer = case
+          when coalesce(p_customer_name, '') <> '' then p_customer_name
+          else resolved_customer
+        end,
+        resolved_customer_list_id = case
+          when coalesce(p_customer_list_id, '') <> '' then p_customer_list_id
+          else resolved_customer_list_id
+        end,
+        resolved_job_list_id = case
+          when coalesce(p_job_list_id, '') <> '' then p_job_list_id
+          else resolved_job_list_id
+        end,
+        updated_at = now()
+    where ticket = p_ticket;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'complete' then
+    if sess.invoice_id is not null then
+      update public.invoices
+      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
+      where id = sess.invoice_id;
+    elsif sess.expense_id is not null then
+      update public.expenses
+      set qb_status = 'entered',
+          qb_txn_id = coalesce(p_txn_id, ''),
+          qb_txn_kind = case
+            when method = 'credit_card' then 'credit_card'
+            else 'bill'
+          end
+      where id = sess.expense_id;
+    elsif sess.payment_id is not null then
+      update public.payments
+      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
+      where id = sess.payment_id;
+    else
+      return jsonb_build_object('ok', false, 'reason', 'action');
+    end if;
+    update public.qbwc_sessions
+    set invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query', last_error = '',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    update public.qbwc_connectors
+    set last_error = '', updated_at = now()
+    where company_id = sess.company_id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'fail' then
+    if sess.invoice_id is not null then
+      update public.invoices set qb_status = 'error' where id = sess.invoice_id;
+    end if;
+    if sess.expense_id is not null then
+      update public.expenses
+      set qb_status = case
+            when coalesce(p_txn_id, '') <> '' then 'queued'
+            else 'error'
+          end,
+          qb_txn_id = case
+            when coalesce(p_txn_id, '') <> '' then p_txn_id
+            else qb_txn_id
+          end,
+          qb_txn_kind = case
+            when coalesce(p_txn_id, '') <> '' then
+              case when method = 'credit_card' then 'credit_card' else 'bill' end
+            else qb_txn_kind
+          end
+      where id = sess.expense_id;
+    end if;
+    if sess.payment_id is not null then
+      update public.payments set qb_status = 'error' where id = sess.payment_id;
+    end if;
+    update public.qbwc_sessions
+    set last_error = coalesce(p_error, 'QuickBooks rejected the request'),
+        invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    update public.qbwc_connectors
+    set last_error = coalesce(p_error, 'QuickBooks rejected the request'), updated_at = now()
+    where company_id = sess.company_id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  return jsonb_build_object('ok', false, 'reason', 'action');
+end;
+$$;
+
+-- Leftover job bills in A/P may have no Customer:Job line. Queue them so the
+-- connector voids the unattached bill and posts it on the job ListID.
+update public.expenses
+set qb_status = 'queued'
+where job_id is not null
+  and method is distinct from 'credit_card'
+  and qb_status = 'entered'
+  and coalesce(qb_txn_id, '') <> ''
+  and coalesce(qb_txn_kind, '') in ('', 'bill', 'check');
+
+-- ========== 20260918120000_automation_builder.sql ==========
+-- Tenant-facing When / If / Then automations. Company admins build rules;
+-- job owners confirm or skip customer-facing sends.
+
+alter table public.team_members
+  add column if not exists manage_automations boolean not null default false;
+
+create or replace function public.current_can_manage_automations()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    public.current_is_company_admin()
+    or (
+      select coalesce(tm.manage_automations, false) = true
+        and coalesce(tm.locked, false) = false
+        and coalesce(tm.restricted, false) = false
+      from public.profiles p
+      left join public.team_members tm on tm.id = p.staff_id
+      where p.id = auth.uid()
+    ),
+    false
+  )
+$$;
+
+revoke all on function public.current_can_manage_automations() from public;
+grant execute on function public.current_can_manage_automations() to authenticated;
+
+create table if not exists public.automations (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  name text not null default '',
+  description text not null default '',
+  trigger_kind text not null,
+  trigger_config jsonb not null default '{}'::jsonb,
+  conditions jsonb not null default '[]'::jsonb,
+  actions jsonb not null default '[]'::jsonb,
+  requires_confirmation boolean not null default true,
+  once_per_job boolean not null default true,
+  enabled boolean not null default true,
+  created_by_staff_id uuid references public.team_members (id) on delete set null,
+  last_fired_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists automations_company_idx
+  on public.automations (company_id, enabled, trigger_kind);
+
+create table if not exists public.automation_runs (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  automation_id uuid not null references public.automations (id) on delete cascade,
+  job_id uuid references public.jobs (id) on delete set null,
+  invoice_id uuid references public.invoices (id) on delete set null,
+  estimate_id uuid references public.estimates (id) on delete set null,
+  event_id uuid,
+  status text not null default 'scheduled',
+  scheduled_for timestamptz,
+  rendered_preview text not null default '',
+  delivery_status text not null default '',
+  error_text text not null default '',
+  confirmed_by_staff_id uuid references public.team_members (id) on delete set null,
+  confirmed_by_name text not null default '',
+  decided_at timestamptz,
+  dry_run boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists automation_runs_company_idx
+  on public.automation_runs (company_id, created_at desc);
+create index if not exists automation_runs_automation_idx
+  on public.automation_runs (automation_id, created_at desc);
+create index if not exists automation_runs_job_idx
+  on public.automation_runs (job_id, created_at desc);
+create index if not exists automation_runs_due_idx
+  on public.automation_runs (status, scheduled_for)
+  where status = 'scheduled';
+
+create table if not exists public.automation_templates (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  name text not null,
+  description text not null default '',
+  trigger_kind text not null,
+  trigger_config jsonb not null default '{}'::jsonb,
+  conditions jsonb not null default '[]'::jsonb,
+  actions jsonb not null default '[]'::jsonb,
+  requires_confirmation boolean not null default true,
+  once_per_job boolean not null default true,
+  sort_order int not null default 0
+);
+
+alter table public.automations enable row level security;
+alter table public.automation_runs enable row level security;
+alter table public.automation_templates enable row level security;
+alter table public.automations replica identity full;
+alter table public.automation_runs replica identity full;
+
+drop policy if exists "company read automations" on public.automations;
+create policy "company read automations" on public.automations
+  for select to authenticated
+  using (company_id = public.current_company_id());
+
+drop policy if exists "admin write automations" on public.automations;
+create policy "admin write automations" on public.automations
+  for all to authenticated
+  using (company_id = public.current_company_id() and public.current_can_manage_automations())
+  with check (company_id = public.current_company_id() and public.current_can_manage_automations());
+
+drop policy if exists "pause automations" on public.automations;
+create policy "pause automations" on public.automations
+  for update to authenticated
+  using (company_id = public.current_company_id() and public.current_can_manage_automations())
+  with check (company_id = public.current_company_id() and public.current_can_manage_automations());
+
+drop policy if exists "company read automation runs" on public.automation_runs;
+create policy "company read automation runs" on public.automation_runs
+  for select to authenticated
+  using (company_id = public.current_company_id());
+
+drop policy if exists "company write automation runs" on public.automation_runs;
+create policy "company write automation runs" on public.automation_runs
+  for insert to authenticated
+  with check (company_id = public.current_company_id());
+
+drop policy if exists "company update automation runs" on public.automation_runs;
+create policy "company update automation runs" on public.automation_runs
+  for update to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+drop policy if exists "read automation templates" on public.automation_templates;
+create policy "read automation templates" on public.automation_templates
+  for select to authenticated
+  using (true);
+
+grant select, insert, update, delete on public.automations to authenticated;
+grant select, insert, update, delete on public.automation_runs to authenticated;
+grant select on public.automation_templates to authenticated;
+
+insert into public.automation_templates (
+  slug, name, description, trigger_kind, trigger_config, conditions, actions,
+  requires_confirmation, once_per_job, sort_order
+) values
+(
+  'review-on-close',
+  'Ask for a review when the job closes',
+  'When a job moves to Complete, text the homeowner a thank-you and your review link.',
+  'job_stage_changed',
+  '{"stage":"complete"}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}} — thanks for trusting {{companyName}} with {{jobName}}. If you have a minute, a review helps neighbors find us: {{reviewUrl}}"}]'::jsonb,
+  true,
+  true,
+  10
+),
+(
+  'appointment-reminder',
+  'Remind them the day before an appointment',
+  'The day before a calendar visit, text the customer so someone is home.',
+  'event_in_days',
+  '{"days":1}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{staffName}} with {{companyName}}. We are on the calendar for {{jobName}} tomorrow. Text us if you need to move it."}]'::jsonb,
+  true,
+  false,
+  20
+),
+(
+  'thanks-after-payment',
+  'Thank-you after a payment',
+  'When an invoice is paid, send a short thank-you text.',
+  'invoice_paid',
+  '{}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, we received your payment. Thank you — {{staffName}} at {{companyName}}."}]'::jsonb,
+  true,
+  true,
+  30
+),
+(
+  'estimate-follow-up',
+  'Follow up 3 days after an estimate is sent',
+  'If the proposal is still sitting, create a call task and text the customer.',
+  'estimate_sent_after_days',
+  '{"days":3}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, just checking that you had a chance to look at the {{jobName}} proposal. Happy to walk through it — {{staffName}}, {{companyPhone}}."},{"id":"t2","kind":"create_task","title":"Follow up on {{jobCode}} proposal","dueInDays":0}]'::jsonb,
+  true,
+  true,
+  40
+),
+(
+  'notify-lost',
+  'Notify the owner when a job is lost',
+  'When a job moves to Lost, text the job owner so they can follow up.',
+  'job_stage_changed',
+  '{"stage":"lost"}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"notify_staff","to":"rep","body":"{{jobCode}} {{jobName}} just moved to Lost."}]'::jsonb,
+  false,
+  true,
+  50
+)
+on conflict (slug) do update set
+  name = excluded.name,
+  description = excluded.description,
+  trigger_kind = excluded.trigger_kind,
+  trigger_config = excluded.trigger_config,
+  conditions = excluded.conditions,
+  actions = excluded.actions,
+  requires_confirmation = excluded.requires_confirmation,
+  once_per_job = excluded.once_per_job,
+  sort_order = excluded.sort_order;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.automations;
+exception
+  when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.automation_runs;
+exception
+  when duplicate_object then null;
+end $$;
+
+create or replace function public.automation_due_runs()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select jsonb_agg(to_jsonb(r) || jsonb_build_object(
+        'automation', to_jsonb(a),
+        'contact_phone', coalesce(c.phone, ''),
+        'contact_email', coalesce(c.email, ''),
+        'owner_phone', coalesce(tm.phone, ''),
+        'owner_email', coalesce(tm.email, ''),
+        'owner_name', coalesce(tm.name, '')
+      ))
+      from public.automation_runs r
+      join public.automations a on a.id = r.automation_id
+      left join public.jobs j on j.id = r.job_id
+      left join public.contacts c on c.id = j.primary_contact_id
+      left join public.team_members tm on tm.id = j.owner_staff_id
+      where r.status = 'scheduled'
+        and r.dry_run = false
+        and r.scheduled_for is not null
+        and r.scheduled_for <= now()
+        and a.enabled = true
+      limit 50
+    ),
+    '[]'::jsonb
+  );
+$$;
+
+revoke all on function public.automation_due_runs() from public;
+grant execute on function public.automation_due_runs() to anon, authenticated;
+
+create or replace function public.automation_mark_run(
+  p_id uuid,
+  p_status text,
+  p_delivery text default '',
+  p_error text default '',
+  p_preview text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.automation_runs
+  set status = p_status,
+      delivery_status = coalesce(p_delivery, ''),
+      error_text = coalesce(p_error, ''),
+      rendered_preview = case when coalesce(p_preview, '') <> '' then p_preview else rendered_preview end,
+      updated_at = now()
+  where id = p_id;
+  if p_status in ('sent', 'failed') then
+    update public.automations
+    set last_fired_at = now(), updated_at = now()
+    where id = (select automation_id from public.automation_runs where id = p_id);
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.automation_mark_run(uuid, text, text, text, text) from public;
+grant execute on function public.automation_mark_run(uuid, text, text, text, text) to anon, authenticated;
+
+create or replace function public.automation_add_task(
+  p_company_id uuid,
+  p_title text,
+  p_job_id uuid default null,
+  p_assignee text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee)
+  values (
+    p_company_id,
+    p_title,
+    now(),
+    case when p_job_id is null then null else 'job' end,
+    p_job_id,
+    coalesce(p_assignee, '')
+  );
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.automation_add_task(uuid, text, uuid, text) from public;
+grant execute on function public.automation_add_task(uuid, text, uuid, text) to anon, authenticated;
+
+create or replace function public.automation_upcoming_event_matches()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select jsonb_agg(jsonb_build_object(
+        'automation', to_jsonb(a),
+        'company_id', e.company_id,
+        'event_id', e.id,
+        'job_id', e.job_id,
+        'starts_at', e.starts_at,
+        'event_title', e.title,
+        'contact_phone', coalesce(c.phone, ''),
+        'contact_email', coalesce(c.email, ''),
+        'contact_name', coalesce(c.name, ''),
+        'owner_phone', coalesce(tm.phone, ''),
+        'owner_email', coalesce(tm.email, ''),
+        'owner_name', coalesce(tm.name, ''),
+        'job_name', coalesce(j.name, ''),
+        'job_code', coalesce(j.code, ''),
+        'job_city', coalesce(j.city, ''),
+        'company_name', coalesce(co.name, ''),
+        'company_phone', coalesce(co.phone, '')
+      ))
+      from public.automations a
+      join public.schedule_events e on e.company_id = a.company_id
+      left join public.jobs j on j.id = e.job_id
+      left join public.contacts c on c.id = j.primary_contact_id
+      left join public.team_members tm on tm.id = j.owner_staff_id
+      left join public.companies co on co.id = a.company_id
+      where a.enabled = true
+        and a.trigger_kind = 'event_in_days'
+        and e.starts_at > now()
+        and e.starts_at <= now() + make_interval(days => greatest(coalesce((a.trigger_config->>'days')::int, 1), 1))
+        and e.starts_at - make_interval(days => greatest(coalesce((a.trigger_config->>'days')::int, 1), 1)) <= now()
+        and not exists (
+          select 1
+          from public.automation_runs r
+          where r.automation_id = a.id
+            and r.dry_run = false
+            and r.status not in ('skipped', 'failed')
+            and (
+              r.event_id = e.id
+              or (a.once_per_job and e.job_id is not null and r.job_id = e.job_id)
+            )
+        )
+      limit 50
+    ),
+    '[]'::jsonb
+  );
+$$;
+
+revoke all on function public.automation_upcoming_event_matches() from public;
+grant execute on function public.automation_upcoming_event_matches() to anon, authenticated;
+
+create or replace function public.automation_insert_run(p_run jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  new_id uuid;
+begin
+  insert into public.automation_runs (
+    id, company_id, automation_id, job_id, invoice_id, estimate_id, event_id,
+    status, scheduled_for, rendered_preview, delivery_status, error_text, dry_run
+  ) values (
+    coalesce(nullif(p_run->>'id', '')::uuid, gen_random_uuid()),
+    (p_run->>'company_id')::uuid,
+    (p_run->>'automation_id')::uuid,
+    nullif(p_run->>'job_id', '')::uuid,
+    nullif(p_run->>'invoice_id', '')::uuid,
+    nullif(p_run->>'estimate_id', '')::uuid,
+    nullif(p_run->>'event_id', '')::uuid,
+    coalesce(nullif(p_run->>'status', ''), 'scheduled'),
+    nullif(p_run->>'scheduled_for', '')::timestamptz,
+    coalesce(p_run->>'rendered_preview', ''),
+    coalesce(p_run->>'delivery_status', ''),
+    coalesce(p_run->>'error_text', ''),
+    coalesce((p_run->>'dry_run')::boolean, false)
+  )
+  returning id into new_id;
+  return jsonb_build_object('ok', true, 'id', new_id);
+end;
+$$;
+
+revoke all on function public.automation_insert_run(jsonb) from public;
+grant execute on function public.automation_insert_run(jsonb) to anon, authenticated;
+
+-- ========== 20260920140000_task_desk.sql ==========
+-- Task desk: notes plus one due-date reminder per open task.
+
+alter table public.tasks
+  add column if not exists notes text not null default '',
+  add column if not exists reminded_at timestamptz;
+
+create index if not exists tasks_company_due_remind_idx
+  on public.tasks (company_id, completed, due_at)
+  where reminded_at is null;
+
+create or replace function public.due_task_reminders()
+returns table (
+  task_id uuid,
+  company_id uuid,
+  title text,
+  due_at date,
+  assignee text,
+  notes text,
+  related_type public.entity_kind,
+  related_id uuid,
+  assignee_email text,
+  assignee_name text,
+  company_name text,
+  company_email text
+)
+language sql
+security definer
+set search_path = public
+as $$
+  select
+    t.id,
+    t.company_id,
+    t.title,
+    t.due_at,
+    t.assignee,
+    coalesce(t.notes, ''),
+    t.related_type,
+    t.related_id,
+    nullif(trim(tm.email), ''),
+    coalesce(nullif(trim(tm.name), ''), t.assignee),
+    coalesce(c.name, ''),
+    coalesce(nullif(trim(c.email), ''), '')
+  from public.tasks t
+  join public.companies c on c.id = t.company_id
+  join public.team_members tm
+    on tm.company_id = t.company_id
+   and not tm.locked
+   and lower(trim(tm.name)) = lower(trim(t.assignee))
+  where t.completed = false
+    and t.due_at <= (timezone('utc', now()))::date
+    and t.reminded_at is null
+    and coalesce(trim(t.assignee), '') <> ''
+    and coalesce(trim(tm.email), '') <> '';
+$$;
+
+create or replace function public.mark_task_reminded(p_task_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_task_id is null then
+    return;
+  end if;
+  update public.tasks
+  set reminded_at = now()
+  where id = p_task_id
+    and reminded_at is null;
+end;
+$$;
+
+revoke all on function public.due_task_reminders() from public;
+grant execute on function public.due_task_reminders() to anon, authenticated;
+revoke all on function public.mark_task_reminded(uuid) from public;
+grant execute on function public.mark_task_reminded(uuid) to anon, authenticated;
+
 -- ========== 20260921120000_estimate_template_packages.sql ==========
 -- Good / Better / Best packages on company estimate templates.
+-- Same model as estimates: package_mode = 'gbb', selected_package, line.package.
+-- Shared work stays on package = '' and is in every option.
 
 alter table public.estimate_templates
   add column if not exists package_mode text not null default '';
@@ -13559,6 +16433,152 @@ alter table public.estimate_templates drop constraint if exists estimate_templat
 alter table public.estimate_templates
   add constraint estimate_templates_package_mode_check
   check (package_mode in ('', 'gbb'));
+
+notify pgrst, 'reload schema';
+
+-- ========== 20260921130000_storage_share_legacy_photos.sql ==========
+-- Older job photos were stored as {companyId}/{uploadId}/file.jpg
+-- (uploadId is not the job id). Share links only unlocked
+-- {companyId}/job-photos/{jobId}/… so those shots 401'd and showed "?"
+-- on the proposal.
+
+create or replace function public.storage_share_access(p_token text, p_path text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  token text := trim(coalesce(p_token, ''));
+  path text := trim(both '/' from coalesce(p_path, ''));
+  parts text[];
+  company_id uuid;
+  kind text;
+  job_id uuid;
+  path_job text;
+  file_name text;
+  kindless text;
+  ok boolean := false;
+begin
+  if length(token) < 6 or path = '' or position('..' in path) > 0 then
+    return false;
+  end if;
+
+  parts := string_to_array(path, '/');
+  if array_length(parts, 1) < 3 then
+    return false;
+  end if;
+
+  -- Canonical: {companyId}/{kind}/…
+  if parts[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
+    company_id := parts[1]::uuid;
+    kind := parts[2];
+    path_job := parts[3];
+  -- Legacy: {kind}/{companyId}/…
+  elsif parts[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
+    kind := parts[1];
+    company_id := parts[2]::uuid;
+    path_job := parts[3];
+  else
+    return false;
+  end if;
+
+  if kind = 'company-assets' then
+    return true;
+  end if;
+
+  if kind not in ('job-files', 'job-photos') then
+    return false;
+  end if;
+
+  -- Explicit file share: exact storage path.
+  select true into ok
+  from public.job_files f
+  where f.share_token = token
+    and f.storage_path = path
+  limit 1;
+  if coalesce(ok, false) then
+    return true;
+  end if;
+
+  -- Document share: estimate / invoice / page token unlocks that job's photos & files.
+  select e.job_id into job_id
+  from public.estimates e
+  where e.company_id = company_id
+    and (
+      e.share_token = token
+      or coalesce(e.second_share_token, '') = token
+    )
+  limit 1;
+
+  if job_id is null then
+    select i.job_id into job_id
+    from public.invoices i
+    where i.company_id = company_id
+      and i.share_token = token
+    limit 1;
+  end if;
+
+  if job_id is null then
+    select r.job_id into job_id
+    from public.photo_reports r
+    where r.company_id = company_id
+      and r.share_token = token
+    limit 1;
+  end if;
+
+  if job_id is null then
+    return false;
+  end if;
+
+  if path_job = job_id::text then
+    return true;
+  end if;
+
+  if kind = 'job-photos' then
+    file_name := parts[array_length(parts, 1)];
+    kindless := company_id::text || '/' || array_to_string(parts[3:array_length(parts, 1)], '/');
+    select true into ok
+    from public.job_photos p
+    where p.job_id = job_id
+      and p.deleted_at is null
+      and (
+        coalesce(p.storage_path, '') = path
+        or coalesce(p.storage_path, '') = kindless
+        or coalesce(p.image_url, '') ilike '%' || file_name || '%'
+      )
+    limit 1;
+    return coalesce(ok, false);
+  end if;
+
+  return false;
+end;
+$$;
+
+revoke all on function public.storage_share_access(text, text) from public;
+grant execute on function public.storage_share_access(text, text) to anon, authenticated;
+
+-- ========== 20260921160000_contract_types.sql ==========
+-- Named proposal contracts at the company, plus which contract an estimate uses.
+
+alter table public.companies
+  add column if not exists contract_types jsonb not null default '[]'::jsonb;
+
+alter table public.estimates
+  add column if not exists contract_type_id text;
+
+-- Seed a Standard contract from existing default terms when the company has none yet.
+update public.companies
+set contract_types = jsonb_build_array(
+  jsonb_build_object(
+    'id', gen_random_uuid()::text,
+    'name', 'Standard',
+    'body', coalesce(nullif(trim(default_estimate_terms), ''), ''),
+    'isDefault', true
+  )
+)
+where coalesce(contract_types, '[]'::jsonb) = '[]'::jsonb
+  and coalesce(trim(default_estimate_terms), '') <> '';
 
 -- ========== 20260922190000_voice_agents.sql ==========
 -- Per-PM ElevenLabs voice agents. Missed-call intake writes leads, call
@@ -13739,7 +16759,7 @@ begin
       select o.* into opp_row
       from public.opportunities o
       where o.company_id = agent.company_id
-        and o.stage not in ('lost', 'unqualified')
+        and o.stage <> 'lost'
         and o.primary_contact_id = contact_row.id
       order by o.created_at desc
       limit 1;
@@ -14210,101 +17230,9 @@ grant execute on function public.voice_agent_lookup(text, text, text) to anon, a
 grant execute on function public.voice_agent_book(text, text, timestamptz, timestamptz, uuid, uuid, text, text, text) to anon, authenticated;
 grant execute on function public.voice_agent_log(text, text, uuid, uuid, text) to anon, authenticated;
 
--- Storm / field map: geocoded job sites plus live phone locations from
--- signed-in mobile seats (the same pings storm mode already collects).
-
-alter table public.jobs
-  add column if not exists lat double precision,
-  add column if not exists lng double precision,
-  add column if not exists geocoded_at timestamptz,
-  add column if not exists geocode_query text not null default '';
-
-create index if not exists jobs_company_coords_idx
-  on public.jobs (company_id)
-  where lat is not null and lng is not null and deleted_at is null;
-
-comment on column public.jobs.lat is
-  'Geocoded job-site latitude. Null until the address has been looked up.';
-comment on column public.jobs.lng is
-  'Geocoded job-site longitude. Null until the address has been looked up.';
-comment on column public.jobs.geocode_query is
-  'Address string that produced lat/lng. When the site changes, this no longer matches and the desk remaps.';
-
-create table if not exists public.staff_device_locations (
-  id uuid primary key default gen_random_uuid(),
-  company_id uuid not null references public.companies (id) on delete cascade,
-  staff_id uuid not null references public.team_members (id) on delete cascade,
-  lat double precision not null,
-  lng double precision not null,
-  accuracy double precision,
-  heading double precision,
-  updated_at timestamptz not null default now()
-);
-
-create unique index if not exists staff_device_locations_staff_key
-  on public.staff_device_locations (company_id, staff_id);
-create index if not exists staff_device_locations_company_fresh_idx
-  on public.staff_device_locations (company_id, updated_at desc);
-
-alter table public.staff_device_locations enable row level security;
-
-drop policy if exists "company isolation" on public.staff_device_locations;
-create policy "company isolation" on public.staff_device_locations
-  for all to authenticated
-  using (company_id = public.current_company_id())
-  with check (company_id = public.current_company_id());
-
-grant select, insert, update, delete on public.staff_device_locations to authenticated;
-
-comment on table public.staff_device_locations is
-  'Latest GPS ping per seat from the mobile app (storm mode) or the desk map.';
-
-alter table public.companies
-  add column if not exists subscription_active boolean not null default true;
-alter table public.companies
-  alter column subscription_active set default false;
-
-create or replace function public.keep_company_subscription()
-returns trigger
-language plpgsql
-as $$
-begin
-  if tg_op = 'UPDATE' and current_user in ('authenticated', 'anon') then
-    new.subscription_active := old.subscription_active;
-  end if;
-  return new;
-end;
-$$;
-
-drop trigger if exists keep_company_subscription on public.companies;
-create trigger keep_company_subscription
-  before update on public.companies
-  for each row execute function public.keep_company_subscription();
-
-create or replace function public.company_subscription_active()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce(
-    (
-      select c.subscription_active
-      from public.profiles p
-      join public.companies c on c.id = p.company_id
-      where p.id = auth.uid()
-      limit 1
-    ),
-    false
-  );
-$$;
-
-revoke all on function public.company_subscription_active() from public;
-grant execute on function public.company_subscription_active() to authenticated;
-
-comment on column public.companies.subscription_active is
-  'Host-managed. False until the company has an active TheRoofingCRM subscription.';
+-- ========== 20260923120000_lead_assign_notify.sql ==========
+-- Voice intake creates assigned leads outside the signed-in desk.
+-- This returns the same assignee + team-lead context the desk notify route uses.
 
 create or replace function public.voice_lead_assign_context(
   p_token text,
@@ -14362,7 +17290,6 @@ begin
     'ok', true,
     'companyName', coalesce(company_row.name, ''),
     'companyEmail', coalesce(company_row.email, ''),
-    'companyId', agent.company_id,
     'ownerStaffId', owner_row.id,
     'assignedToName', coalesce(nullif(trim(owner_row.name), ''), opp.estimator, ''),
     'homeownerName', coalesce(contact_row.name, ''),
@@ -14396,6 +17323,69 @@ $$;
 
 revoke all on function public.voice_lead_assign_context(text, uuid) from public;
 grant execute on function public.voice_lead_assign_context(text, uuid) to anon, authenticated;
+
+-- ========== 20260923120000_storm_map.sql ==========
+-- Storm / field map: geocoded job sites plus live phone locations from
+-- signed-in mobile seats (the same pings storm mode already collects).
+
+alter table public.jobs
+  add column if not exists lat double precision,
+  add column if not exists lng double precision,
+  add column if not exists geocoded_at timestamptz,
+  add column if not exists geocode_query text not null default '';
+
+create index if not exists jobs_company_coords_idx
+  on public.jobs (company_id)
+  where lat is not null and lng is not null and deleted_at is null;
+
+comment on column public.jobs.lat is
+  'Geocoded job-site latitude. Null until the address has been looked up.';
+comment on column public.jobs.lng is
+  'Geocoded job-site longitude. Null until the address has been looked up.';
+comment on column public.jobs.geocode_query is
+  'Address string that produced lat/lng. When the site changes, this no longer matches and the desk remaps.';
+
+create table if not exists public.staff_device_locations (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  staff_id uuid not null references public.team_members (id) on delete cascade,
+  lat double precision not null,
+  lng double precision not null,
+  accuracy double precision,
+  heading double precision,
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists staff_device_locations_staff_key
+  on public.staff_device_locations (company_id, staff_id);
+create index if not exists staff_device_locations_company_fresh_idx
+  on public.staff_device_locations (company_id, updated_at desc);
+
+alter table public.staff_device_locations enable row level security;
+
+drop policy if exists "company isolation" on public.staff_device_locations;
+create policy "company isolation" on public.staff_device_locations
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select, insert, update, delete on public.staff_device_locations to authenticated;
+
+comment on table public.staff_device_locations is
+  'Latest GPS ping per seat from the mobile app (storm mode) or the desk map.';
+
+alter table public.staff_device_locations replica identity full;
+do $$
+begin
+  execute 'alter publication supabase_realtime add table public.staff_device_locations';
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;
+
+-- ========== 20260923120000_vendor_profiles.sql ==========
+-- Company-wide vendor and trade profiles: shared notes, crew feedback, and pricing.
+-- Separate from qb_vendors.notes, which QuickBooks sync overwrites.
 
 create table if not exists public.vendor_profiles (
   id uuid primary key default gen_random_uuid(),
@@ -14479,17 +17469,97 @@ grant select, insert, update, delete on table public.vendor_profiles to authenti
 grant select, insert, update, delete on table public.vendor_feedback to authenticated;
 grant select, insert, update, delete on table public.vendor_prices to authenticated;
 
-alter table public.staff_device_locations replica identity full;
 do $$
 begin
-  execute 'alter publication supabase_realtime add table public.staff_device_locations';
+  execute 'alter publication supabase_realtime add table public.vendor_profiles';
 exception
   when duplicate_object then null;
   when undefined_object then null;
 end $$;
 
+do $$
+begin
+  execute 'alter publication supabase_realtime add table public.vendor_feedback';
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;
+
+do $$
+begin
+  execute 'alter publication supabase_realtime add table public.vendor_prices';
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;
+
+-- ========== 20260923140000_company_subscription.sql ==========
+-- Desk access requires an active company subscription.
+-- Existing workspaces stay on. New self-serve companies start off until we turn them on.
+
+do $$
+begin
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'companies'
+      and column_name = 'subscription_active'
+  ) then
+    alter table public.companies
+      add column subscription_active boolean not null default true;
+    alter table public.companies
+      alter column subscription_active set default false;
+  end if;
+end;
+$$;
+
+create or replace function public.keep_company_subscription()
+returns trigger
+language plpgsql
+as $$
+begin
+  if tg_op = 'UPDATE' and current_user in ('authenticated', 'anon') then
+    new.subscription_active := old.subscription_active;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists keep_company_subscription on public.companies;
+create trigger keep_company_subscription
+  before update on public.companies
+  for each row execute function public.keep_company_subscription();
+
+create or replace function public.company_subscription_active()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select c.subscription_active
+      from public.profiles p
+      join public.companies c on c.id = p.company_id
+      where p.id = auth.uid()
+      limit 1
+    ),
+    false
+  );
+$$;
+
+revoke all on function public.company_subscription_active() from public;
+grant execute on function public.company_subscription_active() to authenticated;
+
+comment on column public.companies.subscription_active is
+  'Host-managed. False until the company has an active TheRoofingCRM subscription.';
+
 -- ========== 20260923150000_pipeline_supplementing.sql ==========
 -- Add Supplementing as a pipeline stage between Follow-up and Job Sold.
+-- Existing databases skip CREATE TYPE in bootstrap, so this ALTER is required.
+
 alter type public.pipeline_stage add value if not exists 'supplementing';
 
 -- ========== 20260923200000_invoice_files.sql ==========
@@ -14528,6 +17598,7 @@ exception
   when duplicate_object then null;
 end $$;
 
+-- Allow invoice_file rows in the company audit trail.
 alter table public.company_audit_events
   drop constraint if exists company_audit_events_entity_type_check;
 
@@ -14555,6 +17626,450 @@ alter table public.company_audit_events
     'session',
     'photo_report'
   ));
+
+notify pgrst, 'reload schema';
+
+-- ========== 20260924120000_message_thread_opens.sql ==========
+-- Mobile thread contract: explicit members + per-user opened-at.
+-- thread_key matches iOS: p: + last 10 US digits, else c: + contact uuid.
+
+create table if not exists public.message_thread_members (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  thread_key text not null,
+  profile_id uuid not null references public.profiles (id) on delete cascade,
+  added_by uuid references public.profiles (id) on delete set null,
+  unique (company_id, thread_key, profile_id)
+);
+
+create index if not exists message_thread_members_company_thread_idx
+  on public.message_thread_members (company_id, thread_key);
+
+create table if not exists public.message_thread_opens (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  profile_id uuid not null references public.profiles (id) on delete cascade,
+  thread_key text not null,
+  opened_at timestamptz not null default now(),
+  unique (company_id, profile_id, thread_key)
+);
+
+create index if not exists message_thread_opens_profile_idx
+  on public.message_thread_opens (company_id, profile_id);
+
+alter table public.message_thread_members enable row level security;
+alter table public.message_thread_opens enable row level security;
+alter table public.message_thread_members replica identity full;
+alter table public.message_thread_opens replica identity full;
+
+drop policy if exists "company isolation" on public.message_thread_members;
+create policy "company isolation" on public.message_thread_members
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+drop policy if exists "company isolation" on public.message_thread_opens;
+create policy "company isolation" on public.message_thread_opens
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+revoke all on public.message_thread_members from anon, public;
+revoke all on public.message_thread_opens from anon, public;
+grant select, insert, update, delete on public.message_thread_members to authenticated;
+grant select, insert, update, delete on public.message_thread_opens to authenticated;
+
+do $$
+begin
+  begin
+    execute 'alter publication supabase_realtime add table public.message_thread_members';
+  exception
+    when duplicate_object then null;
+  end;
+  begin
+    execute 'alter publication supabase_realtime add table public.message_thread_opens';
+  exception
+    when duplicate_object then null;
+  end;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20260925120000_shared_estimate_files.sql ==========
+-- Show estimate attachments on the homeowner share link.
+-- The proposal payload includes file name, size, and storage location.
+-- The estimate share token (or the second homeowner's token) can read those objects only.
+
+create or replace function public.shared_estimate(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  company public.companies%rowtype;
+  contact_name text;
+  second_name text;
+  customer_name text;
+  work_market text;
+  v_token text;
+  v_role text;
+  v_owner text;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return null;
+  end if;
+  v_token := trim(p_token);
+  select * into est
+  from public.estimates
+  where share_token = v_token
+     or (second_share_token <> '' and second_share_token = v_token)
+  limit 1;
+  if not found then
+    return null;
+  end if;
+
+  if est.second_contact_id is not null
+     and est.second_share_token <> ''
+     and est.second_share_token = v_token
+     and est.share_token is distinct from v_token then
+    v_role := 'second';
+  else
+    v_role := 'primary';
+  end if;
+
+  if est.status = 'sent' then
+    update public.estimates set status = 'viewed' where id = est.id;
+    est.status := 'viewed';
+  end if;
+
+  if est.status in ('sent', 'viewed', 'accepted')
+     and (est.owner_signed_at is null or coalesce(est.owner_signed_name, '') = '') then
+    v_owner := coalesce(
+      nullif(est.owner_signed_name, ''),
+      (
+        select tm.name
+        from public.jobs j
+        join public.team_members tm on tm.id = j.owner_staff_id
+        where j.id = est.job_id
+        limit 1
+      ),
+      (
+        select tm.name
+        from public.opportunities o
+        join public.team_members tm on tm.id = o.owner_staff_id
+        where o.id = est.opportunity_id
+        limit 1
+      ),
+      (select c.name from public.companies c where c.id = est.company_id),
+      'Contractor'
+    );
+    update public.estimates
+    set
+      owner_signed_at = coalesce(owner_signed_at, sent_at, now()),
+      owner_signed_name = coalesce(nullif(owner_signed_name, ''), v_owner)
+    where id = est.id
+    returning * into est;
+  end if;
+
+  select * into company from public.companies where id = est.company_id;
+  select name into contact_name from public.contacts where id = est.contact_id;
+  select name into second_name from public.contacts where id = est.second_contact_id;
+  customer_name := coalesce(contact_name, 'Homeowner');
+  if second_name is not null and second_name <> '' and second_name is distinct from contact_name then
+    customer_name := customer_name || ' and ' || second_name;
+  end if;
+  select coalesce(
+    (select nullif(j.market, '') from public.jobs j where j.id = est.job_id),
+    (select nullif(o.market, '') from public.opportunities o where o.id = est.opportunity_id),
+    'residential'
+  ) into work_market;
+  return jsonb_build_object(
+    'customer', customer_name,
+    'primaryCustomer', coalesce(contact_name, 'Homeowner'),
+    'secondCustomer', second_name,
+    'viewerSigner', v_role,
+    'market', work_market,
+    'company', jsonb_build_object(
+      'name', coalesce(company.name, ''),
+      'slug', coalesce(company.slug, ''),
+      'phone', coalesce(company.phone, ''),
+      'email', coalesce(company.email, ''),
+      'website', coalesce(company.website, ''),
+      'street', coalesce(company.street, ''),
+      'city', coalesce(company.city, ''),
+      'state', coalesce(company.state, ''),
+      'postalCode', coalesce(company.postal_code, ''),
+      'licenseNumber', coalesce(company.license_number, ''),
+      'logoUrl', coalesce(company.logo_url, ''),
+      'paymentVenmo', coalesce(company.payment_venmo, ''),
+      'paymentZelle', coalesce(company.payment_zelle, ''),
+      'paymentCashapp', coalesce(company.payment_cashapp, ''),
+      'paymentPaypal', coalesce(company.payment_paypal, ''),
+      'paymentNote', coalesce(company.payment_note, '')
+    ),
+    'projectManager', public.document_project_manager(est.company_id, est.job_id, est.opportunity_id),
+    'estimate', jsonb_build_object(
+      'id', est.id,
+      'number', est.number,
+      'name', est.name,
+      'clientId', est.client_id,
+      'opportunityId', est.opportunity_id,
+      'jobId', est.job_id,
+      'contactId', est.contact_id,
+      'secondContactId', est.second_contact_id,
+      'status', est.status,
+      'notes', coalesce(est.notes, ''),
+      'validUntil', est.valid_until,
+      'sentAt', est.sent_at,
+      'acceptedAt', est.accepted_at,
+      'secondAcceptedAt', est.second_accepted_at,
+      'ownerSignedAt', est.owner_signed_at,
+      'ownerSignedName', est.owner_signed_name,
+      'createdAt', est.created_at,
+      'taxRate', case when work_market = 'commercial' then est.tax_rate else 0 end,
+      'discountKind', est.discount_kind,
+      'discountValue', est.discount_value,
+      'depositKind', est.deposit_kind,
+      'depositValue', est.deposit_value,
+      'marginPercent', coalesce(est.margin_percent, 0),
+      'intro', est.intro,
+      'terms', est.terms,
+      'street', est.street,
+      'city', est.city,
+      'state', est.state,
+      'postalCode', est.postal_code,
+      'shareToken', est.share_token,
+      'secondShareToken', est.second_share_token,
+      'signatureName', coalesce(est.signature_name, ''),
+      'signatureImage', coalesce(est.signature_image, ''),
+      'secondSignatureName', coalesce(est.second_signature_name, ''),
+      'secondSignatureImage', coalesce(est.second_signature_image, ''),
+      'subtotalOverride', est.subtotal_override,
+      'hideLinePrices', coalesce(est.hide_line_prices, false),
+      'packageMode', coalesce(est.package_mode, ''),
+      'selectedPackage', coalesce(est.selected_package, 'better')
+    ),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', line.id,
+        'estimateId', line.estimate_id,
+        'catalogItemId', line.catalog_item_id,
+        'title', line.title,
+        'description', line.description,
+        'quantity', line.quantity,
+        'unit', line.unit,
+        'unitCost', line.unit_cost,
+        'sortOrder', line.sort_order,
+        'groupName', line.group_name,
+        'optional', line.optional,
+        'selected', line.selected,
+        'taxable', line.taxable,
+        'package', coalesce(line.package, ''),
+        'photoIds', coalesce(line.photo_ids, '{}'::uuid[]),
+        'photos', (
+          select coalesce(jsonb_agg(
+            jsonb_build_object(
+              'id', photo.id,
+              'imageUrl', photo.image_url,
+              'caption', coalesce(photo.caption, '')
+            ) order by ord.ord
+          ), '[]'::jsonb)
+          from unnest(coalesce(line.photo_ids, '{}'::uuid[])) with ordinality as ord(id, ord)
+          join public.job_photos photo on photo.id = ord.id
+        )
+      ) order by line.sort_order)
+      from public.estimate_lines line
+      where line.estimate_id = est.id
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', payment.id,
+        'invoiceId', payment.invoice_id,
+        'jobId', payment.job_id,
+        'estimateId', payment.estimate_id,
+        'amount', payment.amount,
+        'method', payment.method,
+        'paidAt', payment.paid_at,
+        'reference', payment.reference,
+        'postingStatus', payment.posting_status
+      ) order by payment.paid_at)
+      from public.payments payment
+      where payment.estimate_id = est.id
+        and payment.posting_status in ('pending', 'posted')
+    ), '[]'::jsonb),
+    'files', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', attachment.id,
+        'name', attachment.name,
+        'mimeType', coalesce(attachment.mime_type, ''),
+        'sizeBytes', coalesce(attachment.size_bytes, 0),
+        'url', coalesce(attachment.url, ''),
+        'storagePath', coalesce(attachment.storage_path, ''),
+        'createdAt', attachment.created_at
+      ) order by attachment.created_at)
+      from public.estimate_files attachment
+      where attachment.estimate_id = est.id
+        and attachment.company_id = est.company_id
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+
+revoke all on function public.shared_estimate(text) from public;
+grant execute on function public.shared_estimate(text) to anon, authenticated;
+
+create or replace function public.storage_share_access(p_token text, p_path text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  token text := trim(coalesce(p_token, ''));
+  path text := trim(both '/' from coalesce(p_path, ''));
+  parts text[];
+  company_id uuid;
+  kind text;
+  job_id uuid;
+  path_job text;
+  file_name text;
+  kindless text;
+  ok boolean := false;
+begin
+  if length(token) < 6 or path = '' or position('..' in path) > 0 then
+    return false;
+  end if;
+
+  parts := string_to_array(path, '/');
+  if array_length(parts, 1) < 3 then
+    return false;
+  end if;
+
+  -- Canonical: {companyId}/{kind}/…
+  if parts[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
+    company_id := parts[1]::uuid;
+    kind := parts[2];
+    path_job := parts[3];
+  -- Legacy: {kind}/{companyId}/…
+  elsif parts[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
+    kind := parts[1];
+    company_id := parts[2]::uuid;
+    path_job := parts[3];
+  else
+    return false;
+  end if;
+
+  if kind = 'company-assets' then
+    return true;
+  end if;
+
+  -- Estimate share (including the second homeowner link) unlocks that estimate's attachments only.
+  if kind = 'estimate-files' then
+    if array_length(parts, 1) < 4 then
+      return false;
+    end if;
+    if parts[3] !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
+      return false;
+    end if;
+    file_name := parts[array_length(parts, 1)];
+    if file_name is null or file_name = '' then
+      return false;
+    end if;
+    kindless := company_id::text || '/' || array_to_string(parts[3:array_length(parts, 1)], '/');
+    select true into ok
+    from public.estimate_files attachment
+    join public.estimates estimate on estimate.id = attachment.estimate_id
+    where estimate.company_id = company_id
+      and estimate.id = parts[3]::uuid
+      and (
+        estimate.share_token = token
+        or coalesce(estimate.second_share_token, '') = token
+      )
+      and (
+        trim(both '/' from coalesce(attachment.storage_path, '')) = path
+        or trim(both '/' from coalesce(attachment.storage_path, '')) = kindless
+        or right(
+          trim(both '/' from coalesce(attachment.storage_path, '')),
+          length(parts[3] || '/' || file_name)
+        ) = parts[3] || '/' || file_name
+      )
+    limit 1;
+    return coalesce(ok, false);
+  end if;
+
+  if kind not in ('job-files', 'job-photos') then
+    return false;
+  end if;
+
+  -- Explicit file share: exact storage path.
+  select true into ok
+  from public.job_files f
+  where f.share_token = token
+    and f.storage_path = path
+  limit 1;
+  if coalesce(ok, false) then
+    return true;
+  end if;
+
+  -- Document share: estimate / invoice / page token unlocks that job's photos & files.
+  select e.job_id into job_id
+  from public.estimates e
+  where e.company_id = company_id
+    and (
+      e.share_token = token
+      or coalesce(e.second_share_token, '') = token
+    )
+  limit 1;
+
+  if job_id is null then
+    select i.job_id into job_id
+    from public.invoices i
+    where i.company_id = company_id
+      and i.share_token = token
+    limit 1;
+  end if;
+
+  if job_id is null then
+    select r.job_id into job_id
+    from public.photo_reports r
+    where r.company_id = company_id
+      and r.share_token = token
+    limit 1;
+  end if;
+
+  if job_id is null then
+    return false;
+  end if;
+
+  if path_job = job_id::text then
+    return true;
+  end if;
+
+  if kind = 'job-photos' then
+    file_name := parts[array_length(parts, 1)];
+    kindless := company_id::text || '/' || array_to_string(parts[3:array_length(parts, 1)], '/');
+    select true into ok
+    from public.job_photos p
+    where p.job_id = job_id
+      and p.deleted_at is null
+      and (
+        coalesce(p.storage_path, '') = path
+        or coalesce(p.storage_path, '') = kindless
+        or coalesce(p.image_url, '') ilike '%' || file_name || '%'
+      )
+    limit 1;
+    return coalesce(ok, false);
+  end if;
+
+  return false;
+end;
+$$;
+
+revoke all on function public.storage_share_access(text, text) from public;
+grant execute on function public.storage_share_access(text, text) to anon, authenticated;
 
 -- ========== 20260928120000_combine_estimating_supplementing.sql ==========
 -- Estimating and Supplementing are one pipeline column, named Supplementing.
@@ -14824,195 +18339,6 @@ $$;
 revoke all on function public.companycam_ingest_photo(text, text, text, text, text, date) from public;
 grant execute on function public.companycam_ingest_photo(text, text, text, text, text, date) to anon, authenticated, service_role;
 
--- ========== 20261130180000_companycam_azure_photos.sql ==========
--- CompanyCam photos are copied into Azure. The webhook looks up the linked job,
--- then records the stored object. It no longer saves a CompanyCam image URL.
-
-create or replace function public.companycam_photo_target(
-  p_token text,
-  p_project_id text
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_conn public.companycam_connections%rowtype;
-  v_link public.companycam_job_links%rowtype;
-begin
-  if coalesce(trim(p_token), '') = '' then
-    return jsonb_build_object('ok', false, 'error', 'missing_token');
-  end if;
-  if coalesce(trim(p_project_id), '') = '' then
-    return jsonb_build_object('ok', false, 'error', 'missing_photo');
-  end if;
-
-  select * into v_conn
-  from public.companycam_connections
-  where webhook_token = trim(p_token)
-    and linked = true
-  limit 1;
-
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'invalid_token');
-  end if;
-
-  select * into v_link
-  from public.companycam_job_links
-  where company_id = v_conn.company_id
-    and companycam_project_id = trim(p_project_id)
-  limit 1;
-
-  if not found then
-    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'project_not_linked');
-  end if;
-
-  return jsonb_build_object(
-    'ok', true,
-    'companyId', v_conn.company_id,
-    'jobId', v_link.job_id
-  );
-end;
-$$;
-
-create or replace function public.companycam_store_photo(
-  p_token text,
-  p_project_id text,
-  p_photo_id text,
-  p_image_url text,
-  p_storage_path text,
-  p_caption text default '',
-  p_taken_on date default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_conn public.companycam_connections%rowtype;
-  v_link public.companycam_job_links%rowtype;
-  v_photo public.job_photos%rowtype;
-  v_caption text;
-  v_taken date;
-  v_path text;
-  v_url text;
-begin
-  if coalesce(trim(p_token), '') = '' then
-    return jsonb_build_object('ok', false, 'error', 'missing_token');
-  end if;
-  if coalesce(trim(p_project_id), '') = '' or coalesce(trim(p_photo_id), '') = '' then
-    return jsonb_build_object('ok', false, 'error', 'missing_photo');
-  end if;
-
-  v_path := coalesce(trim(p_storage_path), '');
-  v_url := coalesce(trim(p_image_url), '');
-  if v_path = '' or v_path ~* '^https?://' or position('..' in v_path) > 0 then
-    return jsonb_build_object('ok', false, 'error', 'invalid_storage_path');
-  end if;
-  if v_url !~ '^/api/storage/object\?' then
-    return jsonb_build_object('ok', false, 'error', 'invalid_image_url');
-  end if;
-
-  select * into v_conn
-  from public.companycam_connections
-  where webhook_token = trim(p_token)
-    and linked = true
-  limit 1;
-
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'invalid_token');
-  end if;
-
-  if split_part(v_path, '/', 1) <> v_conn.company_id::text
-     or split_part(v_path, '/', 2) <> 'job-photos'
-     or position(replace(v_path, '/', '%2F') in v_url) = 0 then
-    return jsonb_build_object('ok', false, 'error', 'invalid_storage_path');
-  end if;
-
-  select * into v_link
-  from public.companycam_job_links
-  where company_id = v_conn.company_id
-    and companycam_project_id = trim(p_project_id)
-  limit 1;
-
-  if not found then
-    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'project_not_linked');
-  end if;
-
-  v_caption := left(coalesce(trim(p_caption), ''), 500);
-  v_taken := coalesce(p_taken_on, current_date);
-
-  select * into v_photo
-  from public.job_photos
-  where company_id = v_conn.company_id
-    and companycam_photo_id = trim(p_photo_id)
-  limit 1;
-
-  if found then
-    if v_photo.deleted_at is null then
-      update public.job_photos
-      set
-        image_url = v_url,
-        storage_path = v_path,
-        caption = case when v_caption <> '' then v_caption else caption end
-      where id = v_photo.id;
-    end if;
-    update public.companycam_job_links
-    set last_synced_at = now(), updated_at = now()
-    where id = v_link.id;
-    return jsonb_build_object(
-      'ok', true,
-      'updated', v_photo.deleted_at is null,
-      'skipped', v_photo.deleted_at is not null,
-      'photoId', v_photo.id
-    );
-  end if;
-
-  insert into public.job_photos (
-    company_id,
-    job_id,
-    caption,
-    category,
-    taken_at,
-    image_url,
-    storage_path,
-    created_by,
-    companycam_photo_id
-  )
-  values (
-    v_conn.company_id,
-    v_link.job_id,
-    coalesce(nullif(v_caption, ''), 'CompanyCam'),
-    'progress',
-    v_taken,
-    v_url,
-    v_path,
-    'CompanyCam',
-    trim(p_photo_id)
-  )
-  returning * into v_photo;
-
-  update public.companycam_job_links
-  set last_synced_at = now(), updated_at = now()
-  where id = v_link.id;
-
-  return jsonb_build_object('ok', true, 'inserted', true, 'photoId', v_photo.id);
-exception
-  when unique_violation then
-    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'duplicate');
-end;
-$$;
-
-revoke all on function public.companycam_photo_target(text, text) from public;
-grant execute on function public.companycam_photo_target(text, text) to anon, authenticated, service_role;
-
-revoke all on function public.companycam_store_photo(text, text, text, text, text, text, date) from public;
-grant execute on function public.companycam_store_photo(text, text, text, text, text, text, date) to anon, authenticated, service_role;
-
-notify pgrst, 'reload schema';
-
 -- ========== 20260928220000_returning_client_notified.sql ==========
 -- Opening a job from another project manager's book notifies company admins.
 -- It does not ask that project manager to take or decline.
@@ -15223,6 +18549,85 @@ alter table public.company_audit_events
   ));
 
 notify pgrst, 'reload schema';
+
+-- ========== 20260929120000_companycam_remove_photo.sql ==========
+-- Soft-delete a job photo when CompanyCam deletes it on a linked project.
+create or replace function public.companycam_remove_photo(
+  p_token text,
+  p_project_id text,
+  p_photo_id text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_conn public.companycam_connections%rowtype;
+  v_photo public.job_photos%rowtype;
+  v_link public.companycam_job_links%rowtype;
+begin
+  if coalesce(trim(p_token), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'missing_token');
+  end if;
+  if coalesce(trim(p_photo_id), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'missing_photo');
+  end if;
+
+  select * into v_conn
+  from public.companycam_connections
+  where webhook_token = trim(p_token)
+    and linked = true
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'invalid_token');
+  end if;
+
+  select * into v_photo
+  from public.job_photos
+  where company_id = v_conn.company_id
+    and companycam_photo_id = trim(p_photo_id)
+    and deleted_at is null
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'not_found');
+  end if;
+
+  if coalesce(trim(p_project_id), '') <> '' then
+    select * into v_link
+    from public.companycam_job_links
+    where company_id = v_conn.company_id
+      and job_id = v_photo.job_id
+      and companycam_project_id = trim(p_project_id)
+    limit 1;
+    if not found then
+      return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'project_not_linked');
+    end if;
+  end if;
+
+  update public.job_photos
+  set deleted_at = now(), deleted_by = 'CompanyCam'
+  where id = v_photo.id;
+
+  update public.jobs
+  set primary_photo_id = null
+  where id = v_photo.job_id
+    and primary_photo_id = v_photo.id;
+
+  update public.companycam_job_links
+  set last_synced_at = now(), updated_at = now()
+  where company_id = v_conn.company_id
+    and job_id = v_photo.job_id;
+
+  return jsonb_build_object('ok', true, 'removed', true, 'photoId', v_photo.id);
+end;
+$$;
+
+revoke all on function public.companycam_remove_photo(text, text, text) from public;
+grant execute on function public.companycam_remove_photo(text, text, text) to anon, authenticated, service_role;
+
 -- ========== 20260929140000_automation_proposal_actions.sql ==========
 -- Proposal automations can set a job's value, move its stage, and leave a note.
 -- Delayed runs and homeowner signing use these security-definer helpers.
@@ -15281,8 +18686,6 @@ begin
       v_status := 'on_hold'; v_set_stage := false;
     elsif p_stage = 'lost' then
       v_status := 'on_hold'; v_stage := 'lost'; v_set_stage := true;
-    elsif p_stage = 'unqualified' then
-      v_status := 'on_hold'; v_stage := 'unqualified'; v_set_stage := true;
     else
       return jsonb_build_object('ok', false, 'error', 'Pick a stage.');
     end if;
@@ -16033,6 +19436,275 @@ begin
       'address', coalesce(v_address, ''),
       'contactName', coalesce(v_contact_name, ''),
       'companyName', coalesce(v_company.name, ''),
+      'companyEmail', coalesce(v_company.email, '')
+    )
+  );
+end;
+$$;
+
+revoke all on function public.log_estimate_opened(text) from public;
+grant execute on function public.log_estimate_opened(text) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20260929210000_email_templates.sql ==========
+-- Company email templates: editable copy for every system email.
+
+alter table public.companies
+  add column if not exists email_templates jsonb not null default '{}'::jsonb;
+
+comment on column public.companies.email_templates is
+  'Per-email subject, headline, message, and button overrides. Empty fields use the built-in wording.';
+
+create or replace function public.company_email_templates(p_company_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(email_templates, '{}'::jsonb)
+  from public.companies
+  where id = p_company_id;
+$$;
+
+revoke all on function public.company_email_templates(uuid) from public;
+grant execute on function public.company_email_templates(uuid) to anon, authenticated;
+
+create or replace function public.voice_lead_assign_context(
+  p_token text,
+  p_opportunity_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  agent public.voice_agents%rowtype;
+  opp public.opportunities%rowtype;
+  contact_row public.contacts%rowtype;
+  company_row public.companies%rowtype;
+  owner_row public.team_members%rowtype;
+  site text;
+begin
+  if coalesce(nullif(trim(p_token), ''), '') = '' or p_opportunity_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Missing lead.');
+  end if;
+
+  select * into agent
+  from public.voice_agents
+  where webhook_token = trim(p_token)
+  limit 1;
+  if not found or not agent.enabled then
+    return jsonb_build_object('ok', false, 'error', 'Unknown or disabled voice agent.');
+  end if;
+
+  select * into opp
+  from public.opportunities
+  where id = p_opportunity_id
+    and company_id = agent.company_id
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'That lead is gone.');
+  end if;
+
+  select * into company_row from public.companies where id = agent.company_id;
+  if opp.owner_staff_id is not null then
+    select * into owner_row from public.team_members where id = opp.owner_staff_id;
+  end if;
+  if opp.primary_contact_id is not null then
+    select * into contact_row from public.contacts where id = opp.primary_contact_id;
+  end if;
+
+  site := trim(both ' ' from concat_ws(', ',
+    nullif(trim(coalesce(opp.street, '')), ''),
+    nullif(trim(concat_ws(' ', nullif(trim(coalesce(opp.city, '')), ''), nullif(trim(coalesce(opp.state, '')), ''))), ''),
+    nullif(trim(coalesce(opp.postal_code, '')), '')
+  ));
+
+  return jsonb_build_object(
+    'ok', true,
+    'companyName', coalesce(company_row.name, ''),
+    'companyEmail', coalesce(company_row.email, ''),
+    'companyId', agent.company_id,
+    'ownerStaffId', owner_row.id,
+    'assignedToName', coalesce(nullif(trim(owner_row.name), ''), opp.estimator, ''),
+    'homeownerName', coalesce(contact_row.name, ''),
+    'homeownerPhone', coalesce(contact_row.phone, ''),
+    'homeownerEmail', coalesce(contact_row.email, ''),
+    'propertyAddress', coalesce(nullif(site, ''), nullif(trim(opp.location), ''), 'Address TBD'),
+    'notes', coalesce(opp.notes, ''),
+    'staff', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', tm.id,
+        'name', tm.name,
+        'email', tm.email,
+        'teamId', tm.team_id,
+        'role', tm.role,
+        'locked', tm.locked
+      ))
+      from public.team_members tm
+      where tm.company_id = agent.company_id
+    ), '[]'::jsonb),
+    'teams', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', t.id,
+        'leadStaffId', coalesce(t.lead_staff_id::text, '')
+      ))
+      from public.teams t
+      where t.company_id = agent.company_id
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function public.voice_lead_assign_context(text, uuid) from public;
+grant execute on function public.voice_lead_assign_context(text, uuid) to anon, authenticated;
+
+create or replace function public.log_estimate_opened(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  v_job public.jobs%rowtype;
+  v_opp public.opportunities%rowtype;
+  v_pm public.team_members%rowtype;
+  v_company public.companies%rowtype;
+  v_contact_name text;
+  v_label text;
+  v_body text;
+  v_author text;
+  v_address text;
+  v_entity_type public.entity_kind;
+  v_entity_id uuid;
+  v_activity_id uuid;
+begin
+  if length(trim(coalesce(p_token, ''))) < 6 then
+    return null;
+  end if;
+
+  select * into est
+  from public.estimates
+  where share_token = trim(p_token)
+     or (second_share_token <> '' and second_share_token = trim(p_token))
+  limit 1;
+  if not found then
+    return null;
+  end if;
+
+  if est.job_id is not null then
+    select * into v_job from public.jobs where id = est.job_id;
+  elsif est.opportunity_id is not null then
+    select * into v_job
+    from public.jobs
+    where opportunity_id = est.opportunity_id
+    order by created_at desc
+    limit 1;
+  end if;
+
+  if est.opportunity_id is not null then
+    select * into v_opp from public.opportunities where id = est.opportunity_id;
+  end if;
+
+  select * into v_company from public.companies where id = est.company_id;
+
+  if v_job.owner_staff_id is not null then
+    select * into v_pm from public.team_members where id = v_job.owner_staff_id;
+  end if;
+  if v_pm.id is null and coalesce(trim(v_job.project_manager), '') <> '' then
+    select * into v_pm
+    from public.team_members
+    where company_id = est.company_id
+      and lower(trim(name)) = lower(trim(v_job.project_manager))
+    limit 1;
+  end if;
+  if v_pm.id is null and coalesce(trim(v_job.sales_rep), '') <> '' then
+    select * into v_pm
+    from public.team_members
+    where company_id = est.company_id
+      and lower(trim(name)) = lower(trim(v_job.sales_rep))
+    limit 1;
+  end if;
+  if v_pm.id is null and v_opp.owner_staff_id is not null then
+    select * into v_pm from public.team_members where id = v_opp.owner_staff_id;
+  end if;
+  if v_pm.id is null and coalesce(trim(v_opp.estimator), '') <> '' then
+    select * into v_pm
+    from public.team_members
+    where company_id = est.company_id
+      and lower(trim(name)) = lower(trim(v_opp.estimator))
+    limit 1;
+  end if;
+
+  select name into v_contact_name
+  from public.contacts
+  where id = coalesce(
+    case
+      when est.second_contact_id is not null
+           and est.second_share_token <> ''
+           and est.second_share_token = trim(p_token)
+           and est.share_token is distinct from trim(p_token)
+      then est.second_contact_id
+      else est.contact_id
+    end,
+    est.contact_id
+  );
+
+  v_label := coalesce(nullif(trim(est.number), ''), nullif(trim(est.name), ''), 'the proposal');
+  v_author := coalesce(nullif(trim(v_contact_name), ''), 'Homeowner');
+  v_body := v_author || ' opened proposal ' || v_label || '.';
+
+  v_address := trim(both ' ' from concat_ws(', ',
+    nullif(trim(coalesce(est.street, v_job.street, v_opp.street, '')), ''),
+    nullif(trim(concat_ws(' ',
+      nullif(trim(coalesce(est.city, v_job.city, v_opp.city, '')), ''),
+      nullif(trim(coalesce(est.state, v_job.state, v_opp.state, '')), '')
+    )), ''),
+    nullif(trim(coalesce(est.postal_code, v_job.postal_code, v_opp.postal_code, '')), '')
+  ));
+
+  if v_job.id is not null then
+    v_entity_type := 'job';
+    v_entity_id := v_job.id;
+  elsif est.opportunity_id is not null then
+    v_entity_type := 'opportunity';
+    v_entity_id := est.opportunity_id;
+  end if;
+
+  if v_entity_id is not null then
+    if not exists (
+      select 1
+      from public.activities a
+      where a.company_id = est.company_id
+        and a.entity_type = v_entity_type
+        and a.entity_id = v_entity_id
+        and a.body = v_body
+        and a.created_at > now() - interval '15 minutes'
+    ) then
+      insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+      values (est.company_id, v_entity_type, v_entity_id, 'note', v_body, v_author)
+      returning id into v_activity_id;
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'activityId', v_activity_id,
+    'notify', jsonb_build_object(
+      'staffId', v_pm.id,
+      'name', coalesce(v_pm.name, ''),
+      'phone', coalesce(v_pm.phone, ''),
+      'email', coalesce(v_pm.email, ''),
+      'estimateNumber', coalesce(est.number, ''),
+      'estimateName', coalesce(est.name, ''),
+      'jobCode', coalesce(v_job.code, ''),
+      'address', coalesce(v_address, ''),
+      'contactName', coalesce(v_contact_name, ''),
+      'companyName', coalesce(v_company.name, ''),
       'companyEmail', coalesce(v_company.email, ''),
       'companyId', est.company_id
     )
@@ -16361,6 +20033,431 @@ grant execute on function public.photon_company_save(text, text, text, text) to 
 grant execute on function public.photon_company_disconnect() to authenticated;
 grant execute on function public.photon_outbound_config() to authenticated;
 grant execute on function public.photon_outbound_for_voice(text) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20260930120000_qbwc_job_bill_chart_accounts.sql ==========
+-- Job expenses are vendor bills on Customer:Job, posted to the numbered chart
+-- accounts (Construction Materials Costs, Subcontractors Expense, …). They must
+-- not land on stray expense accounts such as "Job materials" or "Subcontractors".
+--
+-- Account names stay in sync with src/lib/qbwc/accounts.ts.
+
+alter table public.qbwc_sessions
+  add column if not exists resolved_account_list_id text not null default '';
+
+create or replace function public.qbwc_expense_payload(p_expense uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  exp public.expenses%rowtype;
+  job public.jobs%rowtype;
+  company public.companies%rowtype;
+  conn public.qbwc_connectors%rowtype;
+  v_customer text;
+  v_phone text;
+  v_account text;
+  v_account_number text;
+  v_pay text;
+  v_pay_account text;
+  v_has_job boolean;
+  v_job_code text;
+  v_replace text;
+  v_replace_kind text;
+begin
+  select * into exp from public.expenses where id = p_expense;
+  if not found then
+    return null;
+  end if;
+  select * into job from public.jobs where id = exp.job_id;
+  select * into company from public.companies where id = exp.company_id;
+  select * into conn from public.qbwc_connectors where company_id = exp.company_id;
+
+  v_has_job := job.id is not null;
+  v_job_code := case
+    when not v_has_job then ''
+    else coalesce(nullif(trim(job.code), ''), nullif(trim(job.name), ''), 'Job')
+  end;
+
+  v_account := case exp.account
+    when 'materials' then 'Construction Materials Costs'
+    when 'subcontractors' then 'Subcontractors Expense'
+    when 'equipment_rental' then 'Equipment Rental for Jobs'
+    when 'dumpsters' then 'Other Construction Costs'
+    when 'permits' then 'Business Licenses and Permits'
+    when 'labor' then 'Payroll Expenses'
+    when 'fuel' then 'Auto and Truck Expenses'
+    when 'office' then 'Office Supplies'
+    when 'insurance' then 'Insurance Expense'
+    else 'Other Construction Costs'
+  end;
+  v_account_number := case exp.account
+    when 'materials' then '50400'
+    when 'subcontractors' then '53600'
+    when 'equipment_rental' then '50800'
+    when 'dumpsters' then '51900'
+    when 'permits' then '61000'
+    when 'labor' then '66000'
+    when 'fuel' then '60100'
+    when 'office' then '64900'
+    when 'insurance' then '63300'
+    else '51900'
+  end;
+  v_pay := case when exp.method = 'credit_card' then 'credit_card' else 'bill' end;
+  v_pay_account := case
+    when v_pay = 'credit_card' then coalesce(nullif(trim(conn.cc_account_name), ''), 'Credit Card')
+    else 'Accounts Payable'
+  end;
+  v_replace := case
+    when v_pay = 'bill' and coalesce(exp.qb_txn_id, '') <> ''
+      and coalesce(exp.qb_txn_kind, '') in ('', 'check', 'bill')
+    then exp.qb_txn_id
+    else ''
+  end;
+  v_replace_kind := case
+    when v_replace = '' then ''
+    when exp.qb_txn_kind = 'bill' then 'bill'
+    else 'check'
+  end;
+
+  if v_has_job then
+    v_customer := coalesce(
+      (select name from public.clients where id = (
+        select client_id from public.invoices where job_id = job.id and client_id is not null limit 1
+      )),
+      (select name from public.contacts where id = job.primary_contact_id),
+      (select c.name
+         from public.opportunities o
+         join public.contacts c on c.id = o.primary_contact_id
+        where o.id = job.opportunity_id),
+      (select name from public.clients where id = (
+        select client_id from public.opportunities where id = job.opportunity_id
+      )),
+      'Homeowner'
+    );
+  else
+    v_customer := '';
+  end if;
+  v_phone := coalesce(
+    (select phone from public.contacts where id = job.primary_contact_id),
+    company.phone,
+    ''
+  );
+
+  return jsonb_build_object(
+    'kind', 'expense',
+    'expenseId', exp.id,
+    'number', exp.number,
+    'invoiceNumber', coalesce(exp.invoice_number, ''),
+    'vendor', exp.vendor,
+    'accountName', v_account,
+    'accountNumber', v_account_number,
+    'amount', exp.amount,
+    'payWith', v_pay,
+    'txnDate', exp.incurred_at,
+    'memo', coalesce(exp.memo, ''),
+    'payAccount', v_pay_account,
+    'customerName', v_customer,
+    'jobId', job.id,
+    'jobCode', v_job_code,
+    'jobName', coalesce(job.name, ''),
+    'street', coalesce(job.street, ''),
+    'city', coalesce(job.city, ''),
+    'state', coalesce(job.state, ''),
+    'postalCode', coalesce(job.postal_code, ''),
+    'phone', coalesce(v_phone, ''),
+    'hasJob', v_has_job,
+    'replaceTxnId', v_replace,
+    'replaceTxnKind', v_replace_kind
+  );
+end;
+$$;
+
+create or replace function public.qbwc_next_work(p_ticket uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  sess public.qbwc_sessions%rowtype;
+  conn public.qbwc_connectors%rowtype;
+  v_invoice uuid;
+  v_expense uuid;
+  v_payment uuid;
+  v_payload jsonb;
+  v_stale boolean;
+begin
+  select * into sess from public.qbwc_sessions where ticket = p_ticket;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'ticket');
+  end if;
+
+  if sess.vendor_sync
+     and sess.invoice_id is null
+     and sess.expense_id is null
+     and sess.payment_id is null then
+    return jsonb_build_object(
+      'ok', true,
+      'done', false,
+      'ticket', sess.ticket,
+      'step', 'vendor_list_query',
+      'work', jsonb_build_object(
+        'kind', 'vendor_sync',
+        'iteratorId', coalesce(sess.vendor_iterator_id, '')
+      )
+    );
+  end if;
+
+  if sess.invoice_id is null and sess.expense_id is null and sess.payment_id is null then
+    select * into conn from public.qbwc_connectors where company_id = sess.company_id;
+    v_stale := conn.company_id is not null and (
+      coalesce(conn.vendor_sync_requested, true)
+      or conn.vendors_synced_at is null
+      or conn.vendors_synced_at < now() - interval '20 hours'
+    );
+    if v_stale then
+      update public.qbwc_sessions
+      set vendor_sync = true, vendor_iterator_id = '', vendor_sync_started_at = now(),
+          step = 'vendor_list_query', last_error = '',
+          resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+          resolved_account_list_id = '',
+          updated_at = now()
+      where ticket = p_ticket
+      returning * into sess;
+      return jsonb_build_object(
+        'ok', true,
+        'done', false,
+        'ticket', sess.ticket,
+        'step', 'vendor_list_query',
+        'work', jsonb_build_object('kind', 'vendor_sync', 'iteratorId', '')
+      );
+    end if;
+
+    v_invoice := public.qbwc_pick_invoice(sess.company_id);
+    if v_invoice is not null then
+      update public.qbwc_sessions
+      set invoice_id = v_invoice, expense_id = null, payment_id = null,
+          step = 'customer_query', last_error = '',
+          resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+          resolved_account_list_id = '',
+          updated_at = now()
+      where ticket = p_ticket
+      returning * into sess;
+    else
+      v_expense := public.qbwc_pick_expense(sess.company_id);
+      if v_expense is not null then
+        update public.qbwc_sessions
+        set expense_id = v_expense, invoice_id = null, payment_id = null,
+            step = 'vendor_query', last_error = '',
+            resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+            resolved_account_list_id = '',
+            updated_at = now()
+        where ticket = p_ticket
+        returning * into sess;
+      else
+        v_payment := public.qbwc_pick_payment(sess.company_id);
+        if v_payment is not null then
+          update public.qbwc_sessions
+          set payment_id = v_payment, invoice_id = null, expense_id = null,
+              step = 'customer_query', last_error = '',
+              resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+              resolved_account_list_id = '',
+              updated_at = now()
+          where ticket = p_ticket
+          returning * into sess;
+        else
+          return jsonb_build_object('ok', true, 'done', true);
+        end if;
+      end if;
+    end if;
+  end if;
+
+  if sess.invoice_id is not null then
+    v_payload := public.qbwc_invoice_payload(sess.invoice_id);
+  elsif sess.expense_id is not null then
+    v_payload := public.qbwc_expense_payload(sess.expense_id);
+  else
+    v_payload := public.qbwc_payment_payload(sess.payment_id);
+  end if;
+
+  if v_payload is null then
+    update public.qbwc_sessions
+    set invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        resolved_account_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    return jsonb_build_object('ok', true, 'done', true);
+  end if;
+
+  if coalesce(sess.resolved_customer, '') <> '' then
+    v_payload := jsonb_set(v_payload, '{customerName}', to_jsonb(sess.resolved_customer));
+  end if;
+  if coalesce(sess.resolved_customer_list_id, '') <> '' then
+    v_payload := v_payload || jsonb_build_object('customerListId', sess.resolved_customer_list_id);
+  end if;
+  if coalesce(sess.resolved_job_list_id, '') <> '' then
+    v_payload := v_payload || jsonb_build_object('jobListId', sess.resolved_job_list_id);
+  end if;
+  if coalesce(sess.resolved_account_list_id, '') <> '' then
+    v_payload := v_payload || jsonb_build_object('accountListId', sess.resolved_account_list_id);
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'done', false,
+    'ticket', sess.ticket,
+    'step', sess.step,
+    'work', v_payload
+  );
+end;
+$$;
+
+drop function if exists public.qbwc_apply_response(uuid, text, text, text, text);
+drop function if exists public.qbwc_apply_response(uuid, text, text, text, text, text, text, text);
+
+create or replace function public.qbwc_apply_response(
+  p_ticket uuid,
+  p_action text,
+  p_next_step text default '',
+  p_txn_id text default '',
+  p_error text default '',
+  p_customer_name text default '',
+  p_customer_list_id text default '',
+  p_job_list_id text default '',
+  p_account_list_id text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  sess public.qbwc_sessions%rowtype;
+begin
+  select * into sess from public.qbwc_sessions where ticket = p_ticket;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'ticket');
+  end if;
+
+  if p_action = 'next' and coalesce(p_next_step, '') <> '' then
+    update public.qbwc_sessions
+    set step = p_next_step,
+        last_error = '',
+        resolved_customer = case
+          when coalesce(p_customer_name, '') <> '' then p_customer_name
+          else resolved_customer
+        end,
+        resolved_customer_list_id = case
+          when coalesce(p_customer_list_id, '') <> '' then p_customer_list_id
+          else resolved_customer_list_id
+        end,
+        resolved_job_list_id = case
+          when coalesce(p_job_list_id, '') <> '' then p_job_list_id
+          else resolved_job_list_id
+        end,
+        resolved_account_list_id = case
+          when coalesce(p_account_list_id, '') <> '' then p_account_list_id
+          else resolved_account_list_id
+        end,
+        updated_at = now()
+    where ticket = p_ticket;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'complete' then
+    if sess.invoice_id is not null then
+      update public.invoices
+      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
+      where id = sess.invoice_id;
+    elsif sess.expense_id is not null then
+      update public.expenses
+      set qb_status = 'entered',
+          qb_txn_id = coalesce(p_txn_id, ''),
+          qb_txn_kind = case
+            when method = 'credit_card' then 'credit_card'
+            else 'bill'
+          end
+      where id = sess.expense_id;
+    elsif sess.payment_id is not null then
+      update public.payments
+      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
+      where id = sess.payment_id;
+    else
+      return jsonb_build_object('ok', false, 'reason', 'action');
+    end if;
+    update public.qbwc_sessions
+    set invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query', last_error = '',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        resolved_account_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    update public.qbwc_connectors
+    set last_error = '', updated_at = now()
+    where company_id = sess.company_id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'fail' then
+    if sess.invoice_id is not null then
+      update public.invoices set qb_status = 'error' where id = sess.invoice_id;
+    end if;
+    if sess.expense_id is not null then
+      update public.expenses
+      set qb_status = case
+            when coalesce(p_txn_id, '') <> '' then 'queued'
+            else 'error'
+          end,
+          qb_txn_id = case
+            when coalesce(p_txn_id, '') <> '' then p_txn_id
+            else qb_txn_id
+          end,
+          qb_txn_kind = case
+            when coalesce(p_txn_id, '') <> '' then
+              case when method = 'credit_card' then 'credit_card' else 'bill' end
+            else qb_txn_kind
+          end
+      where id = sess.expense_id;
+    end if;
+    if sess.payment_id is not null then
+      update public.payments set qb_status = 'error' where id = sess.payment_id;
+    end if;
+    update public.qbwc_sessions
+    set last_error = coalesce(p_error, 'QuickBooks rejected the request'),
+        invoice_id = null, expense_id = null, payment_id = null,
+        step = 'customer_query',
+        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
+        resolved_account_list_id = '',
+        updated_at = now()
+    where ticket = p_ticket;
+    update public.qbwc_connectors
+    set last_error = coalesce(p_error, 'QuickBooks rejected the request'), updated_at = now()
+    where company_id = sess.company_id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  return jsonb_build_object('ok', false, 'reason', 'action');
+end;
+$$;
+
+revoke all on function public.qbwc_apply_response(uuid, text, text, text, text, text, text, text, text) from public;
+grant execute on function public.qbwc_apply_response(uuid, text, text, text, text, text, text, text, text) to anon, authenticated;
+
+-- Job bills already in A/P were filed on a chart account without Customer:Job.
+-- Queue them so the connector voids the bill and posts it on the job.
+update public.expenses
+set qb_status = 'queued'
+where job_id is not null
+  and method is distinct from 'credit_card'
+  and qb_status = 'entered'
+  and coalesce(qb_txn_id, '') <> '';
 
 notify pgrst, 'reload schema';
 
@@ -17138,6 +21235,254 @@ grant execute on function public.website_chat_choose(text, text) to anon, authen
 
 notify pgrst, 'reload schema';
 
+-- ========== 20260930160000_job_projected_margin.sql ==========
+-- Optional average margin on a job. When set, projected profit is this percent of
+-- projected income instead of estimate line costs and forecasted expenses.
+
+alter table public.jobs
+  add column if not exists projected_margin_percent numeric(8, 2);
+
+alter table public.jobs drop constraint if exists jobs_projected_margin_percent_check;
+alter table public.jobs
+  add constraint jobs_projected_margin_percent_check
+  check (
+    projected_margin_percent is null
+    or (projected_margin_percent >= -100 and projected_margin_percent <= 100)
+  );
+
+comment on column public.jobs.projected_margin_percent is
+  'When set, job projected profit uses this net margin percent of projected income.';
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261001120000_automation_lead_triggers.sql ==========
+-- New lead, assignment, and appointment automations.
+-- Office actions queue immediately. Website chat, missed calls, and other
+-- server-side leads are picked up by the hourly automations cron.
+
+insert into public.automation_templates (
+  slug, name, description, trigger_kind, trigger_config, conditions, actions,
+  requires_confirmation, once_per_job, sort_order
+) values
+(
+  'call-new-lead',
+  'Call a new lead',
+  'When a lead is opened — in the office, from the website, or from a missed call — add a call task.',
+  'lead_created',
+  '{}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"create_task","title":"Call {{contactName}} about {{jobCode}}","dueInDays":0}]'::jsonb,
+  false,
+  true,
+  60
+),
+(
+  'lead-assigned',
+  'Text the owner when a lead is assigned',
+  'When a lead moves to someone, text that job owner.',
+  'lead_assigned',
+  '{}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"notify_staff","to":"rep","body":"{{jobCode}} {{contactName}} is on your book. {{jobCity}}"}]'::jsonb,
+  false,
+  true,
+  70
+),
+(
+  'appointment-booked',
+  'Confirm when an appointment is booked',
+  'When a visit is put on the calendar, text the customer that it is set.',
+  'appointment_scheduled',
+  '{}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{staffName}} with {{companyName}}. You are on the calendar for {{jobName}}. Text us if you need to move it."}]'::jsonb,
+  true,
+  false,
+  80
+),
+(
+  'lead-next-day',
+  'Follow up the day after a new lead',
+  'One day after a lead is opened, text the customer and add a call task.',
+  'lead_created_after_days',
+  '{"days":1}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{staffName}} with {{companyName}}. Wanted to make sure we got you the info on {{jobName}}. Call or text {{companyPhone}}."},{"id":"t2","kind":"create_task","title":"Follow up with {{contactName}} on {{jobCode}}","dueInDays":0}]'::jsonb,
+  true,
+  true,
+  90
+)
+on conflict (slug) do update set
+  name = excluded.name,
+  description = excluded.description,
+  trigger_kind = excluded.trigger_kind,
+  trigger_config = excluded.trigger_config,
+  conditions = excluded.conditions,
+  actions = excluded.actions,
+  requires_confirmation = excluded.requires_confirmation,
+  once_per_job = excluded.once_per_job,
+  sort_order = excluded.sort_order;
+
+create or replace function public.automation_inbound_matches()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select jsonb_agg(item)
+      from (
+        select jsonb_build_object(
+          'automation', to_jsonb(a),
+          'company_id', o.company_id,
+          'job_id', j.id,
+          'event_id', '',
+          'due_at', case
+            when a.trigger_kind = 'lead_created_after_days'
+              then o.created_at + make_interval(days => greatest(coalesce((a.trigger_config->>'days')::int, 1), 1))
+            else now()
+          end,
+          'opportunity_id', o.id,
+          'opportunity_stage', coalesce(o.stage::text, ''),
+          'opportunity_lead_source', coalesce(o.lead_source, ''),
+          'contact_phone', coalesce(c.phone, ''),
+          'contact_email', coalesce(c.email, ''),
+          'contact_name', coalesce(c.name, ''),
+          'owner_phone', coalesce(tm.phone, ''),
+          'owner_email', coalesce(tm.email, ''),
+          'owner_name', coalesce(tm.name, ''),
+          'owner_staff_id', coalesce(j.owner_staff_id::text, o.owner_staff_id::text, ''),
+          'job_name', coalesce(j.name, o.name, ''),
+          'job_code', coalesce(j.code, ''),
+          'job_city', coalesce(nullif(j.city, ''), o.city, ''),
+          'job_state', coalesce(nullif(j.state, ''), o.state, ''),
+          'job_status', coalesce(j.status::text, ''),
+          'job_project_type', coalesce(j.project_type::text, o.project_type::text, ''),
+          'job_market', coalesce(nullif(j.market, ''), o.market, ''),
+          'job_lead_source', coalesce(nullif(j.lead_source, ''), o.lead_source, ''),
+          'company_name', coalesce(co.name, ''),
+          'company_phone', coalesce(co.phone, '')
+        ) as item
+        from public.automations a
+        join public.opportunities o on o.company_id = a.company_id
+        join lateral (
+          select *
+          from public.jobs j
+          where j.opportunity_id = o.id
+            and j.deleted_at is null
+          order by j.created_at
+          limit 1
+        ) j on true
+        left join public.contacts c on c.id = coalesce(j.primary_contact_id, o.primary_contact_id)
+        left join public.team_members tm on tm.id = coalesce(j.owner_staff_id, o.owner_staff_id)
+        left join public.companies co on co.id = a.company_id
+        where a.enabled = true
+          and (
+            (
+              a.trigger_kind = 'lead_created'
+              and o.created_at > now() - interval '6 hours'
+            )
+            or (
+              a.trigger_kind = 'lead_created_after_days'
+              and o.created_at + make_interval(days => greatest(coalesce((a.trigger_config->>'days')::int, 1), 1)) <= now()
+              and o.created_at + make_interval(days => greatest(coalesce((a.trigger_config->>'days')::int, 1), 1))
+                > now() - interval '6 hours'
+            )
+          )
+          and not exists (
+            select 1
+            from public.automation_runs r
+            where r.automation_id = a.id
+              and r.job_id = j.id
+              and r.dry_run = false
+              and r.status not in ('skipped', 'failed')
+          )
+
+        union all
+
+        select jsonb_build_object(
+          'automation', to_jsonb(a),
+          'company_id', e.company_id,
+          'job_id', j.id,
+          'event_id', e.id,
+          'due_at', now(),
+          'event_title', coalesce(e.title, ''),
+          'opportunity_id', coalesce(e.opportunity_id, j.opportunity_id),
+          'opportunity_stage', coalesce(o.stage::text, ''),
+          'opportunity_lead_source', coalesce(o.lead_source, ''),
+          'contact_phone', coalesce(c.phone, ''),
+          'contact_email', coalesce(c.email, ''),
+          'contact_name', coalesce(c.name, ''),
+          'owner_phone', coalesce(tm.phone, ''),
+          'owner_email', coalesce(tm.email, ''),
+          'owner_name', coalesce(tm.name, ''),
+          'owner_staff_id', coalesce(j.owner_staff_id::text, ''),
+          'job_name', coalesce(j.name, e.title, ''),
+          'job_code', coalesce(j.code, ''),
+          'job_city', coalesce(j.city, ''),
+          'job_state', coalesce(j.state, ''),
+          'job_status', coalesce(j.status::text, ''),
+          'job_project_type', coalesce(j.project_type::text, ''),
+          'job_market', coalesce(j.market, ''),
+          'job_lead_source', coalesce(j.lead_source, ''),
+          'company_name', coalesce(co.name, ''),
+          'company_phone', coalesce(co.phone, '')
+        ) as item
+        from public.automations a
+        join public.schedule_events e on e.company_id = a.company_id
+        join lateral (
+          select *
+          from public.jobs j
+          where j.deleted_at is null
+            and (
+              j.id = e.job_id
+              or (
+                e.job_id is null
+                and e.opportunity_id is not null
+                and j.opportunity_id = e.opportunity_id
+              )
+            )
+          order by case when j.id = e.job_id then 0 else 1 end, j.created_at
+          limit 1
+        ) j on true
+        left join public.opportunities o on o.id = coalesce(e.opportunity_id, j.opportunity_id)
+        left join public.contacts c on c.id = j.primary_contact_id
+        left join public.team_members tm on tm.id = j.owner_staff_id
+        left join public.companies co on co.id = a.company_id
+        where a.enabled = true
+          and a.trigger_kind = 'appointment_scheduled'
+          and e.created_at > now() - interval '6 hours'
+          and not exists (
+            select 1
+            from public.automation_runs r
+            where r.automation_id = a.id
+              and r.dry_run = false
+              and r.status not in ('skipped', 'failed')
+              and (
+                r.event_id = e.id
+                or (a.once_per_job and r.job_id = j.id)
+              )
+          )
+        limit 50
+      ) matches
+    ),
+    '[]'::jsonb
+  );
+$$;
+
+revoke all on function public.automation_inbound_matches() from public;
+grant execute on function public.automation_inbound_matches() to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261001140000_job_trades.sql ==========
+-- Trades involved on a job: fencing, roofing, gutters, siding, flooring, other.
+
+alter table public.jobs
+  add column if not exists trades text[] not null default '{}';
+
 -- ========== 20261001140000_photon_company_webhooks.sql ==========
 -- Each office gets its own inbound text webhook. The token in the URL
 -- picks the company. A phone match cannot cross into another office.
@@ -17363,7 +21708,7 @@ begin
     from public.opportunities o
     where o.company_id = v_contact.company_id
       and o.primary_contact_id = v_contact.id
-      and o.stage not in ('lost', 'unqualified')
+      and o.stage <> 'lost'
     order by o.created_at desc
     limit 1;
   else
@@ -17462,6 +21807,359 @@ revoke all on function public.ingest_inbound_text(text, text, text, text, text, 
 grant execute on function public.photon_company_status() to authenticated;
 grant execute on function public.photon_inbound_company(text) to anon, authenticated, service_role;
 grant execute on function public.ingest_inbound_text(text, text, text, text, text, uuid) to anon, authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261001140000_website_chat_qualify.sql ==========
+-- Website chat qualifies a lead the same way New Lead does:
+-- residential or commercial, trades, name, phone, email, and the full address.
+-- The lead stays unassigned until an admin assigns it.
+
+drop function if exists public.website_chat_intake(text, text, text, text);
+
+create or replace function public.website_chat_intake(
+  p_token text,
+  p_name text,
+  p_phone text,
+  p_street text,
+  p_email text default '',
+  p_city text default '',
+  p_state text default '',
+  p_postal text default '',
+  p_market text default 'residential',
+  p_trades text default '',
+  p_first text default '',
+  p_last text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_chat public.website_chats%rowtype;
+  v_company public.companies%rowtype;
+  v_name text;
+  v_first text;
+  v_last text;
+  v_phone text;
+  v_email text;
+  v_street text;
+  v_city text;
+  v_state text;
+  v_postal text;
+  v_market text;
+  v_trades text;
+  v_project public.project_type;
+  v_tags text[];
+  v_phone_key text;
+  v_contact public.contacts%rowtype;
+  v_created_contact boolean := false;
+  v_code text;
+  v_site text;
+  v_lead_name text;
+  v_opp_id uuid;
+  v_job_id uuid;
+  v_at timestamptz;
+  v_note text;
+  v_trade text;
+begin
+  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
+  end if;
+
+  if v_chat.job_id is not null then
+    return jsonb_build_object(
+      'ok', true,
+      'already', true,
+      'jobId', v_chat.job_id,
+      'opportunityId', v_chat.opportunity_id,
+      'contactId', v_chat.contact_id,
+      'channel', v_chat.channel,
+      'visitorName', v_chat.visitor_name,
+      'visitorPhone', v_chat.visitor_phone,
+      'visitorStreet', v_chat.visitor_street
+    );
+  end if;
+
+  v_first := regexp_replace(trim(coalesce(p_first, '')), '\s+', ' ', 'g');
+  v_last := regexp_replace(trim(coalesce(p_last, '')), '\s+', ' ', 'g');
+  if v_first = '' or v_last = '' then
+    v_name := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
+  else
+    v_name := v_first || ' ' || v_last;
+  end if;
+  v_phone := trim(coalesce(p_phone, ''));
+  v_email := lower(trim(coalesce(p_email, '')));
+  v_street := regexp_replace(trim(coalesce(p_street, '')), '\s+', ' ', 'g');
+  v_city := regexp_replace(trim(coalesce(p_city, '')), '\s+', ' ', 'g');
+  v_state := upper(trim(coalesce(p_state, '')));
+  v_postal := trim(coalesce(p_postal, ''));
+  v_market := lower(trim(coalesce(p_market, 'residential')));
+  v_phone_key := public.voice_phone_key(v_phone);
+
+  if char_length(v_name) < 2 or char_length(v_name) > 120 or v_name !~ '[A-Za-z]' then
+    return jsonb_build_object('ok', false, 'error', 'Enter your name.');
+  end if;
+  if length(v_phone_key) < 10 then
+    return jsonb_build_object('ok', false, 'error', 'Enter a phone number.');
+  end if;
+  if v_email <> '' and v_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
+    return jsonb_build_object('ok', false, 'error', 'Enter an email address.');
+  end if;
+  if char_length(v_street) < 5 or char_length(v_street) > 160 then
+    return jsonb_build_object('ok', false, 'error', 'Enter the street address.');
+  end if;
+  if char_length(v_city) < 2 or char_length(v_city) > 80 then
+    return jsonb_build_object('ok', false, 'error', 'Enter the city.');
+  end if;
+  if v_state !~ '^[A-Z]{2}$' then
+    return jsonb_build_object('ok', false, 'error', 'Enter the state.');
+  end if;
+  if v_postal !~ '^[0-9]{5}(-[0-9]{4})?$' then
+    return jsonb_build_object('ok', false, 'error', 'Enter the ZIP code.');
+  end if;
+  if v_market not in ('residential', 'commercial') then
+    return jsonb_build_object('ok', false, 'error', 'Choose residential or commercial.');
+  end if;
+
+  v_tags := array[]::text[];
+  v_trades := '';
+  for v_trade in
+    select trim(part)
+    from unnest(string_to_array(coalesce(p_trades, ''), ',')) as part
+    where trim(part) <> ''
+  loop
+    if v_trade not in ('Fencing', 'Roofing', 'Gutters', 'Siding', 'Flooring', 'Other') then
+      return jsonb_build_object('ok', false, 'error', 'Pick the trades involved.');
+    end if;
+    if not (v_trade = any(v_tags)) then
+      v_tags := array_append(v_tags, v_trade);
+    end if;
+  end loop;
+  if cardinality(v_tags) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'Pick the trades involved.');
+  end if;
+  v_trades := array_to_string(v_tags, ', ');
+
+  v_project := case
+    when v_market = 'commercial' then 'commercial'::public.project_type
+    when v_trades = 'Roofing' then 'roofing'::public.project_type
+    when v_trades = 'Flooring' then 'remodel'::public.project_type
+    when v_trades <> '' and v_trades !~ 'Roofing|Flooring|Other' then 'exterior'::public.project_type
+    else 'restoration'::public.project_type
+  end;
+
+  select * into v_company from public.companies where id = v_chat.company_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
+  end if;
+
+  select * into v_contact
+  from public.contacts c
+  where c.company_id = v_chat.company_id
+    and public.voice_phone_key(c.phone) = v_phone_key
+  limit 1;
+
+  if not found then
+    insert into public.contacts (
+      company_id, name, title, email, phone, is_referral_partner
+    ) values (
+      v_chat.company_id, v_name, 'Homeowner', v_email, v_phone, false
+    )
+    returning * into v_contact;
+    v_created_contact := true;
+  elsif v_email <> '' and coalesce(v_contact.email, '') = '' then
+    update public.contacts set email = v_email where id = v_contact.id;
+  end if;
+
+  v_site := v_street || ', ' || v_city || ', ' || v_state || ' ' || v_postal;
+  v_code := public.voice_next_job_code(v_chat.company_id, 'Website Chat');
+  v_lead_name := coalesce(nullif(v_last, ''), v_name) || ' — ' || v_site;
+  v_note := 'Started in the website chat. '
+    || case when v_market = 'commercial' then 'Commercial' else 'Residential' end
+    || '. Trades: ' || v_trades || '. '
+    || v_name || ', ' || v_phone
+    || case when v_email <> '' then ', ' || v_email else '' end
+    || ', ' || v_site || '.';
+
+  insert into public.opportunities (
+    company_id, name, primary_contact_id, stage, value, location,
+    project_type, market, delivery_method, estimator, owner_staff_id, originator_staff_id,
+    win_probability, next_step, code, lead_source, source, street, city, state, postal_code, notes,
+    workflow_status
+  ) values (
+    v_chat.company_id,
+    v_lead_name,
+    v_contact.id,
+    'pursuing',
+    0,
+    v_site,
+    v_project,
+    v_market,
+    'fixed_price',
+    '',
+    null,
+    null,
+    20,
+    'Assign this website lead.',
+    v_code,
+    'website',
+    'website',
+    v_street,
+    v_city,
+    v_state,
+    v_postal,
+    v_note,
+    'new_lead'
+  )
+  returning id into v_opp_id;
+
+  insert into public.jobs (
+    company_id, opportunity_id, name, primary_contact_id, status, contract_value,
+    start_date, project_manager, location, owner_staff_id, code, description,
+    street, city, state, postal_code, project_type, market, lead_source, tags
+  ) values (
+    v_chat.company_id,
+    v_opp_id,
+    v_lead_name,
+    v_contact.id,
+    'precon',
+    0,
+    current_date,
+    '',
+    v_site,
+    null,
+    v_code,
+    v_note,
+    v_street,
+    v_city,
+    v_state,
+    v_postal,
+    v_project,
+    v_market,
+    'website',
+    v_tags
+  )
+  returning id into v_job_id;
+
+  update public.website_chats
+  set
+    visitor_name = v_name,
+    visitor_phone = v_phone,
+    visitor_street = v_street,
+    visitor_label = v_name,
+    contact_id = v_contact.id,
+    opportunity_id = v_opp_id,
+    job_id = v_job_id,
+    updated_at = clock_timestamp()
+  where id = v_chat.id;
+
+  v_at := clock_timestamp();
+  insert into public.website_chat_messages (chat_id, company_id, direction, body, created_at)
+  values
+    (v_chat.id, v_chat.company_id, 'outbound', 'Is this residential or commercial?', v_at),
+    (v_chat.id, v_chat.company_id, 'inbound', case when v_market = 'commercial' then 'Commercial' else 'Residential' end, v_at + interval '1 millisecond'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'Which trades are involved?', v_at + interval '2 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_trades, v_at + interval '3 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your first name?', v_at + interval '4 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', coalesce(nullif(v_first, ''), v_name), v_at + interval '5 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your last name?', v_at + interval '6 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', coalesce(nullif(v_last, ''), v_name), v_at + interval '7 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the best phone number to reach you?', v_at + interval '8 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_phone, v_at + interval '9 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your email?', v_at + interval '10 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', case when v_email <> '' then v_email else 'No email' end, v_at + interval '11 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the street address?', v_at + interval '12 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_street, v_at + interval '13 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What city?', v_at + interval '14 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_city, v_at + interval '15 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What state?', v_at + interval '16 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_state, v_at + interval '17 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the ZIP code?', v_at + interval '18 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_postal, v_at + interval '19 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'Thanks. You can keep talking here, or move this over to a text.', v_at + interval '20 milliseconds');
+
+  insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+  values (
+    v_chat.company_id,
+    'job',
+    v_job_id,
+    'note',
+    v_note || ' Waiting for a company admin to assign it.',
+    'Website chat'
+  );
+
+  insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
+  select
+    v_chat.company_id,
+    'New website conversation: ' || v_name,
+    current_date,
+    'job',
+    v_job_id,
+    m.name,
+    v_note || ' Assign this lead when you are ready.'
+  from public.team_members m
+  where m.company_id = v_chat.company_id
+    and m.role = 'company_admin'
+    and not m.locked
+    and (
+      not m.restricted
+      or not exists (
+        select 1
+        from public.team_members open_admin
+        where open_admin.company_id = v_chat.company_id
+          and open_admin.role = 'company_admin'
+          and not open_admin.locked
+          and not open_admin.restricted
+      )
+    );
+
+  return jsonb_build_object(
+    'ok', true,
+    'already', false,
+    'jobId', v_job_id,
+    'opportunityId', v_opp_id,
+    'contactId', v_contact.id,
+    'jobCode', v_code,
+    'createdContact', v_created_contact,
+    'visitorName', v_name,
+    'visitorPhone', v_phone,
+    'visitorStreet', v_street,
+    'visitorEmail', v_email,
+    'visitorCity', v_city,
+    'visitorState', v_state,
+    'visitorPostal', v_postal,
+    'market', v_market,
+    'trades', v_trades,
+    'companyName', v_company.name,
+    'companyEmail', coalesce(v_company.email, ''),
+    'companyPhone', coalesce(v_company.phone, ''),
+    'admins', coalesce((
+      select jsonb_agg(jsonb_build_object('name', m.name, 'email', m.email))
+      from public.team_members m
+      where m.company_id = v_chat.company_id
+        and m.role = 'company_admin'
+        and not m.locked
+        and (
+          not m.restricted
+          or not exists (
+            select 1
+            from public.team_members open_admin
+            where open_admin.company_id = v_chat.company_id
+              and open_admin.role = 'company_admin'
+              and not open_admin.locked
+              and not open_admin.restricted
+          )
+        )
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text) from public;
+grant execute on function public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text) to anon, authenticated;
 
 notify pgrst, 'reload schema';
 
@@ -17599,58 +22297,45 @@ begin
     from public.opportunities o
     where o.company_id = v_contact.company_id
       and o.primary_contact_id = v_contact.id
-      and o.stage not in ('lost', 'unqualified')
+      and o.stage <> 'lost'
     order by o.created_at desc
     limit 1;
   else
     v_opp_id := v_job.opportunity_id;
   end if;
 
-  begin
-    insert into public.messages (
-      company_id,
-      contact_id,
-      job_id,
-      opportunity_id,
-      direction,
-      phone,
-      body,
-      handle,
-      status,
-      media_url,
-      imessage_kind,
-      imessage_detail,
-      created_at,
-      created_by
-    ) values (
-      v_contact.company_id,
-      v_contact.id,
-      v_job.id,
-      v_opp_id,
-      'inbound',
-      coalesce(nullif(trim(p_from), ''), v_contact.phone),
-      v_body,
-      coalesce(p_handle, ''),
-      'received',
-      coalesce(p_media_url, ''),
-      coalesce(p_kind, ''),
-      coalesce(p_detail, ''),
-      v_created,
-      v_contact.name
-    )
-    returning * into v_message;
-  exception
-    when unique_violation then
-      select * into v_message
-      from public.messages
-      where company_id = v_contact.company_id
-        and handle = coalesce(p_handle, '')
-      limit 1;
-      if found then
-        return jsonb_build_object('ok', true, 'duplicate', true, 'id', v_message.id);
-      end if;
-      raise;
-  end;
+  insert into public.messages (
+    company_id,
+    contact_id,
+    job_id,
+    opportunity_id,
+    direction,
+    phone,
+    body,
+    handle,
+    status,
+    media_url,
+    imessage_kind,
+    imessage_detail,
+    created_at,
+    created_by
+  ) values (
+    v_contact.company_id,
+    v_contact.id,
+    v_job.id,
+    v_opp_id,
+    'inbound',
+    coalesce(nullif(trim(p_from), ''), v_contact.phone),
+    v_body,
+    coalesce(p_handle, ''),
+    'received',
+    coalesce(p_media_url, ''),
+    coalesce(p_kind, ''),
+    coalesce(p_detail, ''),
+    v_created,
+    v_contact.name
+  )
+  returning * into v_message;
 
   v_author := coalesce(nullif(trim(v_contact.name), ''), 'Homeowner');
   begin
@@ -17760,6 +22445,253 @@ revoke all on function public.apply_imessage_revision(uuid, text, text, text, te
 
 grant execute on function public.ingest_inbound_text(text, text, text, text, text, uuid, text, text) to anon, authenticated, service_role;
 grant execute on function public.apply_imessage_revision(uuid, text, text, text, text) to anon, authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261001160000_automation_reply_workflow.sql ==========
+-- Reply maps live in automations.trigger_config.workflow.
+-- After the opening actions, a run waits for yes, no, or silence.
+-- Inbound texts claim the newest wait for that phone. The hourly cron
+-- claims waits whose deadline has passed and runs the no-reply branch.
+
+drop function if exists public.automation_mark_run(uuid, text, text, text, text);
+
+create or replace function public.automation_mark_run(
+  p_id uuid,
+  p_status text,
+  p_delivery text default '',
+  p_error text default '',
+  p_preview text default '',
+  p_scheduled text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.automation_runs
+  set status = p_status,
+      delivery_status = coalesce(p_delivery, ''),
+      error_text = coalesce(p_error, ''),
+      rendered_preview = case when coalesce(p_preview, '') <> '' then p_preview else rendered_preview end,
+      scheduled_for = case
+        when coalesce(p_scheduled, '') <> '' then p_scheduled::timestamptz
+        else scheduled_for
+      end,
+      updated_at = now()
+  where id = p_id;
+  if p_status in ('sent', 'failed', 'waiting_reply') then
+    update public.automations
+    set last_fired_at = now(), updated_at = now()
+    where id = (select automation_id from public.automation_runs where id = p_id);
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.automation_mark_run(uuid, text, text, text, text, text) from public;
+grant execute on function public.automation_mark_run(uuid, text, text, text, text, text) to anon, authenticated;
+
+create or replace function public.automation_due_runs()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select jsonb_agg(to_jsonb(r) || jsonb_build_object(
+        'automation', to_jsonb(a),
+        'contact_phone', coalesce(c.phone, ''),
+        'contact_email', coalesce(c.email, ''),
+        'contact_name', coalesce(c.name, ''),
+        'owner_phone', coalesce(tm.phone, ''),
+        'owner_email', coalesce(tm.email, ''),
+        'owner_name', coalesce(tm.name, ''),
+        'owner_staff_id', coalesce(j.owner_staff_id::text, ''),
+        'job_name', coalesce(j.name, ''),
+        'job_code', coalesce(j.code, ''),
+        'job_city', coalesce(j.city, ''),
+        'job_street', coalesce(j.street, ''),
+        'job_state', coalesce(j.state, ''),
+        'job_postal', coalesce(j.postal_code, ''),
+        'job_status', coalesce(j.status::text, ''),
+        'contract_value', coalesce(j.contract_value, 0),
+        'opportunity_id', coalesce(j.opportunity_id::text, ''),
+        'opportunity_stage', coalesce(o.stage::text, ''),
+        'company_name', coalesce(co.name, ''),
+        'company_phone', coalesce(co.phone, ''),
+        'review_url', coalesce(gl.review_url, ''),
+        'staff', coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'id', s.id,
+            'name', s.name,
+            'phone', coalesce(s.phone, ''),
+            'email', coalesce(s.email, '')
+          ))
+          from public.team_members s
+          where s.company_id = r.company_id
+        ), '[]'::jsonb)
+      ))
+      from public.automation_runs r
+      join public.automations a on a.id = r.automation_id
+      left join public.jobs j on j.id = r.job_id
+      left join public.opportunities o on o.id = j.opportunity_id
+      left join public.contacts c on c.id = j.primary_contact_id
+      left join public.team_members tm on tm.id = j.owner_staff_id
+      left join public.companies co on co.id = r.company_id
+      left join lateral (
+        select review_url
+        from public.google_locations
+        where company_id = r.company_id
+        order by is_default desc, created_at
+        limit 1
+      ) gl on true
+      where r.status in ('scheduled', 'waiting_reply')
+        and r.dry_run = false
+        and r.scheduled_for is not null
+        and r.scheduled_for <= now()
+        and a.enabled = true
+      limit 50
+    ),
+    '[]'::jsonb
+  );
+$$;
+
+revoke all on function public.automation_due_runs() from public;
+grant execute on function public.automation_due_runs() to anon, authenticated;
+
+create or replace function public.automation_claim_wait(p_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  updated_id uuid;
+begin
+  update public.automation_runs
+  set status = 'running', updated_at = now()
+  where id = p_id
+    and status = 'waiting_reply'
+    and dry_run = false
+  returning id into updated_id;
+  if updated_id is null then
+    return jsonb_build_object('ok', false);
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.automation_claim_wait(uuid) from public;
+grant execute on function public.automation_claim_wait(uuid) to anon, authenticated;
+
+create or replace function public.automation_waiting_replies(p_company_id uuid, p_phone text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when length(right(regexp_replace(coalesce(p_phone, ''), '\D', '', 'g'), 10)) < 10 then '[]'::jsonb
+    else coalesce(
+      (
+        select jsonb_agg(item)
+        from (
+          select to_jsonb(r) || jsonb_build_object(
+            'automation', to_jsonb(a),
+            'contact_phone', coalesce(c.phone, ''),
+            'contact_email', coalesce(c.email, ''),
+            'contact_name', coalesce(c.name, ''),
+            'owner_phone', coalesce(tm.phone, ''),
+            'owner_email', coalesce(tm.email, ''),
+            'owner_name', coalesce(tm.name, ''),
+            'owner_staff_id', coalesce(j.owner_staff_id::text, ''),
+            'job_name', coalesce(j.name, ''),
+            'job_code', coalesce(j.code, ''),
+            'job_city', coalesce(j.city, ''),
+            'job_street', coalesce(j.street, ''),
+            'job_state', coalesce(j.state, ''),
+            'job_postal', coalesce(j.postal_code, ''),
+            'job_status', coalesce(j.status::text, ''),
+            'contract_value', coalesce(j.contract_value, 0),
+            'opportunity_id', coalesce(j.opportunity_id::text, ''),
+            'opportunity_stage', coalesce(o.stage::text, ''),
+            'company_name', coalesce(co.name, ''),
+            'company_phone', coalesce(co.phone, ''),
+            'review_url', coalesce(gl.review_url, ''),
+            'staff', coalesce((
+              select jsonb_agg(jsonb_build_object(
+                'id', s.id,
+                'name', s.name,
+                'phone', coalesce(s.phone, ''),
+                'email', coalesce(s.email, '')
+              ))
+              from public.team_members s
+              where s.company_id = r.company_id
+            ), '[]'::jsonb)
+          ) as item
+          from public.automation_runs r
+          join public.automations a on a.id = r.automation_id
+          left join public.jobs j on j.id = r.job_id
+          left join public.opportunities o on o.id = j.opportunity_id
+          left join public.contacts c on c.id = j.primary_contact_id
+          left join public.team_members tm on tm.id = j.owner_staff_id
+          left join public.companies co on co.id = r.company_id
+          left join lateral (
+            select review_url
+            from public.google_locations
+            where company_id = r.company_id
+            order by is_default desc, created_at
+            limit 1
+          ) gl on true
+          where r.company_id = p_company_id
+            and r.status = 'waiting_reply'
+            and r.dry_run = false
+            and a.enabled = true
+            and right(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g'), 10)
+              = right(regexp_replace(coalesce(p_phone, ''), '\D', '', 'g'), 10)
+          order by r.created_at desc
+          limit 1
+        ) newest
+      ),
+      '[]'::jsonb
+    )
+  end;
+$$;
+
+revoke all on function public.automation_waiting_replies(uuid, text) from public;
+grant execute on function public.automation_waiting_replies(uuid, text) to anon, authenticated;
+
+insert into public.automation_templates (
+  slug, name, description, trigger_kind, trigger_config, conditions, actions,
+  requires_confirmation, once_per_job, sort_order
+) values
+(
+  'yes-no-new-lead',
+  'Ask a new lead yes or no',
+  'Text a new lead. Yes creates a call task, no adds a note, and silence after a day creates a follow-up.',
+  'lead_created',
+  '{"workflow":{"enabled":true,"timeoutHours":24,"yes":[{"id":"y1","kind":"create_task","title":"They said yes — call {{contactName}}","dueInDays":0}],"no":[{"id":"n1","kind":"add_note","body":"{{contactName}} said no."}],"timeout":[{"id":"w1","kind":"create_task","title":"No reply from {{contactName}} — follow up","dueInDays":0}]}}'::jsonb,
+  '[]'::jsonb,
+  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{companyName}}. Are you looking for a roof estimate? Reply YES or NO."}]'::jsonb,
+  true,
+  true,
+  100
+)
+on conflict (slug) do update set
+  name = excluded.name,
+  description = excluded.description,
+  trigger_kind = excluded.trigger_kind,
+  trigger_config = excluded.trigger_config,
+  conditions = excluded.conditions,
+  actions = excluded.actions,
+  requires_confirmation = excluded.requires_confirmation,
+  once_per_job = excluded.once_per_job,
+  sort_order = excluded.sort_order;
 
 notify pgrst, 'reload schema';
 
@@ -18105,6 +23037,65 @@ grant execute on function public.website_chat_start(text, text) to anon, authent
 
 notify pgrst, 'reload schema';
 
+-- ========== 20261001170000_automation_flow_waits.sql ==========
+-- Waits between workflow steps. The run stores where it should resume.
+-- automation_mark_run can set that cursor and the next deadline.
+
+alter table public.automation_runs
+  add column if not exists workflow_cursor jsonb;
+
+drop function if exists public.automation_mark_run(uuid, text, text, text, text);
+drop function if exists public.automation_mark_run(uuid, text, text, text, text, text);
+
+create or replace function public.automation_mark_run(
+  p_id uuid,
+  p_status text,
+  p_delivery text default '',
+  p_error text default '',
+  p_preview text default '',
+  p_scheduled text default '',
+  p_cursor text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.automation_runs
+  set status = p_status,
+      delivery_status = coalesce(p_delivery, ''),
+      error_text = coalesce(p_error, ''),
+      rendered_preview = case when coalesce(p_preview, '') <> '' then p_preview else rendered_preview end,
+      scheduled_for = case
+        when coalesce(p_scheduled, '') <> '' then p_scheduled::timestamptz
+        else scheduled_for
+      end,
+      workflow_cursor = case
+        when p_cursor is null then workflow_cursor
+        when btrim(p_cursor) = '' then null
+        else p_cursor::jsonb
+      end,
+      updated_at = now()
+  where id = p_id;
+  if p_status in ('sent', 'failed', 'waiting_reply', 'scheduled') then
+    update public.automations
+    set last_fired_at = now(), updated_at = now()
+    where id = (select automation_id from public.automation_runs where id = p_id);
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.automation_mark_run(uuid, text, text, text, text, text, text) from public;
+grant execute on function public.automation_mark_run(uuid, text, text, text, text, text, text) to anon, authenticated;
+
+update public.automation_templates
+set trigger_config = '{"workflow":{"enabled":true,"steps":[{"id":"t1","kind":"action","action":{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{companyName}}. Are you looking for a roof estimate? Reply YES or NO."}}],"reply":{"amount":24,"unit":"hours","yes":[{"id":"y1","kind":"action","action":{"id":"y1","kind":"create_task","title":"They said yes — call {{contactName}}","dueInDays":0}}],"no":[{"id":"n1","kind":"action","action":{"id":"n1","kind":"add_note","body":"{{contactName}} said no."}}],"timeout":[{"id":"w1","kind":"action","action":{"id":"w1","kind":"create_task","title":"No reply from {{contactName}} — follow up","dueInDays":0}}]}}}'::jsonb
+where slug = 'yes-no-new-lead';
+
+notify pgrst, 'reload schema';
+
 -- ========== 20261001170000_website_chat_owner_inbox.sql ==========
 -- A personal website chat stays in that person's inbox.
 -- The office chat, with no person, stays visible to the company.
@@ -18222,2421 +23213,6 @@ revoke all on function public.website_chat_office_list() from public;
 revoke all on function public.website_chat_office_reply(uuid, text) from public;
 grant execute on function public.website_chat_office_list() to authenticated;
 grant execute on function public.website_chat_office_reply(uuid, text) to authenticated;
-
-notify pgrst, 'reload schema';
-
--- ========== 20260925120000_shared_estimate_files.sql ==========
--- Show estimate attachments on the homeowner share link.
--- The proposal payload includes file name, size, and storage location.
--- The estimate share token (or the second homeowner's token) can read those objects only.
-
-create or replace function public.shared_estimate(p_token text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  est public.estimates%rowtype;
-  company public.companies%rowtype;
-  contact_name text;
-  second_name text;
-  customer_name text;
-  work_market text;
-  v_token text;
-  v_role text;
-  v_owner text;
-begin
-  if p_token is null or length(trim(p_token)) < 6 then
-    return null;
-  end if;
-  v_token := trim(p_token);
-  select * into est
-  from public.estimates
-  where share_token = v_token
-     or (second_share_token <> '' and second_share_token = v_token)
-  limit 1;
-  if not found then
-    return null;
-  end if;
-
-  if est.second_contact_id is not null
-     and est.second_share_token <> ''
-     and est.second_share_token = v_token
-     and est.share_token is distinct from v_token then
-    v_role := 'second';
-  else
-    v_role := 'primary';
-  end if;
-
-  if est.status = 'sent' then
-    update public.estimates set status = 'viewed' where id = est.id;
-    est.status := 'viewed';
-  end if;
-
-  if est.status in ('sent', 'viewed', 'accepted')
-     and (est.owner_signed_at is null or coalesce(est.owner_signed_name, '') = '') then
-    v_owner := coalesce(
-      nullif(est.owner_signed_name, ''),
-      (
-        select tm.name
-        from public.jobs j
-        join public.team_members tm on tm.id = j.owner_staff_id
-        where j.id = est.job_id
-        limit 1
-      ),
-      (
-        select tm.name
-        from public.opportunities o
-        join public.team_members tm on tm.id = o.owner_staff_id
-        where o.id = est.opportunity_id
-        limit 1
-      ),
-      (select c.name from public.companies c where c.id = est.company_id),
-      'Contractor'
-    );
-    update public.estimates
-    set
-      owner_signed_at = coalesce(owner_signed_at, sent_at, now()),
-      owner_signed_name = coalesce(nullif(owner_signed_name, ''), v_owner)
-    where id = est.id
-    returning * into est;
-  end if;
-
-  select * into company from public.companies where id = est.company_id;
-  select name into contact_name from public.contacts where id = est.contact_id;
-  select name into second_name from public.contacts where id = est.second_contact_id;
-  customer_name := coalesce(contact_name, 'Homeowner');
-  if second_name is not null and second_name <> '' and second_name is distinct from contact_name then
-    customer_name := customer_name || ' and ' || second_name;
-  end if;
-  select coalesce(
-    (select nullif(j.market, '') from public.jobs j where j.id = est.job_id),
-    (select nullif(o.market, '') from public.opportunities o where o.id = est.opportunity_id),
-    'residential'
-  ) into work_market;
-  return jsonb_build_object(
-    'customer', customer_name,
-    'primaryCustomer', coalesce(contact_name, 'Homeowner'),
-    'secondCustomer', second_name,
-    'viewerSigner', v_role,
-    'market', work_market,
-    'company', jsonb_build_object(
-      'name', coalesce(company.name, ''),
-      'slug', coalesce(company.slug, ''),
-      'phone', coalesce(company.phone, ''),
-      'email', coalesce(company.email, ''),
-      'website', coalesce(company.website, ''),
-      'street', coalesce(company.street, ''),
-      'city', coalesce(company.city, ''),
-      'state', coalesce(company.state, ''),
-      'postalCode', coalesce(company.postal_code, ''),
-      'licenseNumber', coalesce(company.license_number, ''),
-      'logoUrl', coalesce(company.logo_url, ''),
-      'paymentVenmo', coalesce(company.payment_venmo, ''),
-      'paymentZelle', coalesce(company.payment_zelle, ''),
-      'paymentCashapp', coalesce(company.payment_cashapp, ''),
-      'paymentPaypal', coalesce(company.payment_paypal, ''),
-      'paymentNote', coalesce(company.payment_note, '')
-    ),
-    'projectManager', public.document_project_manager(est.company_id, est.job_id, est.opportunity_id),
-    'estimate', jsonb_build_object(
-      'id', est.id,
-      'number', est.number,
-      'name', est.name,
-      'clientId', est.client_id,
-      'opportunityId', est.opportunity_id,
-      'jobId', est.job_id,
-      'contactId', est.contact_id,
-      'secondContactId', est.second_contact_id,
-      'status', est.status,
-      'notes', coalesce(est.notes, ''),
-      'validUntil', est.valid_until,
-      'sentAt', est.sent_at,
-      'acceptedAt', est.accepted_at,
-      'secondAcceptedAt', est.second_accepted_at,
-      'ownerSignedAt', est.owner_signed_at,
-      'ownerSignedName', est.owner_signed_name,
-      'createdAt', est.created_at,
-      'taxRate', case when work_market = 'commercial' then est.tax_rate else 0 end,
-      'discountKind', est.discount_kind,
-      'discountValue', est.discount_value,
-      'depositKind', est.deposit_kind,
-      'depositValue', est.deposit_value,
-      'marginPercent', coalesce(est.margin_percent, 0),
-      'intro', est.intro,
-      'terms', est.terms,
-      'street', est.street,
-      'city', est.city,
-      'state', est.state,
-      'postalCode', est.postal_code,
-      'shareToken', est.share_token,
-      'secondShareToken', est.second_share_token,
-      'signatureName', coalesce(est.signature_name, ''),
-      'signatureImage', coalesce(est.signature_image, ''),
-      'secondSignatureName', coalesce(est.second_signature_name, ''),
-      'secondSignatureImage', coalesce(est.second_signature_image, ''),
-      'subtotalOverride', est.subtotal_override,
-      'hideLinePrices', coalesce(est.hide_line_prices, false),
-      'packageMode', coalesce(est.package_mode, ''),
-      'selectedPackage', coalesce(est.selected_package, 'better')
-    ),
-    'lines', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', line.id,
-        'estimateId', line.estimate_id,
-        'catalogItemId', line.catalog_item_id,
-        'title', line.title,
-        'description', line.description,
-        'quantity', line.quantity,
-        'unit', line.unit,
-        'unitCost', line.unit_cost,
-        'sortOrder', line.sort_order,
-        'groupName', line.group_name,
-        'optional', line.optional,
-        'selected', line.selected,
-        'taxable', line.taxable,
-        'package', coalesce(line.package, ''),
-        'photoIds', coalesce(line.photo_ids, '{}'::uuid[]),
-        'photos', (
-          select coalesce(jsonb_agg(
-            jsonb_build_object(
-              'id', photo.id,
-              'imageUrl', photo.image_url,
-              'caption', coalesce(photo.caption, '')
-            ) order by ord.ord
-          ), '[]'::jsonb)
-          from unnest(coalesce(line.photo_ids, '{}'::uuid[])) with ordinality as ord(id, ord)
-          join public.job_photos photo on photo.id = ord.id
-        )
-      ) order by line.sort_order)
-      from public.estimate_lines line
-      where line.estimate_id = est.id
-    ), '[]'::jsonb),
-    'payments', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', payment.id,
-        'invoiceId', payment.invoice_id,
-        'jobId', payment.job_id,
-        'estimateId', payment.estimate_id,
-        'amount', payment.amount,
-        'method', payment.method,
-        'paidAt', payment.paid_at,
-        'reference', payment.reference,
-        'postingStatus', payment.posting_status
-      ) order by payment.paid_at)
-      from public.payments payment
-      where payment.estimate_id = est.id
-        and payment.posting_status in ('pending', 'posted')
-    ), '[]'::jsonb),
-    'files', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', attachment.id,
-        'name', attachment.name,
-        'mimeType', coalesce(attachment.mime_type, ''),
-        'sizeBytes', coalesce(attachment.size_bytes, 0),
-        'url', coalesce(attachment.url, ''),
-        'storagePath', coalesce(attachment.storage_path, ''),
-        'createdAt', attachment.created_at
-      ) order by attachment.created_at)
-      from public.estimate_files attachment
-      where attachment.estimate_id = est.id
-        and attachment.company_id = est.company_id
-    ), '[]'::jsonb)
-  );
-end;
-$$;
-
-
-revoke all on function public.shared_estimate(text) from public;
-grant execute on function public.shared_estimate(text) to anon, authenticated;
-
-create or replace function public.storage_share_access(p_token text, p_path text)
-returns boolean
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  token text := trim(coalesce(p_token, ''));
-  path text := trim(both '/' from coalesce(p_path, ''));
-  parts text[];
-  company_id uuid;
-  kind text;
-  job_id uuid;
-  path_job text;
-  file_name text;
-  kindless text;
-  ok boolean := false;
-begin
-  if length(token) < 6 or path = '' or position('..' in path) > 0 then
-    return false;
-  end if;
-
-  parts := string_to_array(path, '/');
-  if array_length(parts, 1) < 3 then
-    return false;
-  end if;
-
-  -- Canonical: {companyId}/{kind}/…
-  if parts[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
-    company_id := parts[1]::uuid;
-    kind := parts[2];
-    path_job := parts[3];
-  -- Legacy: {kind}/{companyId}/…
-  elsif parts[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
-    kind := parts[1];
-    company_id := parts[2]::uuid;
-    path_job := parts[3];
-  else
-    return false;
-  end if;
-
-  if kind = 'company-assets' then
-    return true;
-  end if;
-
-  -- Estimate share (including the second homeowner link) unlocks that estimate's attachments only.
-  if kind = 'estimate-files' then
-    if array_length(parts, 1) < 4 then
-      return false;
-    end if;
-    if parts[3] !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
-      return false;
-    end if;
-    file_name := parts[array_length(parts, 1)];
-    if file_name is null or file_name = '' then
-      return false;
-    end if;
-    kindless := company_id::text || '/' || array_to_string(parts[3:array_length(parts, 1)], '/');
-    select true into ok
-    from public.estimate_files attachment
-    join public.estimates estimate on estimate.id = attachment.estimate_id
-    where estimate.company_id = company_id
-      and estimate.id = parts[3]::uuid
-      and (
-        estimate.share_token = token
-        or coalesce(estimate.second_share_token, '') = token
-      )
-      and (
-        trim(both '/' from coalesce(attachment.storage_path, '')) = path
-        or trim(both '/' from coalesce(attachment.storage_path, '')) = kindless
-        or right(
-          trim(both '/' from coalesce(attachment.storage_path, '')),
-          length(parts[3] || '/' || file_name)
-        ) = parts[3] || '/' || file_name
-      )
-    limit 1;
-    return coalesce(ok, false);
-  end if;
-
-  if kind not in ('job-files', 'job-photos') then
-    return false;
-  end if;
-
-  -- Explicit file share: exact storage path.
-  select true into ok
-  from public.job_files f
-  where f.share_token = token
-    and f.storage_path = path
-  limit 1;
-  if coalesce(ok, false) then
-    return true;
-  end if;
-
-  -- Document share: estimate / invoice / page token unlocks that job's photos & files.
-  select e.job_id into job_id
-  from public.estimates e
-  where e.company_id = company_id
-    and (
-      e.share_token = token
-      or coalesce(e.second_share_token, '') = token
-    )
-  limit 1;
-
-  if job_id is null then
-    select i.job_id into job_id
-    from public.invoices i
-    where i.company_id = company_id
-      and i.share_token = token
-    limit 1;
-  end if;
-
-  if job_id is null then
-    select r.job_id into job_id
-    from public.photo_reports r
-    where r.company_id = company_id
-      and r.share_token = token
-    limit 1;
-  end if;
-
-  if job_id is null then
-    return false;
-  end if;
-
-  if path_job = job_id::text then
-    return true;
-  end if;
-
-  if kind = 'job-photos' then
-    file_name := parts[array_length(parts, 1)];
-    kindless := company_id::text || '/' || array_to_string(parts[3:array_length(parts, 1)], '/');
-    select true into ok
-    from public.job_photos p
-    where p.job_id = job_id
-      and p.deleted_at is null
-      and (
-        coalesce(p.storage_path, '') = path
-        or coalesce(p.storage_path, '') = kindless
-        or coalesce(p.image_url, '') ilike '%' || file_name || '%'
-      )
-    limit 1;
-    return coalesce(ok, false);
-  end if;
-
-  return false;
-end;
-$$;
-
-revoke all on function public.storage_share_access(text, text) from public;
-grant execute on function public.storage_share_access(text, text) to anon, authenticated;
-
--- ========== 20260930120000_qbwc_job_bill_chart_accounts.sql ==========
--- Job expenses are vendor bills on Customer:Job, posted to the numbered chart
--- accounts (Construction Materials Costs, Subcontractors Expense, …). They must
--- not land on stray expense accounts such as "Job materials" or "Subcontractors".
---
--- Account names stay in sync with src/lib/qbwc/accounts.ts.
-
-alter table public.qbwc_sessions
-  add column if not exists resolved_account_list_id text not null default '';
-
-create or replace function public.qbwc_expense_payload(p_expense uuid)
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = public
-as $$
-declare
-  exp public.expenses%rowtype;
-  job public.jobs%rowtype;
-  company public.companies%rowtype;
-  conn public.qbwc_connectors%rowtype;
-  v_customer text;
-  v_phone text;
-  v_account text;
-  v_account_number text;
-  v_pay text;
-  v_pay_account text;
-  v_has_job boolean;
-  v_job_code text;
-  v_replace text;
-  v_replace_kind text;
-begin
-  select * into exp from public.expenses where id = p_expense;
-  if not found then
-    return null;
-  end if;
-  select * into job from public.jobs where id = exp.job_id;
-  select * into company from public.companies where id = exp.company_id;
-  select * into conn from public.qbwc_connectors where company_id = exp.company_id;
-
-  v_has_job := job.id is not null;
-  v_job_code := case
-    when not v_has_job then ''
-    else coalesce(nullif(trim(job.code), ''), nullif(trim(job.name), ''), 'Job')
-  end;
-
-  v_account := case exp.account
-    when 'materials' then 'Construction Materials Costs'
-    when 'subcontractors' then 'Subcontractors Expense'
-    when 'equipment_rental' then 'Equipment Rental for Jobs'
-    when 'dumpsters' then 'Other Construction Costs'
-    when 'permits' then 'Business Licenses and Permits'
-    when 'labor' then 'Payroll Expenses'
-    when 'fuel' then 'Auto and Truck Expenses'
-    when 'office' then 'Office Supplies'
-    when 'insurance' then 'Insurance Expense'
-    else 'Other Construction Costs'
-  end;
-  v_account_number := case exp.account
-    when 'materials' then '50400'
-    when 'subcontractors' then '53600'
-    when 'equipment_rental' then '50800'
-    when 'dumpsters' then '51900'
-    when 'permits' then '61000'
-    when 'labor' then '66000'
-    when 'fuel' then '60100'
-    when 'office' then '64900'
-    when 'insurance' then '63300'
-    else '51900'
-  end;
-  v_pay := case when exp.method = 'credit_card' then 'credit_card' else 'bill' end;
-  v_pay_account := case
-    when v_pay = 'credit_card' then coalesce(nullif(trim(conn.cc_account_name), ''), 'Credit Card')
-    else 'Accounts Payable'
-  end;
-  v_replace := case
-    when v_pay = 'bill' and coalesce(exp.qb_txn_id, '') <> ''
-      and coalesce(exp.qb_txn_kind, '') in ('', 'check', 'bill')
-    then exp.qb_txn_id
-    else ''
-  end;
-  v_replace_kind := case
-    when v_replace = '' then ''
-    when exp.qb_txn_kind = 'bill' then 'bill'
-    else 'check'
-  end;
-
-  if v_has_job then
-    v_customer := coalesce(
-      (select name from public.clients where id = (
-        select client_id from public.invoices where job_id = job.id and client_id is not null limit 1
-      )),
-      (select name from public.contacts where id = job.primary_contact_id),
-      (select c.name
-         from public.opportunities o
-         join public.contacts c on c.id = o.primary_contact_id
-        where o.id = job.opportunity_id),
-      (select name from public.clients where id = (
-        select client_id from public.opportunities where id = job.opportunity_id
-      )),
-      'Homeowner'
-    );
-  else
-    v_customer := '';
-  end if;
-  v_phone := coalesce(
-    (select phone from public.contacts where id = job.primary_contact_id),
-    company.phone,
-    ''
-  );
-
-  return jsonb_build_object(
-    'kind', 'expense',
-    'expenseId', exp.id,
-    'number', exp.number,
-    'invoiceNumber', coalesce(exp.invoice_number, ''),
-    'vendor', exp.vendor,
-    'accountName', v_account,
-    'accountNumber', v_account_number,
-    'amount', exp.amount,
-    'payWith', v_pay,
-    'txnDate', exp.incurred_at,
-    'memo', coalesce(exp.memo, ''),
-    'payAccount', v_pay_account,
-    'customerName', v_customer,
-    'jobId', job.id,
-    'jobCode', v_job_code,
-    'jobName', coalesce(job.name, ''),
-    'street', coalesce(job.street, ''),
-    'city', coalesce(job.city, ''),
-    'state', coalesce(job.state, ''),
-    'postalCode', coalesce(job.postal_code, ''),
-    'phone', coalesce(v_phone, ''),
-    'hasJob', v_has_job,
-    'replaceTxnId', v_replace,
-    'replaceTxnKind', v_replace_kind
-  );
-end;
-$$;
-
-create or replace function public.qbwc_next_work(p_ticket uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  sess public.qbwc_sessions%rowtype;
-  conn public.qbwc_connectors%rowtype;
-  v_invoice uuid;
-  v_expense uuid;
-  v_payment uuid;
-  v_payload jsonb;
-  v_stale boolean;
-begin
-  select * into sess from public.qbwc_sessions where ticket = p_ticket;
-  if not found then
-    return jsonb_build_object('ok', false, 'reason', 'ticket');
-  end if;
-
-  if sess.vendor_sync
-     and sess.invoice_id is null
-     and sess.expense_id is null
-     and sess.payment_id is null then
-    return jsonb_build_object(
-      'ok', true,
-      'done', false,
-      'ticket', sess.ticket,
-      'step', 'vendor_list_query',
-      'work', jsonb_build_object(
-        'kind', 'vendor_sync',
-        'iteratorId', coalesce(sess.vendor_iterator_id, '')
-      )
-    );
-  end if;
-
-  if sess.invoice_id is null and sess.expense_id is null and sess.payment_id is null then
-    select * into conn from public.qbwc_connectors where company_id = sess.company_id;
-    v_stale := conn.company_id is not null and (
-      coalesce(conn.vendor_sync_requested, true)
-      or conn.vendors_synced_at is null
-      or conn.vendors_synced_at < now() - interval '20 hours'
-    );
-    if v_stale then
-      update public.qbwc_sessions
-      set vendor_sync = true, vendor_iterator_id = '', vendor_sync_started_at = now(),
-          step = 'vendor_list_query', last_error = '',
-          resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
-          resolved_account_list_id = '',
-          updated_at = now()
-      where ticket = p_ticket
-      returning * into sess;
-      return jsonb_build_object(
-        'ok', true,
-        'done', false,
-        'ticket', sess.ticket,
-        'step', 'vendor_list_query',
-        'work', jsonb_build_object('kind', 'vendor_sync', 'iteratorId', '')
-      );
-    end if;
-
-    v_invoice := public.qbwc_pick_invoice(sess.company_id);
-    if v_invoice is not null then
-      update public.qbwc_sessions
-      set invoice_id = v_invoice, expense_id = null, payment_id = null,
-          step = 'customer_query', last_error = '',
-          resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
-          resolved_account_list_id = '',
-          updated_at = now()
-      where ticket = p_ticket
-      returning * into sess;
-    else
-      v_expense := public.qbwc_pick_expense(sess.company_id);
-      if v_expense is not null then
-        update public.qbwc_sessions
-        set expense_id = v_expense, invoice_id = null, payment_id = null,
-            step = 'vendor_query', last_error = '',
-            resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
-            resolved_account_list_id = '',
-            updated_at = now()
-        where ticket = p_ticket
-        returning * into sess;
-      else
-        v_payment := public.qbwc_pick_payment(sess.company_id);
-        if v_payment is not null then
-          update public.qbwc_sessions
-          set payment_id = v_payment, invoice_id = null, expense_id = null,
-              step = 'customer_query', last_error = '',
-              resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
-              resolved_account_list_id = '',
-              updated_at = now()
-          where ticket = p_ticket
-          returning * into sess;
-        else
-          return jsonb_build_object('ok', true, 'done', true);
-        end if;
-      end if;
-    end if;
-  end if;
-
-  if sess.invoice_id is not null then
-    v_payload := public.qbwc_invoice_payload(sess.invoice_id);
-  elsif sess.expense_id is not null then
-    v_payload := public.qbwc_expense_payload(sess.expense_id);
-  else
-    v_payload := public.qbwc_payment_payload(sess.payment_id);
-  end if;
-
-  if v_payload is null then
-    update public.qbwc_sessions
-    set invoice_id = null, expense_id = null, payment_id = null,
-        step = 'customer_query',
-        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
-        resolved_account_list_id = '',
-        updated_at = now()
-    where ticket = p_ticket;
-    return jsonb_build_object('ok', true, 'done', true);
-  end if;
-
-  if coalesce(sess.resolved_customer, '') <> '' then
-    v_payload := jsonb_set(v_payload, '{customerName}', to_jsonb(sess.resolved_customer));
-  end if;
-  if coalesce(sess.resolved_customer_list_id, '') <> '' then
-    v_payload := v_payload || jsonb_build_object('customerListId', sess.resolved_customer_list_id);
-  end if;
-  if coalesce(sess.resolved_job_list_id, '') <> '' then
-    v_payload := v_payload || jsonb_build_object('jobListId', sess.resolved_job_list_id);
-  end if;
-  if coalesce(sess.resolved_account_list_id, '') <> '' then
-    v_payload := v_payload || jsonb_build_object('accountListId', sess.resolved_account_list_id);
-  end if;
-
-  return jsonb_build_object(
-    'ok', true,
-    'done', false,
-    'ticket', sess.ticket,
-    'step', sess.step,
-    'work', v_payload
-  );
-end;
-$$;
-
-drop function if exists public.qbwc_apply_response(uuid, text, text, text, text);
-drop function if exists public.qbwc_apply_response(uuid, text, text, text, text, text, text, text);
-
-create or replace function public.qbwc_apply_response(
-  p_ticket uuid,
-  p_action text,
-  p_next_step text default '',
-  p_txn_id text default '',
-  p_error text default '',
-  p_customer_name text default '',
-  p_customer_list_id text default '',
-  p_job_list_id text default '',
-  p_account_list_id text default ''
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  sess public.qbwc_sessions%rowtype;
-begin
-  select * into sess from public.qbwc_sessions where ticket = p_ticket;
-  if not found then
-    return jsonb_build_object('ok', false, 'reason', 'ticket');
-  end if;
-
-  if p_action = 'next' and coalesce(p_next_step, '') <> '' then
-    update public.qbwc_sessions
-    set step = p_next_step,
-        last_error = '',
-        resolved_customer = case
-          when coalesce(p_customer_name, '') <> '' then p_customer_name
-          else resolved_customer
-        end,
-        resolved_customer_list_id = case
-          when coalesce(p_customer_list_id, '') <> '' then p_customer_list_id
-          else resolved_customer_list_id
-        end,
-        resolved_job_list_id = case
-          when coalesce(p_job_list_id, '') <> '' then p_job_list_id
-          else resolved_job_list_id
-        end,
-        resolved_account_list_id = case
-          when coalesce(p_account_list_id, '') <> '' then p_account_list_id
-          else resolved_account_list_id
-        end,
-        updated_at = now()
-    where ticket = p_ticket;
-    return jsonb_build_object('ok', true);
-  end if;
-
-  if p_action = 'complete' then
-    if sess.invoice_id is not null then
-      update public.invoices
-      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
-      where id = sess.invoice_id;
-    elsif sess.expense_id is not null then
-      update public.expenses
-      set qb_status = 'entered',
-          qb_txn_id = coalesce(p_txn_id, ''),
-          qb_txn_kind = case
-            when method = 'credit_card' then 'credit_card'
-            else 'bill'
-          end
-      where id = sess.expense_id;
-    elsif sess.payment_id is not null then
-      update public.payments
-      set qb_status = 'entered', qb_txn_id = coalesce(p_txn_id, '')
-      where id = sess.payment_id;
-    else
-      return jsonb_build_object('ok', false, 'reason', 'action');
-    end if;
-    update public.qbwc_sessions
-    set invoice_id = null, expense_id = null, payment_id = null,
-        step = 'customer_query', last_error = '',
-        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
-        resolved_account_list_id = '',
-        updated_at = now()
-    where ticket = p_ticket;
-    update public.qbwc_connectors
-    set last_error = '', updated_at = now()
-    where company_id = sess.company_id;
-    return jsonb_build_object('ok', true);
-  end if;
-
-  if p_action = 'fail' then
-    if sess.invoice_id is not null then
-      update public.invoices set qb_status = 'error' where id = sess.invoice_id;
-    end if;
-    if sess.expense_id is not null then
-      update public.expenses
-      set qb_status = case
-            when coalesce(p_txn_id, '') <> '' then 'queued'
-            else 'error'
-          end,
-          qb_txn_id = case
-            when coalesce(p_txn_id, '') <> '' then p_txn_id
-            else qb_txn_id
-          end,
-          qb_txn_kind = case
-            when coalesce(p_txn_id, '') <> '' then
-              case when method = 'credit_card' then 'credit_card' else 'bill' end
-            else qb_txn_kind
-          end
-      where id = sess.expense_id;
-    end if;
-    if sess.payment_id is not null then
-      update public.payments set qb_status = 'error' where id = sess.payment_id;
-    end if;
-    update public.qbwc_sessions
-    set last_error = coalesce(p_error, 'QuickBooks rejected the request'),
-        invoice_id = null, expense_id = null, payment_id = null,
-        step = 'customer_query',
-        resolved_customer = '', resolved_customer_list_id = '', resolved_job_list_id = '',
-        resolved_account_list_id = '',
-        updated_at = now()
-    where ticket = p_ticket;
-    update public.qbwc_connectors
-    set last_error = coalesce(p_error, 'QuickBooks rejected the request'), updated_at = now()
-    where company_id = sess.company_id;
-    return jsonb_build_object('ok', true);
-  end if;
-
-  return jsonb_build_object('ok', false, 'reason', 'action');
-end;
-$$;
-
-revoke all on function public.qbwc_apply_response(uuid, text, text, text, text, text, text, text, text) from public;
-grant execute on function public.qbwc_apply_response(uuid, text, text, text, text, text, text, text, text) to anon, authenticated;
-
--- Job bills already in A/P were filed on a chart account without Customer:Job.
--- Queue them so the connector voids the bill and posts it on the job.
-update public.expenses
-set qb_status = 'queued'
-where job_id is not null
-  and method is distinct from 'credit_card'
-  and qb_status = 'entered'
-  and coalesce(qb_txn_id, '') <> '';
-
--- ========== 20260930160000_job_projected_margin.sql ==========
--- Optional average margin on a job. When set, projected profit is this percent of
--- projected income instead of estimate line costs and forecasted expenses.
-
-alter table public.jobs
-  add column if not exists projected_margin_percent numeric(8, 2);
-
-alter table public.jobs drop constraint if exists jobs_projected_margin_percent_check;
-alter table public.jobs
-  add constraint jobs_projected_margin_percent_check
-  check (
-    projected_margin_percent is null
-    or (projected_margin_percent >= -100 and projected_margin_percent <= 100)
-  );
-
-comment on column public.jobs.projected_margin_percent is
-  'When set, job projected profit uses this net margin percent of projected income.';
-
--- ========== 20261001140000_job_trades.sql ==========
--- Trades involved on a job: fencing, roofing, gutters, siding, flooring, other.
-
-alter table public.jobs
-  add column if not exists trades text[] not null default '{}';
-
-notify pgrst, 'reload schema';
-
--- ========== 20261001120000_automation_lead_triggers.sql ==========
--- New lead, assignment, and appointment automations.
--- Office actions queue immediately. Website chat, missed calls, and other
--- server-side leads are picked up by the hourly automations cron.
-
-insert into public.automation_templates (
-  slug, name, description, trigger_kind, trigger_config, conditions, actions,
-  requires_confirmation, once_per_job, sort_order
-) values
-(
-  'call-new-lead',
-  'Call a new lead',
-  'When a lead is opened — in the office, from the website, or from a missed call — add a call task.',
-  'lead_created',
-  '{}'::jsonb,
-  '[]'::jsonb,
-  '[{"id":"t1","kind":"create_task","title":"Call {{contactName}} about {{jobCode}}","dueInDays":0}]'::jsonb,
-  false,
-  true,
-  60
-),
-(
-  'lead-assigned',
-  'Text the owner when a lead is assigned',
-  'When a lead moves to someone, text that job owner.',
-  'lead_assigned',
-  '{}'::jsonb,
-  '[]'::jsonb,
-  '[{"id":"t1","kind":"notify_staff","to":"rep","body":"{{jobCode}} {{contactName}} is on your book. {{jobCity}}"}]'::jsonb,
-  false,
-  true,
-  70
-),
-(
-  'appointment-booked',
-  'Confirm when an appointment is booked',
-  'When a visit is put on the calendar, text the customer that it is set.',
-  'appointment_scheduled',
-  '{}'::jsonb,
-  '[]'::jsonb,
-  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{staffName}} with {{companyName}}. You are on the calendar for {{jobName}}. Text us if you need to move it."}]'::jsonb,
-  true,
-  false,
-  80
-),
-(
-  'lead-next-day',
-  'Follow up the day after a new lead',
-  'One day after a lead is opened, text the customer and add a call task.',
-  'lead_created_after_days',
-  '{"days":1}'::jsonb,
-  '[]'::jsonb,
-  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{staffName}} with {{companyName}}. Wanted to make sure we got you the info on {{jobName}}. Call or text {{companyPhone}}."},{"id":"t2","kind":"create_task","title":"Follow up with {{contactName}} on {{jobCode}}","dueInDays":0}]'::jsonb,
-  true,
-  true,
-  90
-)
-on conflict (slug) do update set
-  name = excluded.name,
-  description = excluded.description,
-  trigger_kind = excluded.trigger_kind,
-  trigger_config = excluded.trigger_config,
-  conditions = excluded.conditions,
-  actions = excluded.actions,
-  requires_confirmation = excluded.requires_confirmation,
-  once_per_job = excluded.once_per_job,
-  sort_order = excluded.sort_order;
-
-create or replace function public.automation_inbound_matches()
-returns jsonb
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce(
-    (
-      select jsonb_agg(item)
-      from (
-        select jsonb_build_object(
-          'automation', to_jsonb(a),
-          'company_id', o.company_id,
-          'job_id', j.id,
-          'event_id', '',
-          'due_at', case
-            when a.trigger_kind = 'lead_created_after_days'
-              then o.created_at + make_interval(days => greatest(coalesce((a.trigger_config->>'days')::int, 1), 1))
-            else now()
-          end,
-          'opportunity_id', o.id,
-          'opportunity_stage', coalesce(o.stage::text, ''),
-          'opportunity_lead_source', coalesce(o.lead_source, ''),
-          'contact_phone', coalesce(c.phone, ''),
-          'contact_email', coalesce(c.email, ''),
-          'contact_name', coalesce(c.name, ''),
-          'owner_phone', coalesce(tm.phone, ''),
-          'owner_email', coalesce(tm.email, ''),
-          'owner_name', coalesce(tm.name, ''),
-          'owner_staff_id', coalesce(j.owner_staff_id::text, o.owner_staff_id::text, ''),
-          'job_name', coalesce(j.name, o.name, ''),
-          'job_code', coalesce(j.code, ''),
-          'job_city', coalesce(nullif(j.city, ''), o.city, ''),
-          'job_state', coalesce(nullif(j.state, ''), o.state, ''),
-          'job_status', coalesce(j.status::text, ''),
-          'job_project_type', coalesce(j.project_type::text, o.project_type::text, ''),
-          'job_market', coalesce(nullif(j.market, ''), o.market, ''),
-          'job_lead_source', coalesce(nullif(j.lead_source, ''), o.lead_source, ''),
-          'company_name', coalesce(co.name, ''),
-          'company_phone', coalesce(co.phone, '')
-        ) as item
-        from public.automations a
-        join public.opportunities o on o.company_id = a.company_id
-        join lateral (
-          select *
-          from public.jobs j
-          where j.opportunity_id = o.id
-            and j.deleted_at is null
-          order by j.created_at
-          limit 1
-        ) j on true
-        left join public.contacts c on c.id = coalesce(j.primary_contact_id, o.primary_contact_id)
-        left join public.team_members tm on tm.id = coalesce(j.owner_staff_id, o.owner_staff_id)
-        left join public.companies co on co.id = a.company_id
-        where a.enabled = true
-          and (
-            (
-              a.trigger_kind = 'lead_created'
-              and o.created_at > now() - interval '6 hours'
-            )
-            or (
-              a.trigger_kind = 'lead_created_after_days'
-              and o.created_at + make_interval(days => greatest(coalesce((a.trigger_config->>'days')::int, 1), 1)) <= now()
-              and o.created_at + make_interval(days => greatest(coalesce((a.trigger_config->>'days')::int, 1), 1))
-                > now() - interval '6 hours'
-            )
-          )
-          and not exists (
-            select 1
-            from public.automation_runs r
-            where r.automation_id = a.id
-              and r.job_id = j.id
-              and r.dry_run = false
-              and r.status not in ('skipped', 'failed')
-          )
-
-        union all
-
-        select jsonb_build_object(
-          'automation', to_jsonb(a),
-          'company_id', e.company_id,
-          'job_id', j.id,
-          'event_id', e.id,
-          'due_at', now(),
-          'event_title', coalesce(e.title, ''),
-          'opportunity_id', coalesce(e.opportunity_id, j.opportunity_id),
-          'opportunity_stage', coalesce(o.stage::text, ''),
-          'opportunity_lead_source', coalesce(o.lead_source, ''),
-          'contact_phone', coalesce(c.phone, ''),
-          'contact_email', coalesce(c.email, ''),
-          'contact_name', coalesce(c.name, ''),
-          'owner_phone', coalesce(tm.phone, ''),
-          'owner_email', coalesce(tm.email, ''),
-          'owner_name', coalesce(tm.name, ''),
-          'owner_staff_id', coalesce(j.owner_staff_id::text, ''),
-          'job_name', coalesce(j.name, e.title, ''),
-          'job_code', coalesce(j.code, ''),
-          'job_city', coalesce(j.city, ''),
-          'job_state', coalesce(j.state, ''),
-          'job_status', coalesce(j.status::text, ''),
-          'job_project_type', coalesce(j.project_type::text, ''),
-          'job_market', coalesce(j.market, ''),
-          'job_lead_source', coalesce(j.lead_source, ''),
-          'company_name', coalesce(co.name, ''),
-          'company_phone', coalesce(co.phone, '')
-        ) as item
-        from public.automations a
-        join public.schedule_events e on e.company_id = a.company_id
-        join lateral (
-          select *
-          from public.jobs j
-          where j.deleted_at is null
-            and (
-              j.id = e.job_id
-              or (
-                e.job_id is null
-                and e.opportunity_id is not null
-                and j.opportunity_id = e.opportunity_id
-              )
-            )
-          order by case when j.id = e.job_id then 0 else 1 end, j.created_at
-          limit 1
-        ) j on true
-        left join public.opportunities o on o.id = coalesce(e.opportunity_id, j.opportunity_id)
-        left join public.contacts c on c.id = j.primary_contact_id
-        left join public.team_members tm on tm.id = j.owner_staff_id
-        left join public.companies co on co.id = a.company_id
-        where a.enabled = true
-          and a.trigger_kind = 'appointment_scheduled'
-          and e.created_at > now() - interval '6 hours'
-          and not exists (
-            select 1
-            from public.automation_runs r
-            where r.automation_id = a.id
-              and r.dry_run = false
-              and r.status not in ('skipped', 'failed')
-              and (
-                r.event_id = e.id
-                or (a.once_per_job and r.job_id = j.id)
-              )
-          )
-        limit 50
-      ) matches
-    ),
-    '[]'::jsonb
-  );
-$$;
-
-revoke all on function public.automation_inbound_matches() from public;
-grant execute on function public.automation_inbound_matches() to anon, authenticated;
-
-notify pgrst, 'reload schema';
-
--- ========== 20261001180000_website_chat_photon_line.sql ==========
--- Website texts open this office's Photon line, not the company main phone.
--- Safe to re-run.
-
-alter table public.photon_connections add column if not exists line_phone text;
-update public.photon_connections set line_phone = coalesce(line_phone, '') where line_phone is null;
-alter table public.photon_connections alter column line_phone set default '';
-alter table public.photon_connections alter column line_phone set not null;
-
-create or replace function public.website_chat_text_phone(p_company uuid)
-returns text
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce((
-    select nullif(trim(conn.line_phone), '')
-    from public.photon_connections conn
-    where conn.company_id = p_company
-      and conn.linked
-      and conn.project_id <> ''
-      and conn.project_secret <> ''
-    limit 1
-  ), '');
-$$;
-
-create or replace function public.photon_company_set_line(p_phone text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_company uuid;
-  v_phone text;
-begin
-  v_company := public.photon_admin_company_id();
-  if v_company is null then
-    return jsonb_build_object('ok', false, 'error', 'Only a company admin can change Photon.');
-  end if;
-  v_phone := trim(coalesce(p_phone, ''));
-  update public.photon_connections
-  set line_phone = v_phone, updated_at = now()
-  where company_id = v_company
-    and linked;
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'Connect Photon before saving a line.');
-  end if;
-  return jsonb_build_object('ok', true, 'phone', v_phone);
-end;
-$$;
-
-create or replace function public.photon_company_disconnect()
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_company uuid;
-  v_name text;
-begin
-  v_company := public.photon_admin_company_id();
-  if v_company is null then
-    return jsonb_build_object('ok', false, 'error', 'Only a company admin can disconnect Photon.');
-  end if;
-  select companies.name into v_name from public.companies where id = v_company;
-  insert into public.photon_connections (
-    company_id, project_id, project_secret, project_name, secret_hint, linked, linked_at, linked_by, line_phone, updated_at
-  ) values (
-    v_company, '', '', '', '', false, null, '', '', now()
-  )
-  on conflict (company_id) do update
-  set
-    project_id = '',
-    project_secret = '',
-    project_name = '',
-    secret_hint = '',
-    linked = false,
-    linked_at = null,
-    linked_by = '',
-    line_phone = '',
-    updated_at = now();
-  return jsonb_build_object('ok', true, 'linked', false, 'companyName', coalesce(v_name, ''));
-end;
-$$;
-
-create or replace function public.website_chat_lookup(p_slug text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_company public.companies%rowtype;
-begin
-  select * into v_company
-  from public.companies
-  where lower(slug) = lower(trim(coalesce(p_slug, '')))
-  limit 1;
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
-  end if;
-
-  return jsonb_build_object(
-    'ok', true,
-    'companyName', v_company.name,
-    'phone', public.website_chat_text_phone(v_company.id)
-  );
-end;
-$$;
-
-
-create or replace function public.website_chat_read(p_token text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_chat public.website_chats%rowtype;
-  v_company_name text;
-  v_phone text;
-begin
-  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
-  end if;
-
-  select c.name into v_company_name
-  from public.companies c
-  where c.id = v_chat.company_id;
-  v_phone := public.website_chat_text_phone(v_chat.company_id);
-
-  return jsonb_build_object(
-    'ok', true,
-    'companyName', coalesce(v_company_name, ''),
-    'phone', coalesce(v_phone, ''),
-    'visitorName', v_chat.visitor_name,
-    'visitorPhone', v_chat.visitor_phone,
-    'visitorStreet', v_chat.visitor_street,
-    'channel', v_chat.channel,
-    'jobId', v_chat.job_id,
-    'ready', v_chat.job_id is not null,
-    'messages', coalesce((
-      select jsonb_agg(
-        jsonb_build_object(
-          'id', m.id,
-          'direction', m.direction,
-          'body', m.body,
-          'createdAt', m.created_at
-        )
-        order by m.created_at
-      )
-      from public.website_chat_messages m
-      where m.chat_id = v_chat.id
-    ), '[]'::jsonb)
-  );
-end;
-$$;
-
-create or replace function public.website_chat_choose(p_token text, p_channel text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_chat public.website_chats%rowtype;
-  v_channel text;
-  v_phone text;
-  v_body text;
-begin
-  v_channel := lower(trim(coalesce(p_channel, '')));
-  if v_channel not in ('chat', 'text') then
-    return jsonb_build_object('ok', false, 'error', 'Pick chat or text.');
-  end if;
-
-  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
-  end if;
-  if v_chat.job_id is null then
-    return jsonb_build_object('ok', false, 'error', 'Tell us your name, phone, and street first.');
-  end if;
-
-  if v_chat.channel = '' then
-    v_body := case
-      when v_channel = 'text' then 'Text me instead.'
-      else 'I''ll keep talking here.'
-    end;
-    insert into public.website_chat_messages (chat_id, company_id, direction, body)
-    values (v_chat.id, v_chat.company_id, 'inbound', v_body);
-  end if;
-
-  update public.website_chats
-  set channel = v_channel, updated_at = clock_timestamp()
-  where id = v_chat.id;
-
-  v_phone := public.website_chat_text_phone(v_chat.company_id);
-
-  return jsonb_build_object(
-    'ok', true,
-    'channel', v_channel,
-    'phone', coalesce(v_phone, ''),
-    'visitorName', v_chat.visitor_name,
-    'visitorStreet', v_chat.visitor_street
-  );
-end;
-$$;
-
-create or replace function public.website_chat_start(p_slug text, p_owner text default '')
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_company public.companies%rowtype;
-  v_token text;
-  v_id uuid;
-  v_owner uuid;
-  v_owner_raw text;
-begin
-  select * into v_company
-  from public.companies
-  where lower(slug) = lower(trim(coalesce(p_slug, '')))
-  limit 1;
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
-  end if;
-
-  v_owner_raw := trim(coalesce(p_owner, ''));
-  if v_owner_raw <> '' then
-    if v_owner_raw !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-      return jsonb_build_object('ok', false, 'error', 'That person is not on this office.');
-    end if;
-    select m.id into v_owner
-    from public.team_members m
-    where m.id = v_owner_raw::uuid
-      and m.company_id = v_company.id
-      and not m.locked;
-    if v_owner is null then
-      return jsonb_build_object('ok', false, 'error', 'That person is not on this office.');
-    end if;
-  end if;
-
-  v_token := encode(extensions.gen_random_bytes(24), 'hex');
-  insert into public.website_chats (company_id, visitor_token, owner_staff_id)
-  values (v_company.id, v_token, v_owner)
-  returning id into v_id;
-
-  return jsonb_build_object(
-    'ok', true,
-    'token', v_token,
-    'chatId', v_id,
-    'companyName', v_company.name,
-    'phone', public.website_chat_text_phone(v_company.id)
-  );
-end;
-$$;
-
-create or replace function public.website_chat_intake(
-  p_token text,
-  p_name text,
-  p_phone text,
-  p_street text
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_chat public.website_chats%rowtype;
-  v_company public.companies%rowtype;
-  v_name text;
-  v_phone text;
-  v_street text;
-  v_phone_key text;
-  v_contact public.contacts%rowtype;
-  v_created_contact boolean := false;
-  v_state text;
-  v_code text;
-  v_lead_name text;
-  v_opp_id uuid;
-  v_job_id uuid;
-  v_at timestamptz;
-  v_note text;
-  v_owner public.team_members%rowtype;
-  v_assigned boolean := false;
-begin
-  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
-  end if;
-
-  if v_chat.job_id is not null then
-    return jsonb_build_object(
-      'ok', true,
-      'already', true,
-      'jobId', v_chat.job_id,
-      'opportunityId', v_chat.opportunity_id,
-      'contactId', v_chat.contact_id,
-      'channel', v_chat.channel,
-      'visitorName', v_chat.visitor_name,
-      'visitorPhone', v_chat.visitor_phone,
-      'visitorStreet', v_chat.visitor_street
-    );
-  end if;
-
-  v_name := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
-  v_phone := trim(coalesce(p_phone, ''));
-  v_street := regexp_replace(trim(coalesce(p_street, '')), '\s+', ' ', 'g');
-  v_phone_key := public.voice_phone_key(v_phone);
-
-  if char_length(v_name) < 2 or char_length(v_name) > 80 or v_name !~ '[A-Za-z]' then
-    return jsonb_build_object('ok', false, 'error', 'Enter your name.');
-  end if;
-  if length(v_phone_key) < 10 then
-    return jsonb_build_object('ok', false, 'error', 'Enter a phone number.');
-  end if;
-  if char_length(v_street) < 5 or char_length(v_street) > 160 then
-    return jsonb_build_object('ok', false, 'error', 'Enter the street address.');
-  end if;
-
-  select * into v_company from public.companies where id = v_chat.company_id;
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
-  end if;
-
-  if v_chat.owner_staff_id is not null then
-    select * into v_owner
-    from public.team_members
-    where id = v_chat.owner_staff_id
-      and company_id = v_chat.company_id
-      and not locked;
-    v_assigned := found;
-  end if;
-
-  select * into v_contact
-  from public.contacts c
-  where c.company_id = v_chat.company_id
-    and public.voice_phone_key(c.phone) = v_phone_key
-  limit 1;
-
-  if not found then
-    insert into public.contacts (
-      company_id, name, title, email, phone, is_referral_partner
-    ) values (
-      v_chat.company_id, v_name, 'Homeowner', '', v_phone, false
-    )
-    returning * into v_contact;
-    v_created_contact := true;
-  end if;
-
-  v_state := coalesce(nullif(trim(v_company.state), ''), 'TX');
-  v_code := public.voice_next_job_code(v_chat.company_id, 'Website Chat');
-  v_lead_name := v_name || ' — ' || v_street;
-  v_note := 'Started in the website chat. ' || v_name || ', ' || v_phone || ', ' || v_street || '.';
-  if v_assigned then
-    v_note := v_note || ' Assigned to ' || v_owner.name || '.';
-  end if;
-
-  insert into public.opportunities (
-    company_id, name, primary_contact_id, stage, value, location,
-    project_type, market, delivery_method, estimator, owner_staff_id, originator_staff_id,
-    win_probability, next_step, code, lead_source, source, street, city, state, postal_code, notes,
-    workflow_status
-  ) values (
-    v_chat.company_id,
-    v_lead_name,
-    v_contact.id,
-    'pursuing',
-    0,
-    v_street,
-    'roofing',
-    'residential',
-    'fixed_price',
-    '',
-    case when v_assigned then v_owner.id else null end,
-    case when v_assigned then v_owner.id else null end,
-    20,
-    case when v_assigned then 'Call this website lead.' else 'Assign this website lead.' end,
-    v_code,
-    'website',
-    'website',
-    v_street,
-    '',
-    v_state,
-    '',
-    v_note,
-    'new_lead'
-  )
-  returning id into v_opp_id;
-
-  insert into public.jobs (
-    company_id, opportunity_id, name, primary_contact_id, status, contract_value,
-    start_date, project_manager, location, owner_staff_id, code, description,
-    street, city, state, postal_code, project_type, market, lead_source
-  ) values (
-    v_chat.company_id,
-    v_opp_id,
-    v_lead_name,
-    v_contact.id,
-    'precon',
-    0,
-    current_date,
-    case when v_assigned then v_owner.name else '' end,
-    v_street,
-    case when v_assigned then v_owner.id else null end,
-    v_code,
-    v_note,
-    v_street,
-    '',
-    v_state,
-    '',
-    'roofing',
-    'residential',
-    'website'
-  )
-  returning id into v_job_id;
-
-  update public.website_chats
-  set
-    visitor_name = v_name,
-    visitor_phone = v_phone,
-    visitor_street = v_street,
-    visitor_label = v_name,
-    contact_id = v_contact.id,
-    opportunity_id = v_opp_id,
-    job_id = v_job_id,
-    updated_at = clock_timestamp()
-  where id = v_chat.id;
-
-  v_at := clock_timestamp();
-  insert into public.website_chat_messages (chat_id, company_id, direction, body, created_at)
-  values
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your name?', v_at),
-    (v_chat.id, v_chat.company_id, 'inbound', v_name, v_at + interval '1 millisecond'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the best phone number to reach you?', v_at + interval '2 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', v_phone, v_at + interval '3 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the street address?', v_at + interval '4 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', v_street, v_at + interval '5 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'Thanks. You can keep talking here, or move this over to a text.', v_at + interval '6 milliseconds');
-
-  insert into public.activities (company_id, entity_type, entity_id, type, body, author)
-  values (
-    v_chat.company_id,
-    'job',
-    v_job_id,
-    'note',
-    v_note || case when v_assigned then '' else ' Waiting for a company admin to assign it.' end,
-    'Website chat'
-  );
-
-  if v_assigned then
-    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
-    values (
-      v_chat.company_id,
-      'New website conversation: ' || v_name,
-      current_date,
-      'job',
-      v_job_id,
-      v_owner.name,
-      v_name || ' · ' || v_phone || ' · ' || v_street || '. This lead is in your pipeline.'
-    );
-  else
-    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
-    select
-      v_chat.company_id,
-      'New website conversation: ' || v_name,
-      current_date,
-      'job',
-      v_job_id,
-      m.name,
-      v_name || ' · ' || v_phone || ' · ' || v_street || '. Assign this lead when you are ready.'
-    from public.team_members m
-    where m.company_id = v_chat.company_id
-      and m.role = 'company_admin'
-      and not m.locked
-      and (
-        not m.restricted
-        or not exists (
-          select 1
-          from public.team_members open_admin
-          where open_admin.company_id = v_chat.company_id
-            and open_admin.role = 'company_admin'
-            and not open_admin.locked
-            and not open_admin.restricted
-        )
-      );
-  end if;
-
-  return jsonb_build_object(
-    'ok', true,
-    'already', false,
-    'jobId', v_job_id,
-    'opportunityId', v_opp_id,
-    'contactId', v_contact.id,
-    'jobCode', v_code,
-    'createdContact', v_created_contact,
-    'visitorName', v_name,
-    'visitorPhone', v_phone,
-    'visitorStreet', v_street,
-    'companyName', v_company.name,
-    'companyEmail', coalesce(v_company.email, ''),
-    'companyPhone', public.website_chat_text_phone(v_chat.company_id),
-    'ownerName', case when v_assigned then v_owner.name else '' end,
-    'admins', case
-      when v_assigned then jsonb_build_array(jsonb_build_object('name', v_owner.name, 'email', coalesce(v_owner.email, '')))
-      else coalesce((
-        select jsonb_agg(jsonb_build_object('name', m.name, 'email', m.email))
-        from public.team_members m
-        where m.company_id = v_chat.company_id
-          and m.role = 'company_admin'
-          and not m.locked
-          and (
-            not m.restricted
-            or not exists (
-              select 1
-              from public.team_members open_admin
-              where open_admin.company_id = v_chat.company_id
-                and open_admin.role = 'company_admin'
-                and not open_admin.locked
-                and not open_admin.restricted
-            )
-          )
-      ), '[]'::jsonb)
-    end
-  );
-end;
-$$;
-
-revoke all on function public.website_chat_text_phone(uuid) from public, anon, authenticated;
-revoke all on function public.photon_company_set_line(text) from public;
-grant execute on function public.photon_company_set_line(text) to authenticated;
-
-revoke all on function public.website_chat_lookup(text) from public;
-revoke all on function public.website_chat_read(text) from public;
-revoke all on function public.website_chat_choose(text, text) from public;
-grant execute on function public.website_chat_lookup(text) to anon, authenticated;
-grant execute on function public.website_chat_read(text) to anon, authenticated;
-grant execute on function public.website_chat_choose(text, text) to anon, authenticated;
-
-notify pgrst, 'reload schema';
-
--- ========== 20261001190000_gen_random_bytes_schema.sql ==========
--- pgcrypto lives in the extensions schema on hosted Supabase.
--- API roles use search_path = public, so unqualified gen_random_bytes(integer)
--- does not exist. Schema-qualify every remaining call.
-
-do $outer$
-declare
-  rec record;
-  def text;
-begin
-  for rec in
-    select p.oid
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public'
-      and position('gen_random_bytes(' in p.prosrc) > 0
-      and position('extensions.gen_random_bytes(' in p.prosrc) = 0
-  loop
-    def := replace(pg_get_functiondef(rec.oid), 'gen_random_bytes(', 'extensions.gen_random_bytes(');
-    execute def;
-  end loop;
-
-  if to_regprocedure('public.calling_mint_webhook_token()') is not null then
-    execute 'alter function public.calling_mint_webhook_token() set search_path = public';
-  end if;
-end
-$outer$;
-
-notify pgrst, 'reload schema';
-
--- ========== 20261001210000_calling_policy_lock_order.sql ==========
--- The dialer script's DROP POLICY takes AccessExclusiveLock on calling_settings
--- and also waits for AccessExclusiveLock on storage.buckets. Supabase's
--- public-bucket advisor reads storage.buckets first, then scans public tables.
--- Those two lock orders deadlock. Lock buckets first so the sessions queue.
-
-do $outer$
-begin
-  if to_regclass('storage.buckets') is not null then
-    lock table storage.buckets in access exclusive mode;
-  end if;
-
-  if to_regclass('public.calling_settings') is not null then
-    execute 'drop policy if exists "company isolation" on public.calling_settings';
-    execute $p$
-      create policy "company isolation" on public.calling_settings
-        for all to authenticated
-        using (company_id = public.current_company_id())
-        with check (company_id = public.current_company_id())
-    $p$;
-  end if;
-
-  if to_regclass('public.call_endpoints') is not null then
-    execute 'drop policy if exists "company isolation" on public.call_endpoints';
-    execute $p$
-      create policy "company isolation" on public.call_endpoints
-        for all to authenticated
-        using (company_id = public.current_company_id())
-        with check (company_id = public.current_company_id())
-    $p$;
-  end if;
-
-  if to_regclass('public.call_queues') is not null then
-    execute 'drop policy if exists "company isolation" on public.call_queues';
-    execute $p$
-      create policy "company isolation" on public.call_queues
-        for all to authenticated
-        using (company_id = public.current_company_id())
-        with check (company_id = public.current_company_id())
-    $p$;
-  end if;
-
-  if to_regclass('public.call_queue_members') is not null then
-    execute 'drop policy if exists "company isolation" on public.call_queue_members';
-    execute $p$
-      create policy "company isolation" on public.call_queue_members
-        for all to authenticated
-        using (company_id = public.current_company_id())
-        with check (company_id = public.current_company_id())
-    $p$;
-  end if;
-
-  if to_regclass('public.call_routes') is not null then
-    execute 'drop policy if exists "company isolation" on public.call_routes';
-    execute $p$
-      create policy "company isolation" on public.call_routes
-        for all to authenticated
-        using (company_id = public.current_company_id())
-        with check (company_id = public.current_company_id())
-    $p$;
-  end if;
-
-  if to_regclass('public.call_sessions') is not null then
-    execute 'drop policy if exists "company isolation" on public.call_sessions';
-    execute $p$
-      create policy "company isolation" on public.call_sessions
-        for all to authenticated
-        using (company_id = public.current_company_id())
-        with check (company_id = public.current_company_id())
-    $p$;
-  end if;
-
-  if to_regclass('public.call_legs') is not null then
-    execute 'drop policy if exists "company isolation" on public.call_legs';
-    execute $p$
-      create policy "company isolation" on public.call_legs
-        for all to authenticated
-        using (company_id = public.current_company_id())
-        with check (company_id = public.current_company_id())
-    $p$;
-  end if;
-
-  if to_regprocedure('public.calling_mint_webhook_token()') is not null then
-    execute $fn$
-      create or replace function public.calling_mint_webhook_token()
-      returns text
-      language plpgsql
-      set search_path = public
-      as $body$
-      begin
-        return encode(extensions.gen_random_bytes(24), 'hex');
-      end;
-      $body$
-    $fn$;
-  end if;
-end
-$outer$;
-
-notify pgrst, 'reload schema';
-
--- ========== 20261001220000_website_chat_qualify_owner.sql ==========
--- Website chat asks the same qualifying questions as a new lead, and still
--- assigns a personal header code to that person. Texts use the Photon line.
-
-drop function if exists public.website_chat_intake(text, text, text, text);
-drop function if exists public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text);
-
-create or replace function public.website_chat_intake(
-  p_token text,
-  p_name text,
-  p_phone text,
-  p_street text,
-  p_email text default '',
-  p_city text default '',
-  p_state text default '',
-  p_postal text default '',
-  p_market text default 'residential',
-  p_trades text default '',
-  p_first text default '',
-  p_last text default ''
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_chat public.website_chats%rowtype;
-  v_company public.companies%rowtype;
-  v_name text;
-  v_first text;
-  v_last text;
-  v_phone text;
-  v_email text;
-  v_street text;
-  v_city text;
-  v_state text;
-  v_postal text;
-  v_market text;
-  v_trades text;
-  v_project public.project_type;
-  v_tags text[];
-  v_phone_key text;
-  v_contact public.contacts%rowtype;
-  v_created_contact boolean := false;
-  v_code text;
-  v_site text;
-  v_lead_name text;
-  v_opp_id uuid;
-  v_job_id uuid;
-  v_at timestamptz;
-  v_note text;
-  v_trade text;
-  v_owner public.team_members%rowtype;
-  v_assigned boolean := false;
-begin
-  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
-  end if;
-
-  if v_chat.job_id is not null then
-    return jsonb_build_object(
-      'ok', true,
-      'already', true,
-      'jobId', v_chat.job_id,
-      'opportunityId', v_chat.opportunity_id,
-      'contactId', v_chat.contact_id,
-      'channel', v_chat.channel,
-      'visitorName', v_chat.visitor_name,
-      'visitorPhone', v_chat.visitor_phone,
-      'visitorStreet', v_chat.visitor_street
-    );
-  end if;
-
-  v_first := regexp_replace(trim(coalesce(p_first, '')), '\s+', ' ', 'g');
-  v_last := regexp_replace(trim(coalesce(p_last, '')), '\s+', ' ', 'g');
-  if v_first = '' or v_last = '' then
-    v_name := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
-  else
-    v_name := v_first || ' ' || v_last;
-  end if;
-  v_phone := trim(coalesce(p_phone, ''));
-  v_email := lower(trim(coalesce(p_email, '')));
-  v_street := regexp_replace(trim(coalesce(p_street, '')), '\s+', ' ', 'g');
-  v_city := regexp_replace(trim(coalesce(p_city, '')), '\s+', ' ', 'g');
-  v_state := upper(trim(coalesce(p_state, '')));
-  v_postal := trim(coalesce(p_postal, ''));
-  v_market := lower(trim(coalesce(p_market, 'residential')));
-  v_phone_key := public.voice_phone_key(v_phone);
-
-  if char_length(v_name) < 2 or char_length(v_name) > 120 or v_name !~ '[A-Za-z]' then
-    return jsonb_build_object('ok', false, 'error', 'Enter your name.');
-  end if;
-  if length(v_phone_key) < 10 then
-    return jsonb_build_object('ok', false, 'error', 'Enter a phone number.');
-  end if;
-  if v_email <> '' and v_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
-    return jsonb_build_object('ok', false, 'error', 'Enter an email address.');
-  end if;
-  if char_length(v_street) < 5 or char_length(v_street) > 160 then
-    return jsonb_build_object('ok', false, 'error', 'Enter the street address.');
-  end if;
-  if char_length(v_city) < 2 or char_length(v_city) > 80 then
-    return jsonb_build_object('ok', false, 'error', 'Enter the city.');
-  end if;
-  if v_state !~ '^[A-Z]{2}$' then
-    return jsonb_build_object('ok', false, 'error', 'Enter the state.');
-  end if;
-  if v_postal !~ '^[0-9]{5}(-[0-9]{4})?$' then
-    return jsonb_build_object('ok', false, 'error', 'Enter the ZIP code.');
-  end if;
-  if v_market not in ('residential', 'commercial') then
-    return jsonb_build_object('ok', false, 'error', 'Choose residential or commercial.');
-  end if;
-
-  v_tags := array[]::text[];
-  v_trades := '';
-  for v_trade in
-    select trim(part)
-    from unnest(string_to_array(coalesce(p_trades, ''), ',')) as part
-    where trim(part) <> ''
-  loop
-    if v_trade not in ('Fencing', 'Roofing', 'Gutters', 'Siding', 'Flooring', 'Other') then
-      return jsonb_build_object('ok', false, 'error', 'Pick the trades involved.');
-    end if;
-    if not (v_trade = any(v_tags)) then
-      v_tags := array_append(v_tags, v_trade);
-    end if;
-  end loop;
-  if cardinality(v_tags) = 0 then
-    return jsonb_build_object('ok', false, 'error', 'Pick the trades involved.');
-  end if;
-  v_trades := array_to_string(v_tags, ', ');
-
-  v_project := case
-    when v_market = 'commercial' then 'commercial'::public.project_type
-    when v_trades = 'Roofing' then 'roofing'::public.project_type
-    when v_trades = 'Flooring' then 'remodel'::public.project_type
-    when v_trades <> '' and v_trades !~ 'Roofing|Flooring|Other' then 'exterior'::public.project_type
-    else 'restoration'::public.project_type
-  end;
-
-  select * into v_company from public.companies where id = v_chat.company_id;
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
-  end if;
-
-  if v_chat.owner_staff_id is not null then
-    select * into v_owner
-    from public.team_members
-    where id = v_chat.owner_staff_id
-      and company_id = v_chat.company_id
-      and not locked;
-    v_assigned := found;
-  end if;
-
-  select * into v_contact
-  from public.contacts c
-  where c.company_id = v_chat.company_id
-    and public.voice_phone_key(c.phone) = v_phone_key
-  limit 1;
-
-  if not found then
-    insert into public.contacts (
-      company_id, name, title, email, phone, is_referral_partner
-    ) values (
-      v_chat.company_id, v_name, 'Homeowner', v_email, v_phone, false
-    )
-    returning * into v_contact;
-    v_created_contact := true;
-  elsif v_email <> '' and coalesce(v_contact.email, '') = '' then
-    update public.contacts set email = v_email where id = v_contact.id;
-  end if;
-
-  v_site := v_street || ', ' || v_city || ', ' || v_state || ' ' || v_postal;
-  v_code := public.voice_next_job_code(v_chat.company_id, 'Website Chat');
-  v_lead_name := coalesce(nullif(v_last, ''), v_name) || ' — ' || v_site;
-  v_note := 'Started in the website chat. '
-    || case when v_market = 'commercial' then 'Commercial' else 'Residential' end
-    || '. Trades: ' || v_trades || '. '
-    || v_name || ', ' || v_phone
-    || case when v_email <> '' then ', ' || v_email else '' end
-    || ', ' || v_site || '.';
-  if v_assigned then
-    v_note := v_note || ' Assigned to ' || v_owner.name || '.';
-  end if;
-
-  insert into public.opportunities (
-    company_id, name, primary_contact_id, stage, value, location,
-    project_type, market, delivery_method, estimator, owner_staff_id, originator_staff_id,
-    win_probability, next_step, code, lead_source, source, street, city, state, postal_code, notes,
-    workflow_status
-  ) values (
-    v_chat.company_id,
-    v_lead_name,
-    v_contact.id,
-    'pursuing',
-    0,
-    v_site,
-    v_project,
-    v_market,
-    'fixed_price',
-    '',
-    case when v_assigned then v_owner.id else null end,
-    case when v_assigned then v_owner.id else null end,
-    20,
-    case when v_assigned then 'Call this website lead.' else 'Assign this website lead.' end,
-    v_code,
-    'website',
-    'website',
-    v_street,
-    v_city,
-    v_state,
-    v_postal,
-    v_note,
-    'new_lead'
-  )
-  returning id into v_opp_id;
-
-  insert into public.jobs (
-    company_id, opportunity_id, name, primary_contact_id, status, contract_value,
-    start_date, project_manager, location, owner_staff_id, code, description,
-    street, city, state, postal_code, project_type, market, lead_source, trades
-  ) values (
-    v_chat.company_id,
-    v_opp_id,
-    v_lead_name,
-    v_contact.id,
-    'precon',
-    0,
-    current_date,
-    case when v_assigned then v_owner.name else '' end,
-    v_site,
-    case when v_assigned then v_owner.id else null end,
-    v_code,
-    v_note,
-    v_street,
-    v_city,
-    v_state,
-    v_postal,
-    v_project,
-    v_market,
-    'website',
-    v_tags
-  )
-  returning id into v_job_id;
-
-  update public.website_chats
-  set
-    visitor_name = v_name,
-    visitor_phone = v_phone,
-    visitor_street = v_street,
-    visitor_label = v_name,
-    contact_id = v_contact.id,
-    opportunity_id = v_opp_id,
-    job_id = v_job_id,
-    updated_at = clock_timestamp()
-  where id = v_chat.id;
-
-  v_at := clock_timestamp();
-  insert into public.website_chat_messages (chat_id, company_id, direction, body, created_at)
-  values
-    (v_chat.id, v_chat.company_id, 'outbound', 'Is this residential or commercial?', v_at),
-    (v_chat.id, v_chat.company_id, 'inbound', case when v_market = 'commercial' then 'Commercial' else 'Residential' end, v_at + interval '1 millisecond'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'Which trades are involved?', v_at + interval '2 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', v_trades, v_at + interval '3 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your first name?', v_at + interval '4 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', coalesce(nullif(v_first, ''), v_name), v_at + interval '5 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your last name?', v_at + interval '6 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', coalesce(nullif(v_last, ''), v_name), v_at + interval '7 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the best phone number to reach you?', v_at + interval '8 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', v_phone, v_at + interval '9 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your email?', v_at + interval '10 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', case when v_email <> '' then v_email else 'No email' end, v_at + interval '11 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the street address?', v_at + interval '12 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', v_street, v_at + interval '13 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What city?', v_at + interval '14 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', v_city, v_at + interval '15 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What state?', v_at + interval '16 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', v_state, v_at + interval '17 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the ZIP code?', v_at + interval '18 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'inbound', v_postal, v_at + interval '19 milliseconds'),
-    (v_chat.id, v_chat.company_id, 'outbound', 'Thanks. You can keep talking here, or move this over to a text.', v_at + interval '20 milliseconds');
-
-  insert into public.activities (company_id, entity_type, entity_id, type, body, author)
-  values (
-    v_chat.company_id,
-    'job',
-    v_job_id,
-    'note',
-    v_note || case when v_assigned then '' else ' Waiting for a company admin to assign it.' end,
-    'Website chat'
-  );
-
-  if v_assigned then
-    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
-    values (
-      v_chat.company_id,
-      'New website conversation: ' || v_name,
-      current_date,
-      'job',
-      v_job_id,
-      v_owner.name,
-      v_note || ' This lead is in your pipeline.'
-    );
-  else
-    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
-    select
-      v_chat.company_id,
-      'New website conversation: ' || v_name,
-      current_date,
-      'job',
-      v_job_id,
-      m.name,
-      v_note || ' Assign this lead when you are ready.'
-    from public.team_members m
-    where m.company_id = v_chat.company_id
-      and m.role = 'company_admin'
-      and not m.locked
-      and (
-        not m.restricted
-        or not exists (
-          select 1
-          from public.team_members open_admin
-          where open_admin.company_id = v_chat.company_id
-            and open_admin.role = 'company_admin'
-            and not open_admin.locked
-            and not open_admin.restricted
-        )
-      );
-  end if;
-
-  return jsonb_build_object(
-    'ok', true,
-    'already', false,
-    'jobId', v_job_id,
-    'opportunityId', v_opp_id,
-    'contactId', v_contact.id,
-    'jobCode', v_code,
-    'createdContact', v_created_contact,
-    'visitorName', v_name,
-    'visitorPhone', v_phone,
-    'visitorStreet', v_street,
-    'visitorEmail', v_email,
-    'visitorCity', v_city,
-    'visitorState', v_state,
-    'visitorPostal', v_postal,
-    'market', v_market,
-    'trades', v_trades,
-    'companyName', v_company.name,
-    'companyEmail', coalesce(v_company.email, ''),
-    'companyPhone', public.website_chat_text_phone(v_chat.company_id),
-    'ownerName', case when v_assigned then v_owner.name else '' end,
-    'admins', case
-      when v_assigned then jsonb_build_array(jsonb_build_object('name', v_owner.name, 'email', coalesce(v_owner.email, '')))
-      else coalesce((
-        select jsonb_agg(jsonb_build_object('name', m.name, 'email', m.email))
-        from public.team_members m
-        where m.company_id = v_chat.company_id
-          and m.role = 'company_admin'
-          and not m.locked
-          and (
-            not m.restricted
-            or not exists (
-              select 1
-              from public.team_members open_admin
-              where open_admin.company_id = v_chat.company_id
-                and open_admin.role = 'company_admin'
-                and not open_admin.locked
-                and not open_admin.restricted
-            )
-          )
-      ), '[]'::jsonb)
-    end
-  );
-end;
-$$;
-
-revoke all on function public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text) from public;
-grant execute on function public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text) to anon, authenticated;
-
-notify pgrst, 'reload schema';
-
--- ========== 20261001160000_automation_reply_workflow.sql ==========
--- Reply maps live in automations.trigger_config.workflow.
--- After the opening actions, a run waits for yes, no, or silence.
--- Inbound texts claim the newest wait for that phone. The hourly cron
--- claims waits whose deadline has passed and runs the no-reply branch.
-
-drop function if exists public.automation_mark_run(uuid, text, text, text, text);
-
-create or replace function public.automation_mark_run(
-  p_id uuid,
-  p_status text,
-  p_delivery text default '',
-  p_error text default '',
-  p_preview text default '',
-  p_scheduled text default ''
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  update public.automation_runs
-  set status = p_status,
-      delivery_status = coalesce(p_delivery, ''),
-      error_text = coalesce(p_error, ''),
-      rendered_preview = case when coalesce(p_preview, '') <> '' then p_preview else rendered_preview end,
-      scheduled_for = case
-        when coalesce(p_scheduled, '') <> '' then p_scheduled::timestamptz
-        else scheduled_for
-      end,
-      updated_at = now()
-  where id = p_id;
-  if p_status in ('sent', 'failed', 'waiting_reply') then
-    update public.automations
-    set last_fired_at = now(), updated_at = now()
-    where id = (select automation_id from public.automation_runs where id = p_id);
-  end if;
-  return jsonb_build_object('ok', true);
-end;
-$$;
-
-revoke all on function public.automation_mark_run(uuid, text, text, text, text, text) from public;
-grant execute on function public.automation_mark_run(uuid, text, text, text, text, text) to anon, authenticated;
-
-create or replace function public.automation_due_runs()
-returns jsonb
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce(
-    (
-      select jsonb_agg(to_jsonb(r) || jsonb_build_object(
-        'automation', to_jsonb(a),
-        'contact_phone', coalesce(c.phone, ''),
-        'contact_email', coalesce(c.email, ''),
-        'contact_name', coalesce(c.name, ''),
-        'owner_phone', coalesce(tm.phone, ''),
-        'owner_email', coalesce(tm.email, ''),
-        'owner_name', coalesce(tm.name, ''),
-        'owner_staff_id', coalesce(j.owner_staff_id::text, ''),
-        'job_name', coalesce(j.name, ''),
-        'job_code', coalesce(j.code, ''),
-        'job_city', coalesce(j.city, ''),
-        'job_street', coalesce(j.street, ''),
-        'job_state', coalesce(j.state, ''),
-        'job_postal', coalesce(j.postal_code, ''),
-        'job_status', coalesce(j.status::text, ''),
-        'contract_value', coalesce(j.contract_value, 0),
-        'opportunity_id', coalesce(j.opportunity_id::text, ''),
-        'opportunity_stage', coalesce(o.stage::text, ''),
-        'company_name', coalesce(co.name, ''),
-        'company_phone', coalesce(co.phone, ''),
-        'review_url', coalesce(gl.review_url, ''),
-        'staff', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', s.id,
-            'name', s.name,
-            'phone', coalesce(s.phone, ''),
-            'email', coalesce(s.email, '')
-          ))
-          from public.team_members s
-          where s.company_id = r.company_id
-        ), '[]'::jsonb)
-      ))
-      from public.automation_runs r
-      join public.automations a on a.id = r.automation_id
-      left join public.jobs j on j.id = r.job_id
-      left join public.opportunities o on o.id = j.opportunity_id
-      left join public.contacts c on c.id = j.primary_contact_id
-      left join public.team_members tm on tm.id = j.owner_staff_id
-      left join public.companies co on co.id = r.company_id
-      left join lateral (
-        select review_url
-        from public.google_locations
-        where company_id = r.company_id
-        order by is_default desc, created_at
-        limit 1
-      ) gl on true
-      where r.status in ('scheduled', 'waiting_reply')
-        and r.dry_run = false
-        and r.scheduled_for is not null
-        and r.scheduled_for <= now()
-        and a.enabled = true
-      limit 50
-    ),
-    '[]'::jsonb
-  );
-$$;
-
-revoke all on function public.automation_due_runs() from public;
-grant execute on function public.automation_due_runs() to anon, authenticated;
-
-create or replace function public.automation_claim_wait(p_id uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  updated_id uuid;
-begin
-  update public.automation_runs
-  set status = 'running', updated_at = now()
-  where id = p_id
-    and status = 'waiting_reply'
-    and dry_run = false
-  returning id into updated_id;
-  if updated_id is null then
-    return jsonb_build_object('ok', false);
-  end if;
-  return jsonb_build_object('ok', true);
-end;
-$$;
-
-revoke all on function public.automation_claim_wait(uuid) from public;
-grant execute on function public.automation_claim_wait(uuid) to anon, authenticated;
-
-create or replace function public.automation_waiting_replies(p_company_id uuid, p_phone text)
-returns jsonb
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select case
-    when length(right(regexp_replace(coalesce(p_phone, ''), '\D', '', 'g'), 10)) < 10 then '[]'::jsonb
-    else coalesce(
-      (
-        select jsonb_agg(item)
-        from (
-          select to_jsonb(r) || jsonb_build_object(
-            'automation', to_jsonb(a),
-            'contact_phone', coalesce(c.phone, ''),
-            'contact_email', coalesce(c.email, ''),
-            'contact_name', coalesce(c.name, ''),
-            'owner_phone', coalesce(tm.phone, ''),
-            'owner_email', coalesce(tm.email, ''),
-            'owner_name', coalesce(tm.name, ''),
-            'owner_staff_id', coalesce(j.owner_staff_id::text, ''),
-            'job_name', coalesce(j.name, ''),
-            'job_code', coalesce(j.code, ''),
-            'job_city', coalesce(j.city, ''),
-            'job_street', coalesce(j.street, ''),
-            'job_state', coalesce(j.state, ''),
-            'job_postal', coalesce(j.postal_code, ''),
-            'job_status', coalesce(j.status::text, ''),
-            'contract_value', coalesce(j.contract_value, 0),
-            'opportunity_id', coalesce(j.opportunity_id::text, ''),
-            'opportunity_stage', coalesce(o.stage::text, ''),
-            'company_name', coalesce(co.name, ''),
-            'company_phone', coalesce(co.phone, ''),
-            'review_url', coalesce(gl.review_url, ''),
-            'staff', coalesce((
-              select jsonb_agg(jsonb_build_object(
-                'id', s.id,
-                'name', s.name,
-                'phone', coalesce(s.phone, ''),
-                'email', coalesce(s.email, '')
-              ))
-              from public.team_members s
-              where s.company_id = r.company_id
-            ), '[]'::jsonb)
-          ) as item
-          from public.automation_runs r
-          join public.automations a on a.id = r.automation_id
-          left join public.jobs j on j.id = r.job_id
-          left join public.opportunities o on o.id = j.opportunity_id
-          left join public.contacts c on c.id = j.primary_contact_id
-          left join public.team_members tm on tm.id = j.owner_staff_id
-          left join public.companies co on co.id = r.company_id
-          left join lateral (
-            select review_url
-            from public.google_locations
-            where company_id = r.company_id
-            order by is_default desc, created_at
-            limit 1
-          ) gl on true
-          where r.company_id = p_company_id
-            and r.status = 'waiting_reply'
-            and r.dry_run = false
-            and a.enabled = true
-            and right(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g'), 10)
-              = right(regexp_replace(coalesce(p_phone, ''), '\D', '', 'g'), 10)
-          order by r.created_at desc
-          limit 1
-        ) newest
-      ),
-      '[]'::jsonb
-    )
-  end;
-$$;
-
-revoke all on function public.automation_waiting_replies(uuid, text) from public;
-grant execute on function public.automation_waiting_replies(uuid, text) to anon, authenticated;
-
-insert into public.automation_templates (
-  slug, name, description, trigger_kind, trigger_config, conditions, actions,
-  requires_confirmation, once_per_job, sort_order
-) values
-(
-  'yes-no-new-lead',
-  'Ask a new lead yes or no',
-  'Text a new lead. Yes creates a call task, no adds a note, and silence after a day creates a follow-up.',
-  'lead_created',
-  '{"workflow":{"enabled":true,"timeoutHours":24,"yes":[{"id":"y1","kind":"create_task","title":"They said yes — call {{contactName}}","dueInDays":0}],"no":[{"id":"n1","kind":"add_note","body":"{{contactName}} said no."}],"timeout":[{"id":"w1","kind":"create_task","title":"No reply from {{contactName}} — follow up","dueInDays":0}]}}'::jsonb,
-  '[]'::jsonb,
-  '[{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{companyName}}. Are you looking for a roof estimate? Reply YES or NO."}]'::jsonb,
-  true,
-  true,
-  100
-)
-on conflict (slug) do update set
-  name = excluded.name,
-  description = excluded.description,
-  trigger_kind = excluded.trigger_kind,
-  trigger_config = excluded.trigger_config,
-  conditions = excluded.conditions,
-  actions = excluded.actions,
-  requires_confirmation = excluded.requires_confirmation,
-  once_per_job = excluded.once_per_job,
-  sort_order = excluded.sort_order;
-
-notify pgrst, 'reload schema';
-
--- ========== 20261001170000_automation_flow_waits.sql ==========
--- Waits between workflow steps. The run stores where it should resume.
--- automation_mark_run can set that cursor and the next deadline.
-
-alter table public.automation_runs
-  add column if not exists workflow_cursor jsonb;
-
-drop function if exists public.automation_mark_run(uuid, text, text, text, text);
-drop function if exists public.automation_mark_run(uuid, text, text, text, text, text);
-
-create or replace function public.automation_mark_run(
-  p_id uuid,
-  p_status text,
-  p_delivery text default '',
-  p_error text default '',
-  p_preview text default '',
-  p_scheduled text default '',
-  p_cursor text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  update public.automation_runs
-  set status = p_status,
-      delivery_status = coalesce(p_delivery, ''),
-      error_text = coalesce(p_error, ''),
-      rendered_preview = case when coalesce(p_preview, '') <> '' then p_preview else rendered_preview end,
-      scheduled_for = case
-        when coalesce(p_scheduled, '') <> '' then p_scheduled::timestamptz
-        else scheduled_for
-      end,
-      workflow_cursor = case
-        when p_cursor is null then workflow_cursor
-        when btrim(p_cursor) = '' then null
-        else p_cursor::jsonb
-      end,
-      updated_at = now()
-  where id = p_id;
-  if p_status in ('sent', 'failed', 'waiting_reply', 'scheduled') then
-    update public.automations
-    set last_fired_at = now(), updated_at = now()
-    where id = (select automation_id from public.automation_runs where id = p_id);
-  end if;
-  return jsonb_build_object('ok', true);
-end;
-$$;
-
-revoke all on function public.automation_mark_run(uuid, text, text, text, text, text, text) from public;
-grant execute on function public.automation_mark_run(uuid, text, text, text, text, text, text) to anon, authenticated;
-
-update public.automation_templates
-set trigger_config = '{"workflow":{"enabled":true,"steps":[{"id":"t1","kind":"action","action":{"id":"t1","kind":"send_sms","to":"customer","body":"Hi {{contactName}}, this is {{companyName}}. Are you looking for a roof estimate? Reply YES or NO."}}],"reply":{"amount":24,"unit":"hours","yes":[{"id":"y1","kind":"action","action":{"id":"y1","kind":"create_task","title":"They said yes — call {{contactName}}","dueInDays":0}}],"no":[{"id":"n1","kind":"action","action":{"id":"n1","kind":"add_note","body":"{{contactName}} said no."}}],"timeout":[{"id":"w1","kind":"action","action":{"id":"w1","kind":"create_task","title":"No reply from {{contactName}} — follow up","dueInDays":0}}]}}}'::jsonb
-where slug = 'yes-no-new-lead';
 
 notify pgrst, 'reload schema';
 
@@ -21232,7 +23808,7 @@ begin
     from public.opportunities o
     where o.company_id = p_company
       and o.primary_contact_id = contact_row.id
-      and o.stage::text not in ('lost', 'unqualified')
+      and o.stage::text is distinct from 'lost'
     order by o.created_at desc
     limit 1;
   end if;
@@ -22000,6 +24576,1972 @@ grant execute on function public.calling_queue_fallback(uuid) to anon, authentic
 grant execute on function public.calling_voice_agent_number(uuid, uuid) to anon, authenticated, service_role;
 grant execute on function public.calling_find_session_by_room(text) to anon, authenticated, service_role;
 grant execute on function public.calling_incoming_for_staff(uuid) to authenticated;
+
+-- ========== 20261001180000_website_chat_photon_line.sql ==========
+-- Website texts open this office's Photon line, not the company main phone.
+-- Safe to re-run.
+
+alter table public.photon_connections add column if not exists line_phone text;
+update public.photon_connections set line_phone = coalesce(line_phone, '') where line_phone is null;
+alter table public.photon_connections alter column line_phone set default '';
+alter table public.photon_connections alter column line_phone set not null;
+
+create or replace function public.website_chat_text_phone(p_company uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select nullif(trim(conn.line_phone), '')
+    from public.photon_connections conn
+    where conn.company_id = p_company
+      and conn.linked
+      and conn.project_id <> ''
+      and conn.project_secret <> ''
+    limit 1
+  ), '');
+$$;
+
+create or replace function public.photon_company_set_line(p_phone text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  v_phone text;
+begin
+  v_company := public.photon_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can change Photon.');
+  end if;
+  v_phone := trim(coalesce(p_phone, ''));
+  update public.photon_connections
+  set line_phone = v_phone, updated_at = now()
+  where company_id = v_company
+    and linked;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Connect Photon before saving a line.');
+  end if;
+  return jsonb_build_object('ok', true, 'phone', v_phone);
+end;
+$$;
+
+create or replace function public.photon_company_disconnect()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  v_name text;
+begin
+  v_company := public.photon_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can disconnect Photon.');
+  end if;
+  select companies.name into v_name from public.companies where id = v_company;
+  insert into public.photon_connections (
+    company_id, project_id, project_secret, project_name, secret_hint, linked, linked_at, linked_by, line_phone, updated_at
+  ) values (
+    v_company, '', '', '', '', false, null, '', '', now()
+  )
+  on conflict (company_id) do update
+  set
+    project_id = '',
+    project_secret = '',
+    project_name = '',
+    secret_hint = '',
+    linked = false,
+    linked_at = null,
+    linked_by = '',
+    line_phone = '',
+    updated_at = now();
+  return jsonb_build_object('ok', true, 'linked', false, 'companyName', coalesce(v_name, ''));
+end;
+$$;
+
+create or replace function public.website_chat_lookup(p_slug text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company public.companies%rowtype;
+begin
+  select * into v_company
+  from public.companies
+  where lower(slug) = lower(trim(coalesce(p_slug, '')))
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'companyName', v_company.name,
+    'phone', public.website_chat_text_phone(v_company.id)
+  );
+end;
+$$;
+
+
+create or replace function public.website_chat_read(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_chat public.website_chats%rowtype;
+  v_company_name text;
+  v_phone text;
+begin
+  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
+  end if;
+
+  select c.name into v_company_name
+  from public.companies c
+  where c.id = v_chat.company_id;
+  v_phone := public.website_chat_text_phone(v_chat.company_id);
+
+  return jsonb_build_object(
+    'ok', true,
+    'companyName', coalesce(v_company_name, ''),
+    'phone', coalesce(v_phone, ''),
+    'visitorName', v_chat.visitor_name,
+    'visitorPhone', v_chat.visitor_phone,
+    'visitorStreet', v_chat.visitor_street,
+    'channel', v_chat.channel,
+    'jobId', v_chat.job_id,
+    'ready', v_chat.job_id is not null,
+    'messages', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'id', m.id,
+          'direction', m.direction,
+          'body', m.body,
+          'createdAt', m.created_at
+        )
+        order by m.created_at
+      )
+      from public.website_chat_messages m
+      where m.chat_id = v_chat.id
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.website_chat_choose(p_token text, p_channel text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_chat public.website_chats%rowtype;
+  v_channel text;
+  v_phone text;
+  v_body text;
+begin
+  v_channel := lower(trim(coalesce(p_channel, '')));
+  if v_channel not in ('chat', 'text') then
+    return jsonb_build_object('ok', false, 'error', 'Pick chat or text.');
+  end if;
+
+  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
+  end if;
+  if v_chat.job_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Tell us your name, phone, and street first.');
+  end if;
+
+  if v_chat.channel = '' then
+    v_body := case
+      when v_channel = 'text' then 'Text me instead.'
+      else 'I''ll keep talking here.'
+    end;
+    insert into public.website_chat_messages (chat_id, company_id, direction, body)
+    values (v_chat.id, v_chat.company_id, 'inbound', v_body);
+  end if;
+
+  update public.website_chats
+  set channel = v_channel, updated_at = clock_timestamp()
+  where id = v_chat.id;
+
+  v_phone := public.website_chat_text_phone(v_chat.company_id);
+
+  return jsonb_build_object(
+    'ok', true,
+    'channel', v_channel,
+    'phone', coalesce(v_phone, ''),
+    'visitorName', v_chat.visitor_name,
+    'visitorStreet', v_chat.visitor_street
+  );
+end;
+$$;
+
+create or replace function public.website_chat_start(p_slug text, p_owner text default '')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company public.companies%rowtype;
+  v_token text;
+  v_id uuid;
+  v_owner uuid;
+  v_owner_raw text;
+begin
+  select * into v_company
+  from public.companies
+  where lower(slug) = lower(trim(coalesce(p_slug, '')))
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
+  end if;
+
+  v_owner_raw := trim(coalesce(p_owner, ''));
+  if v_owner_raw <> '' then
+    if v_owner_raw !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      return jsonb_build_object('ok', false, 'error', 'That person is not on this office.');
+    end if;
+    select m.id into v_owner
+    from public.team_members m
+    where m.id = v_owner_raw::uuid
+      and m.company_id = v_company.id
+      and not m.locked;
+    if v_owner is null then
+      return jsonb_build_object('ok', false, 'error', 'That person is not on this office.');
+    end if;
+  end if;
+
+  v_token := encode(extensions.gen_random_bytes(24), 'hex');
+  insert into public.website_chats (company_id, visitor_token, owner_staff_id)
+  values (v_company.id, v_token, v_owner)
+  returning id into v_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'token', v_token,
+    'chatId', v_id,
+    'companyName', v_company.name,
+    'phone', public.website_chat_text_phone(v_company.id)
+  );
+end;
+$$;
+
+create or replace function public.website_chat_intake(
+  p_token text,
+  p_name text,
+  p_phone text,
+  p_street text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_chat public.website_chats%rowtype;
+  v_company public.companies%rowtype;
+  v_name text;
+  v_phone text;
+  v_street text;
+  v_phone_key text;
+  v_contact public.contacts%rowtype;
+  v_created_contact boolean := false;
+  v_state text;
+  v_code text;
+  v_lead_name text;
+  v_opp_id uuid;
+  v_job_id uuid;
+  v_at timestamptz;
+  v_note text;
+  v_owner public.team_members%rowtype;
+  v_assigned boolean := false;
+begin
+  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
+  end if;
+
+  if v_chat.job_id is not null then
+    return jsonb_build_object(
+      'ok', true,
+      'already', true,
+      'jobId', v_chat.job_id,
+      'opportunityId', v_chat.opportunity_id,
+      'contactId', v_chat.contact_id,
+      'channel', v_chat.channel,
+      'visitorName', v_chat.visitor_name,
+      'visitorPhone', v_chat.visitor_phone,
+      'visitorStreet', v_chat.visitor_street
+    );
+  end if;
+
+  v_name := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
+  v_phone := trim(coalesce(p_phone, ''));
+  v_street := regexp_replace(trim(coalesce(p_street, '')), '\s+', ' ', 'g');
+  v_phone_key := public.voice_phone_key(v_phone);
+
+  if char_length(v_name) < 2 or char_length(v_name) > 80 or v_name !~ '[A-Za-z]' then
+    return jsonb_build_object('ok', false, 'error', 'Enter your name.');
+  end if;
+  if length(v_phone_key) < 10 then
+    return jsonb_build_object('ok', false, 'error', 'Enter a phone number.');
+  end if;
+  if char_length(v_street) < 5 or char_length(v_street) > 160 then
+    return jsonb_build_object('ok', false, 'error', 'Enter the street address.');
+  end if;
+
+  select * into v_company from public.companies where id = v_chat.company_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
+  end if;
+
+  if v_chat.owner_staff_id is not null then
+    select * into v_owner
+    from public.team_members
+    where id = v_chat.owner_staff_id
+      and company_id = v_chat.company_id
+      and not locked;
+    v_assigned := found;
+  end if;
+
+  select * into v_contact
+  from public.contacts c
+  where c.company_id = v_chat.company_id
+    and public.voice_phone_key(c.phone) = v_phone_key
+  limit 1;
+
+  if not found then
+    insert into public.contacts (
+      company_id, name, title, email, phone, is_referral_partner
+    ) values (
+      v_chat.company_id, v_name, 'Homeowner', '', v_phone, false
+    )
+    returning * into v_contact;
+    v_created_contact := true;
+  end if;
+
+  v_state := coalesce(nullif(trim(v_company.state), ''), 'TX');
+  v_code := public.voice_next_job_code(v_chat.company_id, 'Website Chat');
+  v_lead_name := v_name || ' — ' || v_street;
+  v_note := 'Started in the website chat. ' || v_name || ', ' || v_phone || ', ' || v_street || '.';
+  if v_assigned then
+    v_note := v_note || ' Assigned to ' || v_owner.name || '.';
+  end if;
+
+  insert into public.opportunities (
+    company_id, name, primary_contact_id, stage, value, location,
+    project_type, market, delivery_method, estimator, owner_staff_id, originator_staff_id,
+    win_probability, next_step, code, lead_source, source, street, city, state, postal_code, notes,
+    workflow_status
+  ) values (
+    v_chat.company_id,
+    v_lead_name,
+    v_contact.id,
+    'pursuing',
+    0,
+    v_street,
+    'roofing',
+    'residential',
+    'fixed_price',
+    '',
+    case when v_assigned then v_owner.id else null end,
+    case when v_assigned then v_owner.id else null end,
+    20,
+    case when v_assigned then 'Call this website lead.' else 'Assign this website lead.' end,
+    v_code,
+    'website',
+    'website',
+    v_street,
+    '',
+    v_state,
+    '',
+    v_note,
+    'new_lead'
+  )
+  returning id into v_opp_id;
+
+  insert into public.jobs (
+    company_id, opportunity_id, name, primary_contact_id, status, contract_value,
+    start_date, project_manager, location, owner_staff_id, code, description,
+    street, city, state, postal_code, project_type, market, lead_source
+  ) values (
+    v_chat.company_id,
+    v_opp_id,
+    v_lead_name,
+    v_contact.id,
+    'precon',
+    0,
+    current_date,
+    case when v_assigned then v_owner.name else '' end,
+    v_street,
+    case when v_assigned then v_owner.id else null end,
+    v_code,
+    v_note,
+    v_street,
+    '',
+    v_state,
+    '',
+    'roofing',
+    'residential',
+    'website'
+  )
+  returning id into v_job_id;
+
+  update public.website_chats
+  set
+    visitor_name = v_name,
+    visitor_phone = v_phone,
+    visitor_street = v_street,
+    visitor_label = v_name,
+    contact_id = v_contact.id,
+    opportunity_id = v_opp_id,
+    job_id = v_job_id,
+    updated_at = clock_timestamp()
+  where id = v_chat.id;
+
+  v_at := clock_timestamp();
+  insert into public.website_chat_messages (chat_id, company_id, direction, body, created_at)
+  values
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your name?', v_at),
+    (v_chat.id, v_chat.company_id, 'inbound', v_name, v_at + interval '1 millisecond'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the best phone number to reach you?', v_at + interval '2 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_phone, v_at + interval '3 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the street address?', v_at + interval '4 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_street, v_at + interval '5 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'Thanks. You can keep talking here, or move this over to a text.', v_at + interval '6 milliseconds');
+
+  insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+  values (
+    v_chat.company_id,
+    'job',
+    v_job_id,
+    'note',
+    v_note || case when v_assigned then '' else ' Waiting for a company admin to assign it.' end,
+    'Website chat'
+  );
+
+  if v_assigned then
+    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
+    values (
+      v_chat.company_id,
+      'New website conversation: ' || v_name,
+      current_date,
+      'job',
+      v_job_id,
+      v_owner.name,
+      v_name || ' · ' || v_phone || ' · ' || v_street || '. This lead is in your pipeline.'
+    );
+  else
+    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
+    select
+      v_chat.company_id,
+      'New website conversation: ' || v_name,
+      current_date,
+      'job',
+      v_job_id,
+      m.name,
+      v_name || ' · ' || v_phone || ' · ' || v_street || '. Assign this lead when you are ready.'
+    from public.team_members m
+    where m.company_id = v_chat.company_id
+      and m.role = 'company_admin'
+      and not m.locked
+      and (
+        not m.restricted
+        or not exists (
+          select 1
+          from public.team_members open_admin
+          where open_admin.company_id = v_chat.company_id
+            and open_admin.role = 'company_admin'
+            and not open_admin.locked
+            and not open_admin.restricted
+        )
+      );
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'already', false,
+    'jobId', v_job_id,
+    'opportunityId', v_opp_id,
+    'contactId', v_contact.id,
+    'jobCode', v_code,
+    'createdContact', v_created_contact,
+    'visitorName', v_name,
+    'visitorPhone', v_phone,
+    'visitorStreet', v_street,
+    'companyName', v_company.name,
+    'companyEmail', coalesce(v_company.email, ''),
+    'companyPhone', public.website_chat_text_phone(v_chat.company_id),
+    'ownerName', case when v_assigned then v_owner.name else '' end,
+    'admins', case
+      when v_assigned then jsonb_build_array(jsonb_build_object('name', v_owner.name, 'email', coalesce(v_owner.email, '')))
+      else coalesce((
+        select jsonb_agg(jsonb_build_object('name', m.name, 'email', m.email))
+        from public.team_members m
+        where m.company_id = v_chat.company_id
+          and m.role = 'company_admin'
+          and not m.locked
+          and (
+            not m.restricted
+            or not exists (
+              select 1
+              from public.team_members open_admin
+              where open_admin.company_id = v_chat.company_id
+                and open_admin.role = 'company_admin'
+                and not open_admin.locked
+                and not open_admin.restricted
+            )
+          )
+      ), '[]'::jsonb)
+    end
+  );
+end;
+$$;
+
+revoke all on function public.website_chat_text_phone(uuid) from public, anon, authenticated;
+revoke all on function public.photon_company_set_line(text) from public;
+grant execute on function public.photon_company_set_line(text) to authenticated;
+
+revoke all on function public.website_chat_lookup(text) from public;
+revoke all on function public.website_chat_read(text) from public;
+revoke all on function public.website_chat_choose(text, text) from public;
+grant execute on function public.website_chat_lookup(text) to anon, authenticated;
+grant execute on function public.website_chat_read(text) to anon, authenticated;
+grant execute on function public.website_chat_choose(text, text) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261001190000_gen_random_bytes_schema.sql ==========
+-- pgcrypto lives in the extensions schema on hosted Supabase.
+-- API roles use search_path = public, so unqualified gen_random_bytes(integer)
+-- does not exist. Schema-qualify every remaining call.
+
+do $outer$
+declare
+  rec record;
+  def text;
+begin
+  for rec in
+    select p.oid
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and position('gen_random_bytes(' in p.prosrc) > 0
+      and position('extensions.gen_random_bytes(' in p.prosrc) = 0
+  loop
+    def := replace(pg_get_functiondef(rec.oid), 'gen_random_bytes(', 'extensions.gen_random_bytes(');
+    execute def;
+  end loop;
+
+  if to_regprocedure('public.calling_mint_webhook_token()') is not null then
+    execute 'alter function public.calling_mint_webhook_token() set search_path = public';
+  end if;
+end
+$outer$;
+
+-- ========== 20261001210000_calling_policy_lock_order.sql ==========
+-- The dialer script's DROP POLICY takes AccessExclusiveLock on calling_settings
+-- and also waits for AccessExclusiveLock on storage.buckets. Supabase's
+-- public-bucket advisor reads storage.buckets first, then scans public tables.
+-- Those two lock orders deadlock. Lock buckets first so the sessions queue.
+
+do $outer$
+begin
+  if to_regclass('storage.buckets') is not null then
+    lock table storage.buckets in access exclusive mode;
+  end if;
+
+  if to_regclass('public.calling_settings') is not null then
+    execute 'drop policy if exists "company isolation" on public.calling_settings';
+    execute $p$
+      create policy "company isolation" on public.calling_settings
+        for all to authenticated
+        using (company_id = public.current_company_id())
+        with check (company_id = public.current_company_id())
+    $p$;
+  end if;
+
+  if to_regclass('public.call_endpoints') is not null then
+    execute 'drop policy if exists "company isolation" on public.call_endpoints';
+    execute $p$
+      create policy "company isolation" on public.call_endpoints
+        for all to authenticated
+        using (company_id = public.current_company_id())
+        with check (company_id = public.current_company_id())
+    $p$;
+  end if;
+
+  if to_regclass('public.call_queues') is not null then
+    execute 'drop policy if exists "company isolation" on public.call_queues';
+    execute $p$
+      create policy "company isolation" on public.call_queues
+        for all to authenticated
+        using (company_id = public.current_company_id())
+        with check (company_id = public.current_company_id())
+    $p$;
+  end if;
+
+  if to_regclass('public.call_queue_members') is not null then
+    execute 'drop policy if exists "company isolation" on public.call_queue_members';
+    execute $p$
+      create policy "company isolation" on public.call_queue_members
+        for all to authenticated
+        using (company_id = public.current_company_id())
+        with check (company_id = public.current_company_id())
+    $p$;
+  end if;
+
+  if to_regclass('public.call_routes') is not null then
+    execute 'drop policy if exists "company isolation" on public.call_routes';
+    execute $p$
+      create policy "company isolation" on public.call_routes
+        for all to authenticated
+        using (company_id = public.current_company_id())
+        with check (company_id = public.current_company_id())
+    $p$;
+  end if;
+
+  if to_regclass('public.call_sessions') is not null then
+    execute 'drop policy if exists "company isolation" on public.call_sessions';
+    execute $p$
+      create policy "company isolation" on public.call_sessions
+        for all to authenticated
+        using (company_id = public.current_company_id())
+        with check (company_id = public.current_company_id())
+    $p$;
+  end if;
+
+  if to_regclass('public.call_legs') is not null then
+    execute 'drop policy if exists "company isolation" on public.call_legs';
+    execute $p$
+      create policy "company isolation" on public.call_legs
+        for all to authenticated
+        using (company_id = public.current_company_id())
+        with check (company_id = public.current_company_id())
+    $p$;
+  end if;
+
+  if to_regprocedure('public.calling_mint_webhook_token()') is not null then
+    execute $fn$
+      create or replace function public.calling_mint_webhook_token()
+      returns text
+      language plpgsql
+      set search_path = public
+      as $body$
+      begin
+        return encode(extensions.gen_random_bytes(24), 'hex');
+      end;
+      $body$
+    $fn$;
+  end if;
+end
+$outer$;
+
+-- ========== 20261001220000_website_chat_qualify_owner.sql ==========
+-- Website chat asks the same qualifying questions as a new lead, and still
+-- assigns a personal header code to that person. Texts use the Photon line.
+
+drop function if exists public.website_chat_intake(text, text, text, text);
+drop function if exists public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text);
+
+create or replace function public.website_chat_intake(
+  p_token text,
+  p_name text,
+  p_phone text,
+  p_street text,
+  p_email text default '',
+  p_city text default '',
+  p_state text default '',
+  p_postal text default '',
+  p_market text default 'residential',
+  p_trades text default '',
+  p_first text default '',
+  p_last text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_chat public.website_chats%rowtype;
+  v_company public.companies%rowtype;
+  v_name text;
+  v_first text;
+  v_last text;
+  v_phone text;
+  v_email text;
+  v_street text;
+  v_city text;
+  v_state text;
+  v_postal text;
+  v_market text;
+  v_trades text;
+  v_project public.project_type;
+  v_tags text[];
+  v_phone_key text;
+  v_contact public.contacts%rowtype;
+  v_created_contact boolean := false;
+  v_code text;
+  v_site text;
+  v_lead_name text;
+  v_opp_id uuid;
+  v_job_id uuid;
+  v_at timestamptz;
+  v_note text;
+  v_trade text;
+  v_owner public.team_members%rowtype;
+  v_assigned boolean := false;
+begin
+  select * into v_chat from public.website_chats where visitor_token = trim(coalesce(p_token, ''));
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Start the chat again.');
+  end if;
+
+  if v_chat.job_id is not null then
+    return jsonb_build_object(
+      'ok', true,
+      'already', true,
+      'jobId', v_chat.job_id,
+      'opportunityId', v_chat.opportunity_id,
+      'contactId', v_chat.contact_id,
+      'channel', v_chat.channel,
+      'visitorName', v_chat.visitor_name,
+      'visitorPhone', v_chat.visitor_phone,
+      'visitorStreet', v_chat.visitor_street
+    );
+  end if;
+
+  v_first := regexp_replace(trim(coalesce(p_first, '')), '\s+', ' ', 'g');
+  v_last := regexp_replace(trim(coalesce(p_last, '')), '\s+', ' ', 'g');
+  if v_first = '' or v_last = '' then
+    v_name := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
+  else
+    v_name := v_first || ' ' || v_last;
+  end if;
+  v_phone := trim(coalesce(p_phone, ''));
+  v_email := lower(trim(coalesce(p_email, '')));
+  v_street := regexp_replace(trim(coalesce(p_street, '')), '\s+', ' ', 'g');
+  v_city := regexp_replace(trim(coalesce(p_city, '')), '\s+', ' ', 'g');
+  v_state := upper(trim(coalesce(p_state, '')));
+  v_postal := trim(coalesce(p_postal, ''));
+  v_market := lower(trim(coalesce(p_market, 'residential')));
+  v_phone_key := public.voice_phone_key(v_phone);
+
+  if char_length(v_name) < 2 or char_length(v_name) > 120 or v_name !~ '[A-Za-z]' then
+    return jsonb_build_object('ok', false, 'error', 'Enter your name.');
+  end if;
+  if length(v_phone_key) < 10 then
+    return jsonb_build_object('ok', false, 'error', 'Enter a phone number.');
+  end if;
+  if v_email <> '' and v_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
+    return jsonb_build_object('ok', false, 'error', 'Enter an email address.');
+  end if;
+  if char_length(v_street) < 5 or char_length(v_street) > 160 then
+    return jsonb_build_object('ok', false, 'error', 'Enter the street address.');
+  end if;
+  if char_length(v_city) < 2 or char_length(v_city) > 80 then
+    return jsonb_build_object('ok', false, 'error', 'Enter the city.');
+  end if;
+  if v_state !~ '^[A-Z]{2}$' then
+    return jsonb_build_object('ok', false, 'error', 'Enter the state.');
+  end if;
+  if v_postal !~ '^[0-9]{5}(-[0-9]{4})?$' then
+    return jsonb_build_object('ok', false, 'error', 'Enter the ZIP code.');
+  end if;
+  if v_market not in ('residential', 'commercial') then
+    return jsonb_build_object('ok', false, 'error', 'Choose residential or commercial.');
+  end if;
+
+  v_tags := array[]::text[];
+  v_trades := '';
+  for v_trade in
+    select trim(part)
+    from unnest(string_to_array(coalesce(p_trades, ''), ',')) as part
+    where trim(part) <> ''
+  loop
+    if v_trade not in ('Fencing', 'Roofing', 'Gutters', 'Siding', 'Flooring', 'Other') then
+      return jsonb_build_object('ok', false, 'error', 'Pick the trades involved.');
+    end if;
+    if not (v_trade = any(v_tags)) then
+      v_tags := array_append(v_tags, v_trade);
+    end if;
+  end loop;
+  if cardinality(v_tags) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'Pick the trades involved.');
+  end if;
+  v_trades := array_to_string(v_tags, ', ');
+
+  v_project := case
+    when v_market = 'commercial' then 'commercial'::public.project_type
+    when v_trades = 'Roofing' then 'roofing'::public.project_type
+    when v_trades = 'Flooring' then 'remodel'::public.project_type
+    when v_trades <> '' and v_trades !~ 'Roofing|Flooring|Other' then 'exterior'::public.project_type
+    else 'restoration'::public.project_type
+  end;
+
+  select * into v_company from public.companies where id = v_chat.company_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'That office was not found.');
+  end if;
+
+  if v_chat.owner_staff_id is not null then
+    select * into v_owner
+    from public.team_members
+    where id = v_chat.owner_staff_id
+      and company_id = v_chat.company_id
+      and not locked;
+    v_assigned := found;
+  end if;
+
+  select * into v_contact
+  from public.contacts c
+  where c.company_id = v_chat.company_id
+    and public.voice_phone_key(c.phone) = v_phone_key
+  limit 1;
+
+  if not found then
+    insert into public.contacts (
+      company_id, name, title, email, phone, is_referral_partner
+    ) values (
+      v_chat.company_id, v_name, 'Homeowner', v_email, v_phone, false
+    )
+    returning * into v_contact;
+    v_created_contact := true;
+  elsif v_email <> '' and coalesce(v_contact.email, '') = '' then
+    update public.contacts set email = v_email where id = v_contact.id;
+  end if;
+
+  v_site := v_street || ', ' || v_city || ', ' || v_state || ' ' || v_postal;
+  v_code := public.voice_next_job_code(v_chat.company_id, 'Website Chat');
+  v_lead_name := coalesce(nullif(v_last, ''), v_name) || ' — ' || v_site;
+  v_note := 'Started in the website chat. '
+    || case when v_market = 'commercial' then 'Commercial' else 'Residential' end
+    || '. Trades: ' || v_trades || '. '
+    || v_name || ', ' || v_phone
+    || case when v_email <> '' then ', ' || v_email else '' end
+    || ', ' || v_site || '.';
+  if v_assigned then
+    v_note := v_note || ' Assigned to ' || v_owner.name || '.';
+  end if;
+
+  insert into public.opportunities (
+    company_id, name, primary_contact_id, stage, value, location,
+    project_type, market, delivery_method, estimator, owner_staff_id, originator_staff_id,
+    win_probability, next_step, code, lead_source, source, street, city, state, postal_code, notes,
+    workflow_status
+  ) values (
+    v_chat.company_id,
+    v_lead_name,
+    v_contact.id,
+    'pursuing',
+    0,
+    v_site,
+    v_project,
+    v_market,
+    'fixed_price',
+    '',
+    case when v_assigned then v_owner.id else null end,
+    case when v_assigned then v_owner.id else null end,
+    20,
+    case when v_assigned then 'Call this website lead.' else 'Assign this website lead.' end,
+    v_code,
+    'website',
+    'website',
+    v_street,
+    v_city,
+    v_state,
+    v_postal,
+    v_note,
+    'new_lead'
+  )
+  returning id into v_opp_id;
+
+  insert into public.jobs (
+    company_id, opportunity_id, name, primary_contact_id, status, contract_value,
+    start_date, project_manager, location, owner_staff_id, code, description,
+    street, city, state, postal_code, project_type, market, lead_source, trades
+  ) values (
+    v_chat.company_id,
+    v_opp_id,
+    v_lead_name,
+    v_contact.id,
+    'precon',
+    0,
+    current_date,
+    case when v_assigned then v_owner.name else '' end,
+    v_site,
+    case when v_assigned then v_owner.id else null end,
+    v_code,
+    v_note,
+    v_street,
+    v_city,
+    v_state,
+    v_postal,
+    v_project,
+    v_market,
+    'website',
+    v_tags
+  )
+  returning id into v_job_id;
+
+  update public.website_chats
+  set
+    visitor_name = v_name,
+    visitor_phone = v_phone,
+    visitor_street = v_street,
+    visitor_label = v_name,
+    contact_id = v_contact.id,
+    opportunity_id = v_opp_id,
+    job_id = v_job_id,
+    updated_at = clock_timestamp()
+  where id = v_chat.id;
+
+  v_at := clock_timestamp();
+  insert into public.website_chat_messages (chat_id, company_id, direction, body, created_at)
+  values
+    (v_chat.id, v_chat.company_id, 'outbound', 'Is this residential or commercial?', v_at),
+    (v_chat.id, v_chat.company_id, 'inbound', case when v_market = 'commercial' then 'Commercial' else 'Residential' end, v_at + interval '1 millisecond'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'Which trades are involved?', v_at + interval '2 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_trades, v_at + interval '3 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your first name?', v_at + interval '4 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', coalesce(nullif(v_first, ''), v_name), v_at + interval '5 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your last name?', v_at + interval '6 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', coalesce(nullif(v_last, ''), v_name), v_at + interval '7 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the best phone number to reach you?', v_at + interval '8 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_phone, v_at + interval '9 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s your email?', v_at + interval '10 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', case when v_email <> '' then v_email else 'No email' end, v_at + interval '11 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the street address?', v_at + interval '12 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_street, v_at + interval '13 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What city?', v_at + interval '14 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_city, v_at + interval '15 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What state?', v_at + interval '16 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_state, v_at + interval '17 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'What''s the ZIP code?', v_at + interval '18 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'inbound', v_postal, v_at + interval '19 milliseconds'),
+    (v_chat.id, v_chat.company_id, 'outbound', 'Thanks. You can keep talking here, or move this over to a text.', v_at + interval '20 milliseconds');
+
+  insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+  values (
+    v_chat.company_id,
+    'job',
+    v_job_id,
+    'note',
+    v_note || case when v_assigned then '' else ' Waiting for a company admin to assign it.' end,
+    'Website chat'
+  );
+
+  if v_assigned then
+    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
+    values (
+      v_chat.company_id,
+      'New website conversation: ' || v_name,
+      current_date,
+      'job',
+      v_job_id,
+      v_owner.name,
+      v_note || ' This lead is in your pipeline.'
+    );
+  else
+    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee, notes)
+    select
+      v_chat.company_id,
+      'New website conversation: ' || v_name,
+      current_date,
+      'job',
+      v_job_id,
+      m.name,
+      v_note || ' Assign this lead when you are ready.'
+    from public.team_members m
+    where m.company_id = v_chat.company_id
+      and m.role = 'company_admin'
+      and not m.locked
+      and (
+        not m.restricted
+        or not exists (
+          select 1
+          from public.team_members open_admin
+          where open_admin.company_id = v_chat.company_id
+            and open_admin.role = 'company_admin'
+            and not open_admin.locked
+            and not open_admin.restricted
+        )
+      );
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'already', false,
+    'jobId', v_job_id,
+    'opportunityId', v_opp_id,
+    'contactId', v_contact.id,
+    'jobCode', v_code,
+    'createdContact', v_created_contact,
+    'visitorName', v_name,
+    'visitorPhone', v_phone,
+    'visitorStreet', v_street,
+    'visitorEmail', v_email,
+    'visitorCity', v_city,
+    'visitorState', v_state,
+    'visitorPostal', v_postal,
+    'market', v_market,
+    'trades', v_trades,
+    'companyName', v_company.name,
+    'companyEmail', coalesce(v_company.email, ''),
+    'companyPhone', public.website_chat_text_phone(v_chat.company_id),
+    'ownerName', case when v_assigned then v_owner.name else '' end,
+    'admins', case
+      when v_assigned then jsonb_build_array(jsonb_build_object('name', v_owner.name, 'email', coalesce(v_owner.email, '')))
+      else coalesce((
+        select jsonb_agg(jsonb_build_object('name', m.name, 'email', m.email))
+        from public.team_members m
+        where m.company_id = v_chat.company_id
+          and m.role = 'company_admin'
+          and not m.locked
+          and (
+            not m.restricted
+            or not exists (
+              select 1
+              from public.team_members open_admin
+              where open_admin.company_id = v_chat.company_id
+                and open_admin.role = 'company_admin'
+                and not open_admin.locked
+                and not open_admin.restricted
+            )
+          )
+      ), '[]'::jsonb)
+    end
+  );
+end;
+$$;
+
+revoke all on function public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text) from public;
+grant execute on function public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261001230000_message_handle_duplicate.sql ==========
+-- A second delivery of the same Photon handle keeps the first row.
+-- Safe to re-run.
+
+create or replace function public.ingest_inbound_text(
+  p_from text,
+  p_body text,
+  p_handle text default '',
+  p_media_url text default '',
+  p_sent_at text default null,
+  p_company_id uuid default null,
+  p_kind text default '',
+  p_detail text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_digits text;
+  v_contact public.contacts%rowtype;
+  v_job public.jobs%rowtype;
+  v_opp_id uuid;
+  v_message public.messages%rowtype;
+  v_author text;
+  v_body text;
+  v_created timestamptz;
+  v_activity_type public.activity_type := 'call';
+begin
+  if p_company_id is null then
+    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'missing_company');
+  end if;
+
+  v_digits := public.phone_last10(p_from);
+  if length(v_digits) < 10 then
+    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'bad_phone');
+  end if;
+
+  v_body := trim(coalesce(p_body, ''));
+  if v_body = '' and trim(coalesce(p_media_url, '')) <> '' then
+    v_body := '(photo or attachment)';
+  end if;
+  if v_body = '' then
+    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'empty');
+  end if;
+
+  v_created := now();
+  begin
+    if coalesce(trim(p_sent_at), '') <> '' then
+      v_created := p_sent_at::timestamptz;
+    end if;
+  exception
+    when others then
+      v_created := now();
+  end;
+
+  select c.*
+  into v_contact
+  from public.contacts c
+  where c.company_id = p_company_id
+    and public.phone_last10(c.phone) = v_digits
+  order by (
+    select max(j.start_date)
+    from public.jobs j
+    where j.company_id = c.company_id
+      and j.deleted_at is null
+      and (
+        j.primary_contact_id = c.id
+        or c.id = any (coalesce(j.related_contact_ids, '{}'::uuid[]))
+        or exists (
+          select 1 from public.opportunities o
+          where o.id = j.opportunity_id and o.primary_contact_id = c.id
+        )
+      )
+  ) desc nulls last
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'no_contact');
+  end if;
+
+  if coalesce(p_handle, '') <> '' then
+    select * into v_message
+    from public.messages
+    where company_id = v_contact.company_id and handle = p_handle
+    limit 1;
+    if found then
+      return jsonb_build_object('ok', true, 'duplicate', true, 'id', v_message.id);
+    end if;
+  end if;
+
+  select j.*
+  into v_job
+  from public.jobs j
+  where j.company_id = v_contact.company_id
+    and j.deleted_at is null
+    and (
+      j.primary_contact_id = v_contact.id
+      or v_contact.id = any (coalesce(j.related_contact_ids, '{}'::uuid[]))
+      or exists (
+        select 1 from public.opportunities o
+        where o.id = j.opportunity_id and o.primary_contact_id = v_contact.id
+      )
+    )
+  order by
+    case j.status
+      when 'in_progress' then 0
+      when 'punch' then 1
+      when 'precon' then 2
+      when 'on_hold' then 3
+      else 4
+    end,
+    j.start_date desc nulls last
+  limit 1;
+
+  if v_job.id is null then
+    select o.id
+    into v_opp_id
+    from public.opportunities o
+    where o.company_id = v_contact.company_id
+      and o.primary_contact_id = v_contact.id
+      and o.stage <> 'lost'
+    order by o.created_at desc
+    limit 1;
+  else
+    v_opp_id := v_job.opportunity_id;
+  end if;
+
+  begin
+    insert into public.messages (
+      company_id,
+      contact_id,
+      job_id,
+      opportunity_id,
+      direction,
+      phone,
+      body,
+      handle,
+      status,
+      media_url,
+      imessage_kind,
+      imessage_detail,
+      created_at,
+      created_by
+    ) values (
+      v_contact.company_id,
+      v_contact.id,
+      v_job.id,
+      v_opp_id,
+      'inbound',
+      coalesce(nullif(trim(p_from), ''), v_contact.phone),
+      v_body,
+      coalesce(p_handle, ''),
+      'received',
+      coalesce(p_media_url, ''),
+      coalesce(p_kind, ''),
+      coalesce(p_detail, ''),
+      v_created,
+      v_contact.name
+    )
+    returning * into v_message;
+  exception
+    when unique_violation then
+      select * into v_message
+      from public.messages
+      where company_id = v_contact.company_id
+        and handle = coalesce(p_handle, '')
+      limit 1;
+      if found then
+        return jsonb_build_object('ok', true, 'duplicate', true, 'id', v_message.id);
+      end if;
+      raise;
+  end;
+
+  v_author := coalesce(nullif(trim(v_contact.name), ''), 'Homeowner');
+  begin
+    execute 'select $1::public.activity_type' into v_activity_type using 'text';
+  exception
+    when others then
+      v_activity_type := 'call';
+  end;
+
+  if v_job.id is not null then
+    insert into public.activities (
+      company_id,
+      entity_type,
+      entity_id,
+      type,
+      body,
+      author,
+      created_at
+    ) values (
+      v_contact.company_id,
+      'job',
+      v_job.id,
+      v_activity_type,
+      format('%s texted:%s%s', v_author, chr(10), v_body),
+      v_author,
+      v_created
+    );
+  elsif v_opp_id is not null then
+    insert into public.activities (
+      company_id,
+      entity_type,
+      entity_id,
+      type,
+      body,
+      author,
+      created_at
+    ) values (
+      v_contact.company_id,
+      'opportunity',
+      v_opp_id,
+      v_activity_type,
+      format('%s texted:%s%s', v_author, chr(10), v_body),
+      v_author,
+      v_created
+    );
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'id', v_message.id,
+    'jobId', v_message.job_id,
+    'contactId', v_message.contact_id
+  );
+end;
+$$;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261004180000_admin_lead_push.sql ==========
+-- Shared lead-alert contract for web and iOS.
+-- Apply this file once. Do not recreate these tables in the mobile repo.
+--
+-- leads.assigned_to and leads.passed_back_by are profiles.id (auth.uid()).
+-- leads.status is 'unassigned' or 'assigned'.
+-- lead_activity.kind for a rep's note to the company admin is 'rep_note'.
+--
+-- Realtime (one channel per user, replica identity full on leads):
+--   everyone: postgres_changes insert+update on leads, filter assigned_to=eq.{me}
+--     updates alert only when old.assigned_to is present and different from me
+--   company_admin also: insert+update on leads, filter status=eq.unassigned
+--     updates skip when old.status is already unassigned
+--   company_admin also: insert on lead_activity, filter kind=eq.rep_note
+--     skip notes the admin wrote; fetch the lead before showing the alert
+-- Display columns on leads (homeowner_name, street, city, service_type, source,
+-- phone, opportunity_id, job_id) are part of the contract. Realtime payloads
+-- must be enough to render an alert, and job_id opens the job.
+--
+-- Phone push:
+--   * device_tokens stores APNs (platform = 'ios') and later web-push tokens.
+--   * Pass-backs and rep notes insert admin_push_outbox and, when configured,
+--     POST the notify-admins Edge Function.
+--   * Set these database settings (same secret as the function's NOTIFY_ADMINS_SECRET):
+--       alter database postgres set app.settings.notify_admins_url
+--         = 'https://<project-ref>.supabase.co/functions/v1/notify-admins';
+--       alter database postgres set app.settings.notify_admins_secret = '<secret>';
+--   * Or point a Database Webhook at INSERT on admin_push_outbox with header
+--     x-notify-secret. The function also accepts the service-role bearer.
+--   * APNs env on the function: APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID,
+--     APNS_PRIVATE_KEY, APNS_ENV (sandbox | production).
+-- Web Push for a closed browser tab is intentionally not implemented yet.
+
+create table if not exists public.leads (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  opportunity_id uuid references public.opportunities (id) on delete cascade,
+  job_id uuid references public.jobs (id) on delete set null,
+  status text not null default 'unassigned',
+  assigned_to uuid references public.profiles (id) on delete set null,
+  passed_back_by uuid references public.profiles (id) on delete set null,
+  passed_back_by_name text,
+  passback_reason text,
+  handoff_note text,
+  homeowner_name text not null default '',
+  street text not null default '',
+  city text not null default '',
+  service_type text not null default '',
+  source text not null default '',
+  phone text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint leads_status_check check (status in ('unassigned', 'assigned')),
+  constraint leads_assignment_check check (
+    (status = 'assigned' and assigned_to is not null)
+    or (status = 'unassigned' and assigned_to is null)
+  )
+);
+
+create unique index if not exists leads_opportunity_id_uidx
+  on public.leads (opportunity_id)
+  where opportunity_id is not null;
+
+create index if not exists leads_assigned_to_idx
+  on public.leads (assigned_to)
+  where assigned_to is not null;
+
+create index if not exists leads_company_status_idx
+  on public.leads (company_id, status);
+
+create index if not exists leads_company_updated_idx
+  on public.leads (company_id, updated_at desc);
+
+create table if not exists public.lead_activity (
+  id uuid primary key default gen_random_uuid(),
+  lead_id uuid not null references public.leads (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  author_name text not null,
+  kind text not null,
+  body text not null,
+  created_at timestamptz not null default now(),
+  constraint lead_activity_kind_check check (kind in ('rep_note'))
+);
+
+-- A previous draft of this table may exist without the rep who wrote the note.
+-- CREATE TABLE IF NOT EXISTS does not add columns, so the index and policies
+-- below would fail with: column "user_id" does not exist.
+alter table public.lead_activity
+  add column if not exists user_id uuid references public.profiles (id) on delete cascade;
+
+do $$
+begin
+  if not exists (select 1 from public.lead_activity where user_id is null) then
+    alter table public.lead_activity alter column user_id set not null;
+  end if;
+end $$;
+
+create index if not exists lead_activity_lead_id_idx
+  on public.lead_activity (lead_id, created_at desc);
+
+create index if not exists lead_activity_kind_created_idx
+  on public.lead_activity (kind, created_at desc);
+
+create table if not exists public.device_tokens (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  company_id uuid not null references public.companies (id) on delete cascade,
+  token text not null,
+  platform text not null default 'ios',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint device_tokens_platform_check check (platform in ('ios', 'web')),
+  constraint device_tokens_user_token_uidx unique (user_id, token)
+);
+
+alter table public.device_tokens
+  add column if not exists user_id uuid references public.profiles (id) on delete cascade;
+
+do $$
+begin
+  if not exists (select 1 from public.device_tokens where user_id is null) then
+    alter table public.device_tokens alter column user_id set not null;
+  end if;
+end $$;
+
+create unique index if not exists device_tokens_user_token_uidx
+  on public.device_tokens (user_id, token);
+
+create index if not exists device_tokens_user_idx on public.device_tokens (user_id);
+create index if not exists device_tokens_company_idx on public.device_tokens (company_id);
+
+create table if not exists public.admin_push_outbox (
+  id uuid primary key default gen_random_uuid(),
+  event text not null,
+  payload jsonb not null,
+  created_at timestamptz not null default now(),
+  sent_at timestamptz
+);
+
+create index if not exists admin_push_outbox_unsent_idx
+  on public.admin_push_outbox (created_at)
+  where sent_at is null;
+
+alter table public.leads replica identity full;
+alter table public.lead_activity replica identity full;
+
+create or replace function public.leads_before_write()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE'
+    and new.assigned_to is not null
+    and old.passed_back_by is not null
+    and new.assigned_to = old.passed_back_by then
+    raise exception 'cannot assign a lead back to the rep who passed it';
+  end if;
+  if tg_op = 'UPDATE' then
+    new.updated_at = now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists leads_before_write on public.leads;
+create trigger leads_before_write
+  before update on public.leads
+  for each row execute function public.leads_before_write();
+
+create or replace function public.sync_lead_from_opportunity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_phone text := '';
+  v_homeowner text := coalesce(new.name, '');
+  v_profile uuid;
+  v_role public.seat_role;
+  v_status text;
+  v_assigned uuid;
+begin
+  if new.primary_contact_id is not null then
+    select c.name, c.phone
+      into v_homeowner, v_phone
+    from public.contacts c
+    where c.id = new.primary_contact_id;
+    v_homeowner := coalesce(nullif(v_homeowner, ''), new.name, '');
+    v_phone := coalesce(v_phone, '');
+  end if;
+
+  if tg_op = 'INSERT' then
+    v_profile := null;
+    v_role := null;
+    if new.owner_staff_id is not null then
+      select p.id, p.role
+        into v_profile, v_role
+      from public.profiles p
+      where p.staff_id = new.owner_staff_id
+        and p.role = 'project_manager'
+      limit 1;
+    end if;
+    if v_role = 'project_manager' and v_profile is not null then
+      v_status := 'assigned';
+      v_assigned := v_profile;
+    else
+      v_status := 'unassigned';
+      v_assigned := null;
+    end if;
+
+    insert into public.leads (
+      company_id,
+      opportunity_id,
+      status,
+      assigned_to,
+      homeowner_name,
+      street,
+      city,
+      service_type,
+      source,
+      phone
+    ) values (
+      new.company_id,
+      new.id,
+      v_status,
+      v_assigned,
+      v_homeowner,
+      coalesce(new.street, ''),
+      coalesce(new.city, ''),
+      coalesce(new.project_type::text, ''),
+      coalesce(new.lead_source, ''),
+      v_phone
+    )
+    on conflict (opportunity_id) where opportunity_id is not null do nothing;
+    return new;
+  end if;
+
+  update public.leads l
+  set homeowner_name = v_homeowner,
+      street = coalesce(new.street, ''),
+      city = coalesce(new.city, ''),
+      service_type = coalesce(new.project_type::text, ''),
+      source = coalesce(new.lead_source, ''),
+      phone = v_phone
+  where l.opportunity_id = new.id
+    and (
+      l.homeowner_name is distinct from v_homeowner
+      or l.street is distinct from coalesce(new.street, '')
+      or l.city is distinct from coalesce(new.city, '')
+      or l.service_type is distinct from coalesce(new.project_type::text, '')
+      or l.source is distinct from coalesce(new.lead_source, '')
+      or l.phone is distinct from v_phone
+    );
+  return new;
+end;
+$$;
+
+drop trigger if exists opportunities_sync_lead on public.opportunities;
+create trigger opportunities_sync_lead
+  after insert or update of name, street, city, project_type, lead_source, primary_contact_id
+  on public.opportunities
+  for each row execute function public.sync_lead_from_opportunity();
+
+create or replace function public.attach_lead_job()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.opportunity_id is null then
+    return new;
+  end if;
+  update public.leads
+  set job_id = new.id
+  where opportunity_id = new.opportunity_id
+    and job_id is distinct from new.id;
+  return new;
+end;
+$$;
+
+drop trigger if exists jobs_attach_lead on public.jobs;
+create trigger jobs_attach_lead
+  after insert or update of opportunity_id on public.jobs
+  for each row execute function public.attach_lead_job();
+
+create or replace function public.sync_opportunity_owner_from_lead()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_name text := '';
+begin
+  if new.opportunity_id is null then
+    return new;
+  end if;
+  if new.assigned_to is not distinct from old.assigned_to then
+    return new;
+  end if;
+
+  if new.assigned_to is null then
+    v_staff := null;
+    v_name := '';
+  else
+    select p.staff_id, p.full_name
+      into v_staff, v_name
+    from public.profiles p
+    where p.id = new.assigned_to;
+  end if;
+
+  update public.opportunities
+  set owner_staff_id = v_staff
+  where id = new.opportunity_id
+    and owner_staff_id is distinct from v_staff;
+
+  update public.jobs
+  set owner_staff_id = v_staff,
+      project_manager = coalesce(nullif(v_name, ''), '')
+  where opportunity_id = new.opportunity_id
+     or id = new.job_id;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists leads_sync_opportunity_owner on public.leads;
+create trigger leads_sync_opportunity_owner
+  after update of assigned_to on public.leads
+  for each row execute function public.sync_opportunity_owner_from_lead();
+
+create or replace function public.enqueue_admin_lead_push()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, net, extensions
+as $$
+declare
+  v_event text;
+  v_company uuid;
+  v_title text;
+  v_body text;
+  v_author uuid;
+  v_lead uuid;
+  v_payload jsonb;
+  v_outbox uuid;
+  v_url text;
+  v_secret text;
+begin
+  if tg_table_name = 'leads' then
+    if tg_op <> 'UPDATE' then
+      return new;
+    end if;
+    if new.status is distinct from 'unassigned' or new.passed_back_by is null then
+      return new;
+    end if;
+    if old.status = 'unassigned'
+      and old.passed_back_by is not distinct from new.passed_back_by
+      and old.passback_reason is not distinct from new.passback_reason
+      and old.handoff_note is not distinct from new.handoff_note then
+      return new;
+    end if;
+    v_event := 'passback';
+    v_company := new.company_id;
+    v_lead := new.id;
+    v_author := new.passed_back_by;
+    v_title := 'Passed back by ' || coalesce(nullif(new.passed_back_by_name, ''), 'a rep');
+    v_body := nullif(
+      concat_ws(
+        ' · ',
+        nullif(new.passback_reason, ''),
+        case when nullif(new.handoff_note, '') is null then null else '"' || new.handoff_note || '"' end
+      ),
+      ''
+    );
+  elsif tg_table_name = 'lead_activity' then
+    if tg_op <> 'INSERT' or new.kind is distinct from 'rep_note' then
+      return new;
+    end if;
+    select l.company_id into v_company from public.leads l where l.id = new.lead_id;
+    v_event := 'rep_note';
+    v_lead := new.lead_id;
+    v_author := new.user_id;
+    v_title := 'Note from ' || coalesce(nullif(new.author_name, ''), 'a rep');
+    v_body := new.body;
+  else
+    return new;
+  end if;
+
+  v_payload := jsonb_build_object(
+    'event', v_event,
+    'company_id', v_company,
+    'lead_id', v_lead,
+    'author_id', v_author,
+    'title', v_title,
+    'body', coalesce(v_body, ''),
+    'activity_id', case when tg_table_name = 'lead_activity' then new.id else null end
+  );
+
+  insert into public.admin_push_outbox (event, payload)
+  values (v_event, v_payload)
+  returning id into v_outbox;
+  v_payload := v_payload || jsonb_build_object('outbox_id', v_outbox);
+
+  v_url := nullif(current_setting('app.settings.notify_admins_url', true), '');
+  v_secret := nullif(current_setting('app.settings.notify_admins_secret', true), '');
+  if v_url is null then
+    return new;
+  end if;
+
+  begin
+    perform net.http_post(
+      url := v_url,
+      headers := jsonb_strip_nulls(jsonb_build_object(
+        'Content-Type', 'application/json',
+        'x-notify-secret', v_secret
+      )),
+      body := v_payload
+    );
+  exception
+    when undefined_function or invalid_schema_name then
+      null;
+  end;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists leads_enqueue_admin_push on public.leads;
+create trigger leads_enqueue_admin_push
+  after update on public.leads
+  for each row execute function public.enqueue_admin_lead_push();
+
+drop trigger if exists lead_activity_enqueue_admin_push on public.lead_activity;
+create trigger lead_activity_enqueue_admin_push
+  after insert on public.lead_activity
+  for each row execute function public.enqueue_admin_lead_push();
+
+revoke all on function public.leads_before_write() from public;
+revoke all on function public.sync_lead_from_opportunity() from public;
+revoke all on function public.attach_lead_job() from public;
+revoke all on function public.sync_opportunity_owner_from_lead() from public;
+revoke all on function public.enqueue_admin_lead_push() from public;
+
+alter table public.leads enable row level security;
+alter table public.lead_activity enable row level security;
+alter table public.device_tokens enable row level security;
+alter table public.admin_push_outbox enable row level security;
+
+drop policy if exists "read company leads" on public.leads;
+create policy "read company leads" on public.leads
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      public.current_is_company_admin()
+      or assigned_to = auth.uid()
+    )
+  );
+
+drop policy if exists "insert company leads" on public.leads;
+create policy "insert company leads" on public.leads
+  for insert to authenticated
+  with check (
+    company_id = public.current_company_id()
+    and (
+      public.current_is_company_admin()
+      or assigned_to is null
+      or assigned_to = auth.uid()
+    )
+  );
+
+drop policy if exists "pm updates own lead" on public.leads;
+create policy "pm updates own lead" on public.leads
+  for update to authenticated
+  using (
+    company_id = public.current_company_id()
+    and assigned_to = auth.uid()
+  )
+  with check (
+    company_id = public.current_company_id()
+    and (assigned_to is null or assigned_to = auth.uid())
+  );
+
+drop policy if exists "admin updates company leads" on public.leads;
+create policy "admin updates company leads" on public.leads
+  for update to authenticated
+  using (
+    company_id = public.current_company_id()
+    and public.current_is_company_admin()
+  )
+  with check (
+    company_id = public.current_company_id()
+    and public.current_is_company_admin()
+  );
+
+drop policy if exists "read lead activity" on public.lead_activity;
+create policy "read lead activity" on public.lead_activity
+  for select to authenticated
+  using (
+    lead_activity.user_id = auth.uid()
+    or (
+      public.current_is_company_admin()
+      and exists (
+        select 1
+        from public.leads l
+        where l.id = lead_activity.lead_id
+          and l.company_id = public.current_company_id()
+      )
+    )
+  );
+
+drop policy if exists "pm inserts rep note" on public.lead_activity;
+create policy "pm inserts rep note" on public.lead_activity
+  for insert to authenticated
+  with check (
+    lead_activity.user_id = auth.uid()
+    and lead_activity.kind = 'rep_note'
+    and exists (
+      select 1
+      from public.leads l
+      where l.id = lead_activity.lead_id
+        and l.assigned_to = auth.uid()
+        and l.company_id = public.current_company_id()
+    )
+  );
+
+drop policy if exists "manage own device tokens" on public.device_tokens;
+create policy "manage own device tokens" on public.device_tokens
+  for all to authenticated
+  using (
+    device_tokens.user_id = auth.uid()
+    and device_tokens.company_id = public.current_company_id()
+  )
+  with check (
+    device_tokens.user_id = auth.uid()
+    and device_tokens.company_id = public.current_company_id()
+  );
+
+revoke all on public.leads from anon;
+revoke all on public.lead_activity from anon;
+revoke all on public.device_tokens from anon;
+revoke all on public.admin_push_outbox from anon, authenticated;
+
+grant select, insert, update on public.leads to authenticated;
+grant select, insert on public.lead_activity to authenticated;
+grant select, insert, update, delete on public.device_tokens to authenticated;
+grant select, insert, update, delete on public.leads to service_role;
+grant select, insert, update, delete on public.lead_activity to service_role;
+grant select, insert, update, delete on public.device_tokens to service_role;
+grant select, insert, update, delete on public.admin_push_outbox to service_role;
+
+-- Backfill before realtime publication so existing pursuits do not page every admin.
+insert into public.leads (
+  company_id,
+  opportunity_id,
+  job_id,
+  status,
+  assigned_to,
+  homeowner_name,
+  street,
+  city,
+  service_type,
+  source,
+  phone
+)
+select
+  o.company_id,
+  o.id,
+  j.id,
+  case when pm.id is not null then 'assigned' else 'unassigned' end,
+  pm.id,
+  coalesce(nullif(c.name, ''), o.name, ''),
+  coalesce(o.street, ''),
+  coalesce(o.city, ''),
+  coalesce(o.project_type::text, ''),
+  coalesce(o.lead_source, ''),
+  coalesce(c.phone, '')
+from public.opportunities o
+left join lateral (
+  select p.id
+  from public.profiles p
+  where p.staff_id = o.owner_staff_id
+    and p.role = 'project_manager'
+  limit 1
+) pm on true
+left join public.contacts c on c.id = o.primary_contact_id
+left join lateral (
+  select jobs.id
+  from public.jobs
+  where jobs.opportunity_id = o.id
+    and jobs.deleted_at is null
+  order by jobs.created_at desc
+  limit 1
+) j on true
+where not exists (
+  select 1 from public.leads l where l.opportunity_id = o.id
+);
+
+do $$
+begin
+  begin
+    alter publication supabase_realtime add table public.leads;
+  exception
+    when duplicate_object then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.lead_activity;
+  exception
+    when duplicate_object then null;
+  end;
+end $$;
+
+-- ========== 20261004193000_lead_assignee_any_seat.sql ==========
+-- Assigned to on a new lead is the project manager, whatever their seat.
+-- A later migration owns the lead-row sync. This trigger only fills a blank
+-- project manager from the owner when a job is opened without one.
+
+create or replace function public.jobs_set_project_manager_from_owner()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_name text;
+begin
+  if new.owner_staff_id is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' then
+    if new.owner_staff_id is not distinct from old.owner_staff_id then
+      return new;
+    end if;
+  end if;
+  if btrim(coalesce(new.project_manager, '')) <> '' then
+    return new;
+  end if;
+  select tm.name
+    into v_name
+  from public.team_members tm
+  where tm.id = new.owner_staff_id
+    and tm.company_id = new.company_id
+    and not tm.locked;
+  if v_name is not null and btrim(v_name) <> '' then
+    new.project_manager := v_name;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists jobs_set_project_manager_from_owner on public.jobs;
+create trigger jobs_set_project_manager_from_owner
+  before insert or update of owner_staff_id on public.jobs
+  for each row execute function public.jobs_set_project_manager_from_owner();
+
+revoke all on function public.jobs_set_project_manager_from_owner() from public;
+
+-- ========== 20261008030000_payment_job_link.sql ==========
+-- A payment logged on a job (no invoice yet) was rejected. The check was named
+-- for a job, but it only accepted an invoice or a lead.
+
+alter table public.payments drop constraint if exists payments_has_job_or_invoice;
+
+alter table public.payments
+  add constraint payments_has_job_or_invoice
+  check (
+    invoice_id is not null
+    or job_id is not null
+    or opportunity_id is not null
+  );
 
 -- ========== 20261010170000_pipeline_unqualified.sql ==========
 -- Unqualified is a pipeline outcome, separate from Lost and from Deleted.
@@ -22894,8 +27436,11 @@ begin
 end;
 $$;
 
--- Homeowners who open the office estimate address (no CRM login) are sent to
--- the public proposal. Drafts stay on the office URL.
+-- ========== 20261010180000_estimate_guest_share_path.sql ==========
+-- A homeowner who opens the office estimate URL (no CRM login) is sent to the
+-- public proposal. Drafts stay on the office URL. The share token is already
+-- what email and text send; this covers the address-bar link as well.
+
 create or replace function public.estimate_guest_share_path(p_id uuid)
 returns text
 language sql
@@ -22914,6 +27459,341 @@ $$;
 
 revoke all on function public.estimate_guest_share_path(uuid) from public;
 grant execute on function public.estimate_guest_share_path(uuid) to anon, authenticated;
+
+-- ========== 20261010190000_lead_owner_keeps_assignment.sql ==========
+-- An opportunity owner is the assignee. Changing that owner has to move the
+-- lead with it, or the desk keeps asking someone to assign a lead that
+-- already has a person.
+
+alter table public.leads
+  add column if not exists assigned_by uuid references public.profiles(id) on delete set null;
+
+create or replace function public.leads_before_write()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE'
+    and new.assigned_to is not null
+    and old.passed_back_by is not null
+    and new.assigned_to = old.passed_back_by then
+    raise exception 'cannot assign a lead back to the rep who passed it';
+  end if;
+  if tg_op = 'UPDATE' then
+    if new.assigned_to is distinct from old.assigned_to then
+      new.assigned_by = auth.uid();
+    end if;
+    new.updated_at = now();
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.sync_lead_from_opportunity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_phone text := '';
+  v_homeowner text := coalesce(new.name, '');
+  v_profile uuid;
+  v_status text;
+  v_assigned uuid;
+begin
+  if new.primary_contact_id is not null then
+    select c.name, c.phone
+      into v_homeowner, v_phone
+    from public.contacts c
+    where c.id = new.primary_contact_id;
+    v_homeowner := coalesce(nullif(v_homeowner, ''), new.name, '');
+    v_phone := coalesce(v_phone, '');
+  end if;
+
+  v_profile := null;
+  if new.owner_staff_id is not null then
+    select p.id
+      into v_profile
+    from public.profiles p
+    join public.team_members tm on tm.id = p.staff_id
+    where p.staff_id = new.owner_staff_id
+      and p.company_id = new.company_id
+      and tm.company_id = new.company_id
+      and not tm.locked
+    limit 1;
+  end if;
+
+  if tg_op = 'INSERT' then
+    -- The job already names this person. Do not open an unassigned
+    -- seed that would ask someone to assign it again.
+    if new.owner_staff_id is not null and v_profile is null then
+      return new;
+    end if;
+
+    if v_profile is not null then
+      v_status := 'assigned';
+      v_assigned := v_profile;
+    else
+      v_status := 'unassigned';
+      v_assigned := null;
+    end if;
+
+    insert into public.leads (
+      company_id,
+      opportunity_id,
+      status,
+      assigned_to,
+      assigned_by,
+      homeowner_name,
+      street,
+      city,
+      service_type,
+      source,
+      phone
+    ) values (
+      new.company_id,
+      new.id,
+      v_status,
+      v_assigned,
+      case when v_assigned is not null then auth.uid() else null end,
+      v_homeowner,
+      coalesce(new.street, ''),
+      coalesce(new.city, ''),
+      coalesce(new.project_type::text, ''),
+      coalesce(new.lead_source, ''),
+      v_phone
+    )
+    on conflict (opportunity_id) where opportunity_id is not null do nothing;
+    return new;
+  end if;
+
+  -- null status means "leave the current assignee alone".
+  v_status := null;
+  v_assigned := null;
+  if new.owner_staff_id is distinct from old.owner_staff_id then
+    if new.owner_staff_id is null then
+      v_status := 'unassigned';
+      v_assigned := null;
+    elsif v_profile is not null then
+      v_status := 'assigned';
+      v_assigned := v_profile;
+    end if;
+  end if;
+
+  update public.leads l
+  set homeowner_name = v_homeowner,
+      street = coalesce(new.street, ''),
+      city = coalesce(new.city, ''),
+      service_type = coalesce(new.project_type::text, ''),
+      source = coalesce(new.lead_source, ''),
+      phone = v_phone,
+      status = coalesce(v_status, l.status),
+      assigned_to = case when v_status is null then l.assigned_to else v_assigned end
+  where l.opportunity_id = new.id
+    and l.passed_back_by is null
+    and (
+      l.homeowner_name is distinct from v_homeowner
+      or l.street is distinct from coalesce(new.street, '')
+      or l.city is distinct from coalesce(new.city, '')
+      or l.service_type is distinct from coalesce(new.project_type::text, '')
+      or l.source is distinct from coalesce(new.lead_source, '')
+      or l.phone is distinct from v_phone
+      or (
+        v_status is not null
+        and (
+          l.status is distinct from v_status
+          or l.assigned_to is distinct from v_assigned
+        )
+      )
+    );
+  return new;
+end;
+$$;
+
+drop trigger if exists opportunities_sync_lead on public.opportunities;
+create trigger opportunities_sync_lead
+  after insert or update of name, street, city, project_type, lead_source, primary_contact_id, owner_staff_id
+  on public.opportunities
+  for each row execute function public.sync_lead_from_opportunity();
+
+-- Leads that already name an owner on the job were left unassigned, so the
+-- bell kept asking for an assignee. Match them without moving updated_at
+-- (that would replay the catch-up) and without a full old row (that would
+-- pop "Lead assigned to you" for every one).
+do $$
+begin
+  alter table public.leads replica identity default;
+  alter table public.leads disable trigger user;
+
+  update public.leads l
+  set status = 'assigned',
+      assigned_to = p.id,
+      updated_at = l.updated_at
+  from public.opportunities o
+  join public.profiles p
+    on p.staff_id = o.owner_staff_id
+   and p.company_id = o.company_id
+  join public.team_members tm
+    on tm.id = p.staff_id
+   and tm.company_id = o.company_id
+   and not tm.locked
+  where l.opportunity_id = o.id
+    and l.status = 'unassigned'
+    and l.assigned_to is null
+    and l.passed_back_by is null
+    and o.owner_staff_id is not null;
+
+  alter table public.leads enable trigger user;
+  alter table public.leads replica identity full;
+exception
+  when others then
+    alter table public.leads enable trigger user;
+    alter table public.leads replica identity full;
+    raise;
+end;
+$$;
+
+-- ========== 20261011180000_assignee_is_project_manager.sql ==========
+-- Changing who a lead is assigned to also names them project manager on the job.
+-- Keeps the owner-follows-assignee rules from 20261010190000_lead_owner_keeps_assignment.sql.
+
+create or replace function public.sync_lead_from_opportunity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_phone text := '';
+  v_homeowner text := coalesce(new.name, '');
+  v_profile uuid;
+  v_name text := '';
+  v_status text;
+  v_assigned uuid;
+begin
+  if new.primary_contact_id is not null then
+    select c.name, c.phone
+      into v_homeowner, v_phone
+    from public.contacts c
+    where c.id = new.primary_contact_id;
+    v_homeowner := coalesce(nullif(v_homeowner, ''), new.name, '');
+    v_phone := coalesce(v_phone, '');
+  end if;
+
+  v_profile := null;
+  if new.owner_staff_id is not null then
+    select p.id, tm.name
+      into v_profile, v_name
+    from public.profiles p
+    join public.team_members tm on tm.id = p.staff_id
+    where p.staff_id = new.owner_staff_id
+      and p.company_id = new.company_id
+      and tm.company_id = new.company_id
+      and not tm.locked
+    limit 1;
+  end if;
+  v_name := coalesce(v_name, '');
+
+  if tg_op = 'UPDATE' and new.owner_staff_id is distinct from old.owner_staff_id and v_name <> '' then
+    update public.jobs
+    set owner_staff_id = new.owner_staff_id,
+        project_manager = v_name
+    where opportunity_id = new.id
+      and deleted_at is null
+      and (
+        owner_staff_id is distinct from new.owner_staff_id
+        or project_manager is distinct from v_name
+      );
+  end if;
+
+  if tg_op = 'INSERT' then
+    -- The job already names this person. Do not open an unassigned
+    -- seed that would ask someone to assign it again.
+    if new.owner_staff_id is not null and v_profile is null then
+      return new;
+    end if;
+
+    if v_profile is not null then
+      v_status := 'assigned';
+      v_assigned := v_profile;
+    else
+      v_status := 'unassigned';
+      v_assigned := null;
+    end if;
+
+    insert into public.leads (
+      company_id,
+      opportunity_id,
+      status,
+      assigned_to,
+      assigned_by,
+      homeowner_name,
+      street,
+      city,
+      service_type,
+      source,
+      phone
+    ) values (
+      new.company_id,
+      new.id,
+      v_status,
+      v_assigned,
+      case when v_assigned is not null then auth.uid() else null end,
+      v_homeowner,
+      coalesce(new.street, ''),
+      coalesce(new.city, ''),
+      coalesce(new.project_type::text, ''),
+      coalesce(new.lead_source, ''),
+      v_phone
+    )
+    on conflict (opportunity_id) where opportunity_id is not null do nothing;
+    return new;
+  end if;
+
+  -- null status means "leave the current assignee alone".
+  v_status := null;
+  v_assigned := null;
+  if new.owner_staff_id is distinct from old.owner_staff_id then
+    if new.owner_staff_id is null then
+      v_status := 'unassigned';
+      v_assigned := null;
+    elsif v_profile is not null then
+      v_status := 'assigned';
+      v_assigned := v_profile;
+    end if;
+  end if;
+
+  update public.leads l
+  set homeowner_name = v_homeowner,
+      street = coalesce(new.street, ''),
+      city = coalesce(new.city, ''),
+      service_type = coalesce(new.project_type::text, ''),
+      source = coalesce(new.lead_source, ''),
+      phone = v_phone,
+      status = coalesce(v_status, l.status),
+      assigned_to = case when v_status is null then l.assigned_to else v_assigned end
+  where l.opportunity_id = new.id
+    and l.passed_back_by is null
+    and (
+      l.homeowner_name is distinct from v_homeowner
+      or l.street is distinct from coalesce(new.street, '')
+      or l.city is distinct from coalesce(new.city, '')
+      or l.service_type is distinct from coalesce(new.project_type::text, '')
+      or l.source is distinct from coalesce(new.lead_source, '')
+      or l.phone is distinct from v_phone
+      or (
+        v_status is not null
+        and (
+          l.status is distinct from v_status
+          or l.assigned_to is distinct from v_assigned
+        )
+      )
+    );
+  return new;
+end;
+$$;
 
 -- ========== 20261012120000_commission_closeouts.sql ==========
 -- Commission closeout: a project manager submits the job, accounting reviews the
@@ -22970,6 +27850,7 @@ end $$;
 
 notify pgrst, 'reload schema';
 
+-- ========== 20261014120000_roof_reports.sql ==========
 -- In-house roof measurement. One drawing per job. Facets, edges, and vertices
 -- live on the row so the editor saves in one write. EagleView orders stay separate.
 
@@ -23010,6 +27891,15 @@ exception
   when duplicate_object then null;
   when undefined_object then null;
 end $$;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261014160000_closeout_expense_adjustments.sql ==========
+-- Accounting can reclassify a closeout expense as a project-manager deduction
+-- or a customer refund without rewriting the QuickBooks bill.
+
+alter table public.commission_closeouts
+  add column if not exists expense_adjustments jsonb not null default '[]'::jsonb;
 
 notify pgrst, 'reload schema';
 
@@ -23067,7 +27957,11 @@ begin
     rewritten := replace(src, 'auth.uid()', 'public.current_profile_id()');
     rewritten := replace(rewritten, '"auth"."uid"()', 'public.current_profile_id()');
     if rewritten <> src then
-      execute rewritten;
+      begin
+        execute rewritten;
+      exception when others then
+        raise notice 'left % on auth.uid(): %', fn.proname, sqlerrm;
+      end;
     end if;
   end loop;
 
@@ -23082,23 +27976,31 @@ begin
   loop
     if coalesce(pol.qual, '') like '%auth.uid()%' then
       new_using := replace(pol.qual, 'auth.uid()', 'public.current_profile_id()');
-      execute format(
-        'alter policy %I on %I.%I using (%s)',
-        pol.policyname,
-        pol.schemaname,
-        pol.tablename,
-        new_using
-      );
+      begin
+        execute format(
+          'alter policy %I on %I.%I using (%s)',
+          pol.policyname,
+          pol.schemaname,
+          pol.tablename,
+          new_using
+        );
+      exception when others then
+        raise notice 'left policy % on %: %', pol.policyname, pol.tablename, sqlerrm;
+      end;
     end if;
     if coalesce(pol.with_check, '') like '%auth.uid()%' then
       new_check := replace(pol.with_check, 'auth.uid()', 'public.current_profile_id()');
-      execute format(
-        'alter policy %I on %I.%I with check (%s)',
-        pol.policyname,
-        pol.schemaname,
-        pol.tablename,
-        new_check
-      );
+      begin
+        execute format(
+          'alter policy %I on %I.%I with check (%s)',
+          pol.policyname,
+          pol.schemaname,
+          pol.tablename,
+          new_check
+        );
+      exception when others then
+        raise notice 'left policy % on %: %', pol.policyname, pol.tablename, sqlerrm;
+      end;
     end if;
   end loop;
 end $$;
@@ -23151,8 +28053,1778 @@ grant execute on function public.current_profile_id() to authenticated;
 
 notify pgrst, 'reload schema';
 
--- ========== 20261022160000_expense_category_accounts.sql ==========
+-- ========== 20261015004000_clerk_profile_link.sql ==========
+-- Link a Clerk session to the existing profile, and don't treat an
+-- unresolved sign-in as an unpaid company.
 
+create or replace function public.link_clerk_profile(p_clerk_sub text, p_email text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  found uuid;
+begin
+  if coalesce(auth.role(), '') <> 'service_role'
+     and coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    return null;
+  end if;
+  if coalesce(p_clerk_sub, '') = '' or coalesce(p_email, '') = '' then
+    return null;
+  end if;
+  update public.profiles as profile
+     set clerk_user_id = p_clerk_sub
+    from auth.users as account
+   where account.id = profile.id
+     and lower(account.email) = lower(p_email)
+     and (profile.clerk_user_id is null or profile.clerk_user_id = p_clerk_sub)
+  returning profile.id into found;
+  return found;
+end;
+$$;
+
+revoke all on function public.link_clerk_profile(text, text) from public;
+grant execute on function public.link_clerk_profile(text, text) to service_role;
+
+create or replace function public.link_clerk_session()
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  clerk_sub text := nullif(auth.jwt() ->> 'sub', '');
+  email text := lower(nullif(coalesce(auth.jwt() ->> 'email', auth.jwt() ->> 'email_address'), ''));
+  found uuid;
+begin
+  if clerk_sub is null then
+    return null;
+  end if;
+  if email is not null then
+    update public.profiles as profile
+       set clerk_user_id = clerk_sub
+      from auth.users as account
+     where account.id = profile.id
+       and lower(account.email) = email
+       and (profile.clerk_user_id is null or profile.clerk_user_id = clerk_sub)
+    returning profile.id into found;
+  end if;
+  return coalesce(found, public.profile_id_for_clerk(clerk_sub));
+end;
+$$;
+
+revoke all on function public.link_clerk_session() from public;
+grant execute on function public.link_clerk_session() to anon, authenticated;
+
+create or replace function public.company_subscription_active()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select company.subscription_active
+      from public.profiles as profile
+      join public.companies as company on company.id = profile.company_id
+      where profile.id = public.current_profile_id()
+      limit 1
+    ),
+    true
+  );
+$$;
+
+grant execute on function public.company_subscription_active() to anon, authenticated;
+grant execute on function public.current_profile_id() to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261015020000_invite_onboarding.sql ==========
+-- Invited seats: accept reserves the link, decline voids it, and setup continues
+-- after the account exists. The invite row stays so a one-time renewal request
+-- can still reach the person who sent it.
+
+alter table public.account_invites
+  add column if not exists used_at timestamptz,
+  add column if not exists accepted_at timestamptz,
+  add column if not exists declined_at timestamptz,
+  add column if not exists reinvite_requested_at timestamptz;
+
+alter table public.team_members
+  add column if not exists job_radius_miles integer,
+  add column if not exists time_zone text not null default '';
+
+alter table public.profiles
+  add column if not exists onboarding_step text,
+  add column if not exists onboarding_tasks jsonb not null default '{}'::jsonb;
+
+create table if not exists public.staff_notices (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  profile_id uuid not null references public.profiles (id) on delete cascade,
+  kind text not null,
+  body text not null,
+  created_at timestamptz not null default now(),
+  read_at timestamptz
+);
+
+create index if not exists staff_notices_profile_idx
+  on public.staff_notices (profile_id, created_at desc);
+
+alter table public.staff_notices enable row level security;
+
+drop policy if exists "read own notices" on public.staff_notices;
+create policy "read own notices" on public.staff_notices
+  for select to authenticated
+  using (profile_id = auth.uid());
+
+drop policy if exists "update own notices" on public.staff_notices;
+create policy "update own notices" on public.staff_notices
+  for update to authenticated
+  using (profile_id = auth.uid())
+  with check (profile_id = auth.uid());
+
+grant select, update on public.staff_notices to authenticated;
+
+create or replace function public.leave_invite_notice(
+  p_company uuid,
+  p_profile uuid,
+  p_kind text,
+  p_body text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_profile is null or nullif(trim(coalesce(p_body, '')), '') is null then
+    return;
+  end if;
+  insert into public.staff_notices (company_id, profile_id, kind, body)
+  values (p_company, p_profile, p_kind, trim(p_body));
+end;
+$$;
+
+alter function public.leave_invite_notice(uuid, uuid, text, text) owner to postgres;
+alter function public.leave_invite_notice(uuid, uuid, text, text) reset row_security;
+revoke all on function public.leave_invite_notice(uuid, uuid, text, text) from public;
+
+create or replace function public.invite_preview(p_token text)
+returns table (
+  company_id uuid,
+  company_name text,
+  seat_name text,
+  seat_title text,
+  seat_role public.seat_role,
+  email text,
+  expires_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    c.id as company_id,
+    c.name as company_name,
+    tm.name as seat_name,
+    tm.title as seat_title,
+    tm.role as seat_role,
+    i.email,
+    i.expires_at
+  from public.account_invites i
+  join public.team_members tm on tm.id = i.staff_id
+  join public.companies c on c.id = i.company_id
+  where i.token = p_token
+    and i.used_at is null
+    and i.declined_at is null
+    and i.expires_at > now()
+    and coalesce(tm.locked, false) = false
+  limit 1;
+$$;
+
+alter function public.invite_preview(text) owner to postgres;
+
+create or replace function public.invite_gate(p_token text)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  row record;
+begin
+  if nullif(trim(coalesce(p_token, '')), '') is null then
+    return jsonb_build_object('status', 'missing');
+  end if;
+
+  select
+    i.company_id,
+    i.used_at,
+    i.declined_at,
+    i.accepted_at,
+    i.expires_at,
+    i.reinvite_requested_at,
+    i.email,
+    c.name as company_name,
+    tm.name as seat_name,
+    tm.title as seat_title,
+    tm.role as seat_role,
+    coalesce(tm.locked, false) as seat_locked
+  into row
+  from public.account_invites i
+  join public.team_members tm on tm.id = i.staff_id
+  join public.companies c on c.id = i.company_id
+  where i.token = trim(p_token)
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('status', 'missing');
+  end if;
+
+  return jsonb_build_object(
+    'companyId', row.company_id,
+    'status', case
+      when row.seat_locked then 'missing'
+      when row.declined_at is not null then 'declined'
+      when row.used_at is not null then 'used'
+      when row.expires_at <= now() then 'expired'
+      when row.accepted_at is not null then 'accepted'
+      else 'open'
+    end,
+    'companyName', row.company_name,
+    'seatName', row.seat_name,
+    'seatTitle', row.seat_title,
+    'seatRole', row.seat_role,
+    'email', row.email,
+    'expiresAt', row.expires_at,
+    'reinviteRequested', row.reinvite_requested_at is not null
+  );
+end;
+$$;
+
+alter function public.invite_gate(text) owner to postgres;
+alter function public.invite_gate(text) reset row_security;
+
+create or replace function public.accept_invite(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.account_invites
+  set accepted_at = coalesce(accepted_at, now())
+  where token = trim(coalesce(p_token, ''))
+    and used_at is null
+    and declined_at is null
+    and expires_at > now();
+  return public.invite_gate(p_token);
+end;
+$$;
+
+alter function public.accept_invite(text) owner to postgres;
+alter function public.accept_invite(text) reset row_security;
+
+create or replace function public.decline_invite(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  invite_company uuid;
+  invite_profile uuid;
+  seat_name text;
+  company_name text;
+  invite_email text;
+begin
+  update public.account_invites i
+  set declined_at = now()
+  from public.team_members tm, public.companies c
+  where i.token = trim(coalesce(p_token, ''))
+    and i.used_at is null
+    and i.declined_at is null
+    and tm.id = i.staff_id
+    and c.id = i.company_id
+  returning i.company_id, i.created_by, tm.name, c.name, i.email
+    into invite_company, invite_profile, seat_name, company_name, invite_email;
+
+  if invite_company is not null then
+    perform public.leave_invite_notice(
+      invite_company,
+      invite_profile,
+      'invite_declined',
+      trim(both ' ' from coalesce(seat_name, 'Someone'))
+        || ' (' || trim(coalesce(invite_email, '')) || ') declined the invite to '
+        || coalesce(company_name, 'the company') || '.'
+    );
+  end if;
+
+  return public.invite_gate(p_token);
+end;
+$$;
+
+alter function public.decline_invite(text) owner to postgres;
+alter function public.decline_invite(text) reset row_security;
+
+create or replace function public.request_invite_renewal(p_token text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  invite_company uuid;
+  invite_profile uuid;
+  seat_name text;
+  company_name text;
+  invite_email text;
+begin
+  update public.account_invites i
+  set reinvite_requested_at = now()
+  from public.team_members tm, public.companies c
+  where i.token = trim(coalesce(p_token, ''))
+    and i.reinvite_requested_at is null
+    and tm.id = i.staff_id
+    and c.id = i.company_id
+  returning i.company_id, i.created_by, tm.name, c.name, i.email
+    into invite_company, invite_profile, seat_name, company_name, invite_email;
+
+  if invite_company is null then
+    if exists (
+      select 1 from public.account_invites
+      where token = trim(coalesce(p_token, ''))
+    ) then
+      return 'already';
+    end if;
+    return 'missing';
+  end if;
+
+  perform public.leave_invite_notice(
+    invite_company,
+    invite_profile,
+    'invite_renewal',
+    trim(both ' ' from coalesce(seat_name, 'Someone'))
+      || ' (' || trim(coalesce(invite_email, '')) || ') asked for a new invite to '
+      || coalesce(company_name, 'the company') || '.'
+  );
+  return 'sent';
+end;
+$$;
+
+alter function public.request_invite_renewal(text) owner to postgres;
+alter function public.request_invite_renewal(text) reset row_security;
+
+-- Joining an accepted invite keeps the row (used_at) and starts setup.
+create or replace function public.provision_auth_user(
+  p_id uuid,
+  p_email text,
+  p_meta jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+#variable_conflict use_variable
+declare
+  new_company_id uuid;
+  new_staff_id uuid;
+  v_full_name text;
+  v_title text;
+  v_company_name text;
+  v_initials text;
+  invite_token text;
+  invite_company uuid;
+  invite_staff uuid;
+  invite_email text;
+  invite_role public.seat_role;
+  old_company uuid;
+begin
+  begin
+    perform set_config('row_security', 'off', true);
+  exception
+    when others then null;
+  end;
+
+  v_full_name := coalesce(
+    nullif(trim(coalesce(p_meta->>'full_name', '')), ''),
+    split_part(coalesce(p_email, ''), '@', 1),
+    'Owner'
+  );
+  v_title := coalesce(nullif(trim(coalesce(p_meta->>'title', '')), ''), 'Company admin');
+  v_company_name := coalesce(nullif(trim(coalesce(p_meta->>'company', '')), ''), 'Truss');
+  v_initials := upper(left(regexp_replace(v_full_name, '\s+', ' ', 'g'), 1))
+    || coalesce(upper(left(split_part(v_full_name, ' ', 2), 1)), '');
+  invite_token := nullif(trim(coalesce(
+    p_meta->>'invite_token',
+    p_meta->>'inviteToken',
+    ''
+  )), '');
+
+  if invite_token is not null then
+    select i.company_id, i.staff_id, i.email, tm.role
+      into invite_company, invite_staff, invite_email, invite_role
+    from public.account_invites i
+    join public.team_members tm on tm.id = i.staff_id
+    where i.token = invite_token
+      and i.used_at is null
+      and i.declined_at is null
+      and i.accepted_at is not null
+      and i.expires_at > now()
+      and coalesce(tm.locked, false) = false;
+
+    if invite_company is not null
+       and (
+         nullif(trim(coalesce(invite_email, '')), '') is null
+         or lower(trim(invite_email)) = lower(trim(coalesce(p_email, '')))
+       ) then
+      insert into public.profiles (
+        id, company_id, full_name, title, initials, role, staff_id, onboarding_step
+      )
+      values (
+        p_id,
+        invite_company,
+        v_full_name,
+        v_title,
+        v_initials,
+        invite_role,
+        invite_staff,
+        'profile'
+      )
+      on conflict (id) do update
+        set company_id = excluded.company_id,
+            full_name = excluded.full_name,
+            title = excluded.title,
+            initials = excluded.initials,
+            role = excluded.role,
+            staff_id = excluded.staff_id,
+            onboarding_step = 'profile';
+
+      update public.team_members tm
+      set
+        name = v_full_name,
+        title = v_title,
+        initials = v_initials,
+        email = coalesce(p_email, tm.email),
+        invite_expires_at = null,
+        locked = false
+      where tm.id = invite_staff;
+
+      update public.account_invites
+      set used_at = now()
+      where staff_id = invite_staff
+        and used_at is null;
+      return;
+    end if;
+  end if;
+
+  select company_id into old_company
+  from public.profiles
+  where id = p_id;
+
+  if old_company is not null then
+    return;
+  end if;
+
+  insert into public.companies (name)
+  values (v_company_name)
+  returning id into new_company_id;
+
+  insert into public.team_members (company_id, name, title, role, initials, email)
+  values (new_company_id, v_full_name, v_title, 'company_admin', v_initials, coalesce(p_email, ''))
+  returning id into new_staff_id;
+
+  insert into public.profiles (id, company_id, full_name, title, initials, role, staff_id)
+  values (
+    p_id,
+    new_company_id,
+    v_full_name,
+    v_title,
+    v_initials,
+    'company_admin',
+    new_staff_id
+  )
+  on conflict (id) do update
+    set company_id = excluded.company_id,
+        full_name = excluded.full_name,
+        title = excluded.title,
+        initials = excluded.initials,
+        role = excluded.role,
+        staff_id = excluded.staff_id;
+end;
+$$;
+
+alter function public.provision_auth_user(uuid, text, jsonb) owner to postgres;
+alter function public.provision_auth_user(uuid, text, jsonb) reset row_security;
+
+create or replace function public.claim_invite(p_token text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+#variable_conflict use_variable
+declare
+  uid uuid := auth.uid();
+  user_email text;
+  invite_company uuid;
+  invite_staff uuid;
+  invite_email text;
+  invite_role public.seat_role;
+  seat_title text;
+  v_full_name text;
+  v_initials text;
+  old_company uuid;
+begin
+  begin
+    perform set_config('row_security', 'off', true);
+  exception
+    when others then null;
+  end;
+
+  if uid is null then
+    raise exception 'Sign in to accept this invite.';
+  end if;
+
+  select u.email,
+         coalesce(nullif(trim(u.raw_user_meta_data->>'full_name'), ''), split_part(u.email, '@', 1))
+    into user_email, v_full_name
+  from auth.users u
+  where u.id = uid;
+
+  update public.account_invites
+  set used_at = now()
+  where token = p_token
+    and used_at is null
+    and declined_at is null
+    and accepted_at is not null
+    and expires_at > now()
+  returning company_id, staff_id, email
+    into invite_company, invite_staff, invite_email;
+
+  if invite_company is null then
+    raise exception 'That invite is missing, already used, or expired.';
+  end if;
+
+  select tm.role, tm.title
+    into invite_role, seat_title
+  from public.team_members tm
+  where tm.id = invite_staff
+    and coalesce(tm.locked, false) = false;
+
+  if invite_role is null then
+    update public.account_invites
+    set used_at = null
+    where token = p_token and staff_id = invite_staff;
+    raise exception 'That invite is missing, already used, or expired.';
+  end if;
+
+  if nullif(trim(coalesce(invite_email, '')), '') is not null
+     and lower(trim(invite_email)) is distinct from lower(trim(coalesce(user_email, ''))) then
+    update public.account_invites
+    set used_at = null
+    where token = p_token and staff_id = invite_staff;
+    raise exception 'Sign in with the email this invite was sent to.';
+  end if;
+
+  select company_id into old_company
+  from public.profiles
+  where id = uid;
+
+  v_initials := upper(left(regexp_replace(v_full_name, '\s+', ' ', 'g'), 1))
+    || coalesce(upper(left(split_part(v_full_name, ' ', 2), 1)), '');
+
+  insert into public.profiles (id, company_id, full_name, title, initials, role, staff_id, onboarding_step)
+  select uid, invite_company, v_full_name, seat_title, v_initials, invite_role, invite_staff, 'profile'
+  on conflict (id) do update
+    set company_id = excluded.company_id,
+        full_name = excluded.full_name,
+        title = excluded.title,
+        initials = excluded.initials,
+        role = excluded.role,
+        staff_id = excluded.staff_id,
+        onboarding_step = 'profile';
+
+  update public.team_members tm
+  set
+    name = v_full_name,
+    title = seat_title,
+    initials = v_initials,
+    email = coalesce(user_email, tm.email),
+    invite_expires_at = null,
+    locked = false
+  where tm.id = invite_staff;
+
+  if old_company is not null
+     and old_company is distinct from invite_company
+     and not exists (select 1 from public.profiles p where p.company_id = old_company)
+     and not exists (select 1 from public.jobs j where j.company_id = old_company)
+     and not exists (select 1 from public.contacts c where c.company_id = old_company)
+     and not exists (select 1 from public.opportunities o where o.company_id = old_company) then
+    begin
+      delete from public.team_members where company_id = old_company;
+      delete from public.companies where id = old_company;
+    exception
+      when others then null;
+    end;
+  end if;
+
+  return invite_company;
+end;
+$$;
+
+alter function public.claim_invite(text) owner to postgres;
+alter function public.claim_invite(text) reset row_security;
+
+create or replace function public.save_invite_profile(
+  p_phone text,
+  p_radius integer,
+  p_time_zone text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  sid uuid;
+  digits text;
+begin
+  if uid is null then
+    raise exception 'Sign in to save your profile.';
+  end if;
+
+  digits := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+  if length(digits) >= 11 and left(digits, 1) = '1' then
+    digits := substring(digits from 2);
+  end if;
+  if length(digits) < 10 then
+    raise exception 'Enter a mobile phone number.';
+  end if;
+  if p_radius is null or p_radius < 10 or p_radius > 100 or p_radius % 5 <> 0 then
+    raise exception 'Choose a job site radius between 10 and 100 miles.';
+  end if;
+  if nullif(trim(coalesce(p_time_zone, '')), '') is null then
+    raise exception 'Choose a time zone.';
+  end if;
+
+  select staff_id into sid from public.profiles where id = uid;
+  if sid is null then
+    raise exception 'No seat is linked to this account.';
+  end if;
+
+  update public.team_members
+  set
+    phone = trim(p_phone),
+    job_radius_miles = p_radius,
+    time_zone = trim(p_time_zone)
+  where id = sid;
+
+  update public.profiles
+  set
+    onboarding_step = case when onboarding_step = 'done' then 'done' else 'tools' end,
+    onboarding_tasks = coalesce(onboarding_tasks, '{}'::jsonb) || jsonb_build_object('profile', to_jsonb(now()))
+  where id = uid;
+end;
+$$;
+
+alter function public.save_invite_profile(text, integer, text) owner to postgres;
+alter function public.save_invite_profile(text, integer, text) reset row_security;
+
+create or replace function public.finish_invite_tools()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Sign in to finish setup.';
+  end if;
+  update public.profiles
+  set onboarding_step = 'done'
+  where id = uid
+    and onboarding_step = 'tools';
+end;
+$$;
+
+alter function public.finish_invite_tools() owner to postgres;
+alter function public.finish_invite_tools() reset row_security;
+
+create or replace function public.mark_onboarding_task(p_task text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    return;
+  end if;
+  if p_task not in ('profile', 'calendar', 'gmail', 'lead', 'photo') then
+    return;
+  end if;
+  update public.profiles
+  set onboarding_tasks = coalesce(onboarding_tasks, '{}'::jsonb) || jsonb_build_object(p_task, to_jsonb(now()))
+  where id = uid
+    and onboarding_step is not null
+    and coalesce(onboarding_tasks->>p_task, '') = '';
+end;
+$$;
+
+alter function public.mark_onboarding_task(text) owner to postgres;
+alter function public.mark_onboarding_task(text) reset row_security;
+
+revoke all on function public.invite_gate(text) from public;
+revoke all on function public.accept_invite(text) from public;
+revoke all on function public.decline_invite(text) from public;
+revoke all on function public.request_invite_renewal(text) from public;
+revoke all on function public.save_invite_profile(text, integer, text) from public;
+revoke all on function public.finish_invite_tools() from public;
+revoke all on function public.mark_onboarding_task(text) from public;
+revoke all on function public.claim_invite(text) from public;
+revoke all on function public.invite_preview(text) from public;
+
+grant execute on function public.invite_gate(text) to anon, authenticated;
+grant execute on function public.accept_invite(text) to anon, authenticated;
+grant execute on function public.decline_invite(text) to anon, authenticated;
+grant execute on function public.request_invite_renewal(text) to anon, authenticated;
+grant execute on function public.invite_preview(text) to anon, authenticated;
+grant execute on function public.claim_invite(text) to authenticated;
+grant execute on function public.save_invite_profile(text, integer, text) to authenticated;
+grant execute on function public.finish_invite_tools() to authenticated;
+grant execute on function public.mark_onboarding_task(text) to authenticated;
+
+-- ========== 20261019120000_clerk_accounts.sql ==========
+-- Clerk is the login. profiles.id no longer has to be a Supabase Auth user.
+-- New accounts are inserted here and linked with profiles.clerk_user_id.
+
+do $$
+declare
+  con record;
+begin
+  for con in
+    select c.conname
+    from pg_constraint c
+    join pg_class t on t.oid = c.conrelid
+    join pg_namespace n on n.oid = t.relnamespace
+    join pg_class f on f.oid = c.confrelid
+    join pg_namespace fn on fn.oid = f.relnamespace
+    where n.nspname = 'public'
+      and t.relname = 'profiles'
+      and c.contype = 'f'
+      and fn.nspname = 'auth'
+      and f.relname = 'users'
+  loop
+    execute format('alter table public.profiles drop constraint %I', con.conname);
+  end loop;
+end $$;
+
+-- Email link can use the seat email when there is no auth.users row.
+create or replace function public.link_clerk_profile(p_clerk_sub text, p_email text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  found uuid;
+begin
+  if coalesce(auth.role(), '') <> 'service_role'
+     and coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    return null;
+  end if;
+  if coalesce(p_clerk_sub, '') = '' or coalesce(p_email, '') = '' then
+    return null;
+  end if;
+
+  update public.profiles as profile
+     set clerk_user_id = p_clerk_sub
+    from auth.users as account
+   where account.id = profile.id
+     and lower(account.email) = lower(p_email)
+     and (profile.clerk_user_id is null or profile.clerk_user_id = p_clerk_sub)
+  returning profile.id into found;
+
+  if found is null then
+    update public.profiles as profile
+       set clerk_user_id = p_clerk_sub
+      from public.team_members as seat
+     where seat.id = profile.staff_id
+       and lower(seat.email) = lower(p_email)
+       and (profile.clerk_user_id is null or profile.clerk_user_id = p_clerk_sub)
+       and profile.id = (
+         select candidate.id
+         from public.profiles as candidate
+         join public.team_members as member on member.id = candidate.staff_id
+         where lower(member.email) = lower(p_email)
+           and (candidate.clerk_user_id is null or candidate.clerk_user_id = p_clerk_sub)
+         order by case when candidate.clerk_user_id = p_clerk_sub then 0 else 1 end, candidate.created_at
+         limit 1
+       )
+    returning profile.id into found;
+  end if;
+
+  return found;
+end;
+$$;
+
+revoke all on function public.link_clerk_profile(text, text) from public;
+grant execute on function public.link_clerk_profile(text, text) to service_role;
+
+create or replace function public.link_clerk_session()
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  clerk_sub text := nullif(auth.jwt() ->> 'sub', '');
+  email text := lower(nullif(coalesce(auth.jwt() ->> 'email', auth.jwt() ->> 'email_address'), ''));
+  found uuid;
+begin
+  if clerk_sub is null then
+    return null;
+  end if;
+  if email is not null then
+    update public.profiles as profile
+       set clerk_user_id = clerk_sub
+      from auth.users as account
+     where account.id = profile.id
+       and lower(account.email) = email
+       and (profile.clerk_user_id is null or profile.clerk_user_id = clerk_sub)
+    returning profile.id into found;
+
+    if found is null then
+      update public.profiles as profile
+         set clerk_user_id = clerk_sub
+        from public.team_members as seat
+       where seat.id = profile.staff_id
+         and lower(seat.email) = email
+         and (profile.clerk_user_id is null or profile.clerk_user_id = clerk_sub)
+         and profile.id = (
+           select candidate.id
+           from public.profiles as candidate
+           join public.team_members as member on member.id = candidate.staff_id
+           where lower(member.email) = email
+             and (candidate.clerk_user_id is null or candidate.clerk_user_id = clerk_sub)
+           order by case when candidate.clerk_user_id = clerk_sub then 0 else 1 end, candidate.created_at
+           limit 1
+         )
+      returning profile.id into found;
+    end if;
+  end if;
+  return coalesce(found, public.profile_id_for_clerk(clerk_sub));
+end;
+$$;
+
+revoke all on function public.link_clerk_session() from public;
+grant execute on function public.link_clerk_session() to anon, authenticated;
+
+-- Create the company or join the invite, and store the Clerk user id on the profile.
+create or replace function public.provision_clerk_user(
+  p_id uuid,
+  p_clerk_sub text,
+  p_email text,
+  p_meta jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+#variable_conflict use_variable
+declare
+  new_company_id uuid;
+  new_staff_id uuid;
+  v_full_name text;
+  v_title text;
+  v_company_name text;
+  v_initials text;
+  invite_token text;
+  invite_company uuid;
+  invite_staff uuid;
+  invite_email text;
+  invite_role public.seat_role;
+  existing_id uuid;
+begin
+  begin
+    perform set_config('row_security', 'off', true);
+  exception
+    when others then null;
+  end;
+
+  if coalesce(p_clerk_sub, '') = '' then
+    raise exception 'Clerk user id is required.';
+  end if;
+  if nullif(trim(coalesce(p_email, '')), '') is null then
+    raise exception 'Email is required.';
+  end if;
+
+  select id into existing_id
+  from public.profiles
+  where clerk_user_id = p_clerk_sub
+  limit 1;
+  if existing_id is not null then
+    p_id := existing_id;
+  end if;
+
+  v_full_name := coalesce(
+    nullif(trim(coalesce(p_meta->>'full_name', '')), ''),
+    split_part(coalesce(p_email, ''), '@', 1),
+    'Owner'
+  );
+  v_title := coalesce(nullif(trim(coalesce(p_meta->>'title', '')), ''), 'Company admin');
+  v_company_name := coalesce(nullif(trim(coalesce(p_meta->>'company', '')), ''), 'Truss');
+  v_initials := upper(left(regexp_replace(v_full_name, '\s+', ' ', 'g'), 1))
+    || coalesce(upper(left(split_part(v_full_name, ' ', 2), 1)), '');
+  invite_token := nullif(trim(coalesce(
+    p_meta->>'invite_token',
+    p_meta->>'inviteToken',
+    ''
+  )), '');
+
+  if invite_token is not null then
+    select i.company_id, i.staff_id, i.email, tm.role
+      into invite_company, invite_staff, invite_email, invite_role
+    from public.account_invites i
+    join public.team_members tm on tm.id = i.staff_id
+    where i.token = invite_token
+      and i.used_at is null
+      and i.declined_at is null
+      and i.expires_at > now()
+      and coalesce(tm.locked, false) = false;
+
+    if invite_company is null then
+      if existing_id is not null then
+        return;
+      end if;
+      raise exception 'That invite is missing, already used, or expired.';
+    end if;
+
+    if nullif(trim(coalesce(invite_email, '')), '') is not null
+       and lower(trim(invite_email)) is distinct from lower(trim(p_email)) then
+      raise exception 'Sign up with the email this invite was sent to.';
+    end if;
+
+    insert into public.profiles (
+      id, company_id, full_name, title, initials, role, staff_id, onboarding_step, clerk_user_id
+    )
+    values (
+      p_id,
+      invite_company,
+      v_full_name,
+      v_title,
+      v_initials,
+      invite_role,
+      invite_staff,
+      'profile',
+      p_clerk_sub
+    )
+    on conflict (id) do update
+      set company_id = excluded.company_id,
+          full_name = excluded.full_name,
+          title = excluded.title,
+          initials = excluded.initials,
+          role = excluded.role,
+          staff_id = excluded.staff_id,
+          onboarding_step = 'profile',
+          clerk_user_id = coalesce(public.profiles.clerk_user_id, excluded.clerk_user_id);
+
+    update public.team_members tm
+    set
+      name = v_full_name,
+      title = v_title,
+      initials = v_initials,
+      email = coalesce(p_email, tm.email),
+      invite_expires_at = null,
+      locked = false
+    where tm.id = invite_staff;
+
+    update public.account_invites
+    set accepted_at = coalesce(accepted_at, now()),
+        used_at = now()
+    where staff_id = invite_staff
+      and used_at is null;
+    return;
+  end if;
+
+  if existing_id is not null then
+    return;
+  end if;
+
+  insert into public.companies (name)
+  values (v_company_name)
+  returning id into new_company_id;
+
+  insert into public.team_members (company_id, name, title, role, initials, email)
+  values (new_company_id, v_full_name, v_title, 'company_admin', v_initials, coalesce(p_email, ''))
+  returning id into new_staff_id;
+
+  insert into public.profiles (
+    id, company_id, full_name, title, initials, role, staff_id, clerk_user_id
+  )
+  values (
+    p_id,
+    new_company_id,
+    v_full_name,
+    v_title,
+    v_initials,
+    'company_admin',
+    new_staff_id,
+    p_clerk_sub
+  )
+  on conflict (id) do update
+    set company_id = excluded.company_id,
+        full_name = excluded.full_name,
+        title = excluded.title,
+        initials = excluded.initials,
+        role = excluded.role,
+        staff_id = excluded.staff_id,
+        clerk_user_id = coalesce(public.profiles.clerk_user_id, excluded.clerk_user_id);
+end;
+$$;
+
+alter function public.provision_clerk_user(uuid, text, text, jsonb) owner to postgres;
+alter function public.provision_clerk_user(uuid, text, text, jsonb) reset row_security;
+revoke all on function public.provision_clerk_user(uuid, text, text, jsonb) from public;
+
+-- Join an invite for someone who already has a Clerk user. Called with the service role.
+create or replace function public.claim_invite_for_clerk(
+  p_clerk_sub text,
+  p_email text,
+  p_full_name text,
+  p_token text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+#variable_conflict use_variable
+declare
+  uid uuid;
+  invite_company uuid;
+  invite_staff uuid;
+  invite_email text;
+  invite_role public.seat_role;
+  seat_title text;
+  v_full_name text;
+  v_initials text;
+  old_company uuid;
+begin
+  begin
+    perform set_config('row_security', 'off', true);
+  exception
+    when others then null;
+  end;
+
+  if coalesce(p_clerk_sub, '') = '' then
+    raise exception 'Sign in to accept this invite.';
+  end if;
+
+  select id, company_id into uid, old_company
+  from public.profiles
+  where clerk_user_id = p_clerk_sub
+  limit 1;
+
+  if uid is null then
+    uid := gen_random_uuid();
+  end if;
+
+  update public.account_invites
+  set used_at = now(),
+      accepted_at = coalesce(accepted_at, now())
+  where token = p_token
+    and used_at is null
+    and declined_at is null
+    and expires_at > now()
+  returning company_id, staff_id, email
+    into invite_company, invite_staff, invite_email;
+
+  if invite_company is null then
+    raise exception 'That invite is missing, already used, or expired.';
+  end if;
+
+  select tm.role, tm.title
+    into invite_role, seat_title
+  from public.team_members tm
+  where tm.id = invite_staff
+    and coalesce(tm.locked, false) = false;
+
+  if invite_role is null then
+    update public.account_invites
+    set used_at = null
+    where token = p_token and staff_id = invite_staff;
+    raise exception 'That invite is missing, already used, or expired.';
+  end if;
+
+  if nullif(trim(coalesce(invite_email, '')), '') is not null
+     and lower(trim(invite_email)) is distinct from lower(trim(coalesce(p_email, ''))) then
+    update public.account_invites
+    set used_at = null
+    where token = p_token and staff_id = invite_staff;
+    raise exception 'Sign in with the email this invite was sent to.';
+  end if;
+
+  v_full_name := coalesce(
+    nullif(trim(coalesce(p_full_name, '')), ''),
+    nullif(split_part(coalesce(p_email, ''), '@', 1), ''),
+    'Teammate'
+  );
+  v_initials := upper(left(regexp_replace(v_full_name, '\s+', ' ', 'g'), 1))
+    || coalesce(upper(left(split_part(v_full_name, ' ', 2), 1)), '');
+
+  insert into public.profiles (
+    id, company_id, full_name, title, initials, role, staff_id, onboarding_step, clerk_user_id
+  )
+  values (
+    uid, invite_company, v_full_name, seat_title, v_initials, invite_role, invite_staff, 'profile', p_clerk_sub
+  )
+  on conflict (id) do update
+    set company_id = excluded.company_id,
+        full_name = excluded.full_name,
+        title = excluded.title,
+        initials = excluded.initials,
+        role = excluded.role,
+        staff_id = excluded.staff_id,
+        onboarding_step = 'profile',
+        clerk_user_id = coalesce(public.profiles.clerk_user_id, excluded.clerk_user_id);
+
+  update public.team_members tm
+  set
+    name = v_full_name,
+    title = seat_title,
+    initials = v_initials,
+    email = coalesce(nullif(trim(p_email), ''), tm.email),
+    invite_expires_at = null,
+    locked = false
+  where tm.id = invite_staff;
+
+  if old_company is not null
+     and old_company is distinct from invite_company
+     and not exists (select 1 from public.profiles p where p.company_id = old_company and p.id <> uid)
+     and not exists (select 1 from public.jobs j where j.company_id = old_company)
+     and not exists (select 1 from public.contacts c where c.company_id = old_company)
+     and not exists (select 1 from public.opportunities o where o.company_id = old_company) then
+    begin
+      delete from public.team_members where company_id = old_company;
+      delete from public.companies where id = old_company;
+    exception
+      when others then null;
+    end;
+  end if;
+
+  return invite_company;
+end;
+$$;
+
+alter function public.claim_invite_for_clerk(text, text, text, text) owner to postgres;
+alter function public.claim_invite_for_clerk(text, text, text, text) reset row_security;
+revoke all on function public.claim_invite_for_clerk(text, text, text, text) from public;
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.provision_clerk_user(uuid, text, text, jsonb) to service_role;
+    grant execute on function public.claim_invite_for_clerk(text, text, text, text) to service_role;
+  end if;
+end $$;
+
+-- Clerk session subjects are not uuids. These functions were recreated after
+-- the auth.uid() rewrite, so point them at the linked profile.
+create or replace function public.claim_invite(p_token text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+#variable_conflict use_variable
+declare
+  uid uuid := public.current_profile_id();
+  clerk_sub text := nullif(auth.jwt() ->> 'sub', '');
+  is_clerk boolean := clerk_sub is not null
+    and clerk_sub !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  user_email text := nullif(lower(trim(coalesce(
+    auth.jwt() ->> 'email',
+    auth.jwt() ->> 'email_address',
+    ''
+  ))), '');
+  invite_company uuid;
+  invite_staff uuid;
+  invite_email text;
+  invite_role public.seat_role;
+  seat_title text;
+  v_full_name text;
+  v_initials text;
+  old_company uuid;
+begin
+  begin
+    perform set_config('row_security', 'off', true);
+  exception
+    when others then null;
+  end;
+
+  if uid is null and is_clerk then
+    uid := gen_random_uuid();
+  end if;
+  if uid is null then
+    raise exception 'Sign in to accept this invite.';
+  end if;
+
+  if user_email is null and not is_clerk then
+    select lower(u.email) into user_email
+    from auth.users u
+    where u.id = uid;
+  end if;
+
+  select company_id into old_company
+  from public.profiles
+  where id = uid;
+
+  v_full_name := coalesce(
+    nullif(trim(coalesce(auth.jwt() ->> 'full_name', '')), ''),
+    nullif(trim(coalesce(auth.jwt() ->> 'name', '')), ''),
+    (select full_name from public.profiles where id = uid),
+    nullif(split_part(coalesce(user_email, ''), '@', 1), ''),
+    'Teammate'
+  );
+
+  update public.account_invites
+  set used_at = now(),
+      accepted_at = coalesce(accepted_at, now())
+  where token = p_token
+    and used_at is null
+    and declined_at is null
+    and expires_at > now()
+  returning company_id, staff_id, email
+    into invite_company, invite_staff, invite_email;
+
+  if invite_company is null then
+    raise exception 'That invite is missing, already used, or expired.';
+  end if;
+
+  select tm.role, tm.title
+    into invite_role, seat_title
+  from public.team_members tm
+  where tm.id = invite_staff
+    and coalesce(tm.locked, false) = false;
+
+  if invite_role is null then
+    update public.account_invites
+    set used_at = null
+    where token = p_token and staff_id = invite_staff;
+    raise exception 'That invite is missing, already used, or expired.';
+  end if;
+
+  if nullif(trim(coalesce(invite_email, '')), '') is not null
+     and lower(trim(invite_email)) is distinct from lower(trim(coalesce(user_email, ''))) then
+    update public.account_invites
+    set used_at = null
+    where token = p_token and staff_id = invite_staff;
+    raise exception 'Sign in with the email this invite was sent to.';
+  end if;
+
+  v_initials := upper(left(regexp_replace(v_full_name, '\s+', ' ', 'g'), 1))
+    || coalesce(upper(left(split_part(v_full_name, ' ', 2), 1)), '');
+
+  insert into public.profiles (
+    id, company_id, full_name, title, initials, role, staff_id, onboarding_step, clerk_user_id
+  )
+  select
+    uid,
+    invite_company,
+    v_full_name,
+    seat_title,
+    v_initials,
+    invite_role,
+    invite_staff,
+    'profile',
+    case when is_clerk then clerk_sub else null end
+  on conflict (id) do update
+    set company_id = excluded.company_id,
+        full_name = excluded.full_name,
+        title = excluded.title,
+        initials = excluded.initials,
+        role = excluded.role,
+        staff_id = excluded.staff_id,
+        onboarding_step = 'profile',
+        clerk_user_id = coalesce(public.profiles.clerk_user_id, excluded.clerk_user_id);
+
+  update public.team_members tm
+  set
+    name = v_full_name,
+    title = seat_title,
+    initials = v_initials,
+    email = coalesce(user_email, tm.email),
+    invite_expires_at = null,
+    locked = false
+  where tm.id = invite_staff;
+
+  if old_company is not null
+     and old_company is distinct from invite_company
+     and not exists (select 1 from public.profiles p where p.company_id = old_company and p.id <> uid)
+     and not exists (select 1 from public.jobs j where j.company_id = old_company)
+     and not exists (select 1 from public.contacts c where c.company_id = old_company)
+     and not exists (select 1 from public.opportunities o where o.company_id = old_company) then
+    begin
+      delete from public.team_members where company_id = old_company;
+      delete from public.companies where id = old_company;
+    exception
+      when others then null;
+    end;
+  end if;
+
+  return invite_company;
+end;
+$$;
+
+alter function public.claim_invite(text) owner to postgres;
+alter function public.claim_invite(text) reset row_security;
+
+create or replace function public.save_invite_profile(
+  p_phone text,
+  p_radius integer,
+  p_time_zone text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := public.current_profile_id();
+  sid uuid;
+  digits text;
+begin
+  if uid is null then
+    raise exception 'Sign in to save your profile.';
+  end if;
+
+  digits := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+  if length(digits) >= 11 and left(digits, 1) = '1' then
+    digits := substring(digits from 2);
+  end if;
+  if length(digits) < 10 then
+    raise exception 'Enter a mobile phone number.';
+  end if;
+  if p_radius is null or p_radius < 10 or p_radius > 100 or p_radius % 5 <> 0 then
+    raise exception 'Choose a job site radius between 10 and 100 miles.';
+  end if;
+  if nullif(trim(coalesce(p_time_zone, '')), '') is null then
+    raise exception 'Choose a time zone.';
+  end if;
+
+  select staff_id into sid from public.profiles where id = uid;
+  if sid is null then
+    raise exception 'No seat is linked to this account.';
+  end if;
+
+  update public.team_members
+  set
+    phone = trim(p_phone),
+    job_radius_miles = p_radius,
+    time_zone = trim(p_time_zone)
+  where id = sid;
+
+  update public.profiles
+  set
+    onboarding_step = case when onboarding_step = 'done' then 'done' else 'tools' end,
+    onboarding_tasks = coalesce(onboarding_tasks, '{}'::jsonb) || jsonb_build_object('profile', to_jsonb(now()))
+  where id = uid;
+end;
+$$;
+
+alter function public.save_invite_profile(text, integer, text) owner to postgres;
+alter function public.save_invite_profile(text, integer, text) reset row_security;
+
+create or replace function public.finish_invite_tools()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := public.current_profile_id();
+begin
+  if uid is null then
+    raise exception 'Sign in to finish setup.';
+  end if;
+  update public.profiles
+  set onboarding_step = 'done'
+  where id = uid
+    and onboarding_step = 'tools';
+end;
+$$;
+
+alter function public.finish_invite_tools() owner to postgres;
+alter function public.finish_invite_tools() reset row_security;
+
+create or replace function public.mark_onboarding_task(p_task text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := public.current_profile_id();
+begin
+  if uid is null then
+    return;
+  end if;
+  if p_task not in ('profile', 'calendar', 'gmail', 'lead', 'photo') then
+    return;
+  end if;
+  update public.profiles
+  set onboarding_tasks = coalesce(onboarding_tasks, '{}'::jsonb) || jsonb_build_object(p_task, to_jsonb(now()))
+  where id = uid
+    and onboarding_step is not null
+    and coalesce(onboarding_tasks->>p_task, '') = '';
+end;
+$$;
+
+alter function public.mark_onboarding_task(text) owner to postgres;
+alter function public.mark_onboarding_task(text) reset row_security;
+
+drop policy if exists "read own notices" on public.staff_notices;
+create policy "read own notices" on public.staff_notices
+  for select to authenticated
+  using (profile_id = public.current_profile_id());
+
+drop policy if exists "update own notices" on public.staff_notices;
+create policy "update own notices" on public.staff_notices
+  for update to authenticated
+  using (profile_id = public.current_profile_id())
+  with check (profile_id = public.current_profile_id());
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261020170000_throttle_thread_opens.sql ==========
+-- Inbox read receipts were rewritten on every render. Each update was in the
+-- realtime publication, so the desk reloaded the whole company book and Auth
+-- could not get a database connection (login returned 504). Ignore a repeat
+-- open that lands within two seconds, and stop publishing those rows.
+
+create or replace function public.throttle_message_thread_open()
+returns trigger
+language plpgsql
+as $$
+begin
+  if old.opened_at > now() - interval '2 seconds' then
+    return null;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists throttle_message_thread_open on public.message_thread_opens;
+create trigger throttle_message_thread_open
+  before update on public.message_thread_opens
+  for each row
+  execute function public.throttle_message_thread_open();
+
+do $$
+begin
+  if exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'message_thread_opens'
+  ) then
+    execute 'alter publication supabase_realtime drop table public.message_thread_opens';
+  end if;
+end $$;
+
+-- ========== 20261020190000_director_role.sql ==========
+-- Director seat. Permissions that use the new value live in the next migration:
+-- Postgres cannot use an enum value added in the same transaction.
+
+alter type public.seat_role add value if not exists 'director';
+
+-- ========== 20261020190100_director_permissions.sql ==========
+-- Directors see and run the company book the way a company admin does.
+-- They do not change business settings (company profile, people, payments,
+-- integrations) and they do not open the Accounting Suite.
+
+create or replace function public.current_is_company_leader()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select p.role in ('company_admin', 'director')
+        and coalesce(tm.locked, false) = false
+        and coalesce(tm.restricted, false) = false
+      from public.profiles p
+      left join public.team_members tm on tm.id = p.staff_id
+      where p.id = auth.uid()
+    ),
+    false
+  )
+$$;
+
+revoke all on function public.current_is_company_leader() from public;
+grant execute on function public.current_is_company_leader() to authenticated;
+
+create or replace function public.current_can_manage_automations()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    public.current_is_company_leader()
+    or (
+      select coalesce(tm.manage_automations, false) = true
+        and coalesce(tm.locked, false) = false
+        and coalesce(tm.restricted, false) = false
+      from public.profiles p
+      left join public.team_members tm on tm.id = p.staff_id
+      where p.id = auth.uid()
+    ),
+    false
+  )
+$$;
+
+revoke all on function public.current_can_manage_automations() from public;
+grant execute on function public.current_can_manage_automations() to authenticated;
+
+create or replace function public.can_view_staff_calendar(target_staff_id uuid)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  viewer uuid;
+  viewer_team uuid;
+  owner_team uuid;
+  shared_team boolean;
+begin
+  viewer := public.current_staff_id();
+  if viewer is not null and viewer = target_staff_id then
+    return true;
+  end if;
+  if public.current_is_company_leader() then
+    return true;
+  end if;
+  if viewer is null then
+    return false;
+  end if;
+
+  select tm.team_id into viewer_team from public.team_members tm where tm.id = viewer;
+  select tm.team_id into owner_team from public.team_members tm where tm.id = target_staff_id;
+  select coalesce(ca.share_with_team, false) into shared_team
+    from public.calendar_accounts ca
+    where ca.staff_id = target_staff_id
+      and ca.company_id = public.current_company_id();
+
+  if shared_team and viewer_team is not null and viewer_team = owner_team then
+    return true;
+  end if;
+
+  return exists (
+    select 1
+    from public.calendar_shares s
+    where s.owner_staff_id = target_staff_id
+      and s.viewer_staff_id = viewer
+      and s.company_id = public.current_company_id()
+  );
+end;
+$$;
+
+revoke all on function public.can_view_staff_calendar(uuid) from public;
+grant execute on function public.can_view_staff_calendar(uuid) to authenticated;
+
+drop policy if exists "read company leads" on public.leads;
+create policy "read company leads" on public.leads
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      public.current_is_company_leader()
+      or assigned_to = auth.uid()
+    )
+  );
+
+drop policy if exists "insert company leads" on public.leads;
+create policy "insert company leads" on public.leads
+  for insert to authenticated
+  with check (
+    company_id = public.current_company_id()
+    and (
+      public.current_is_company_leader()
+      or assigned_to is null
+      or assigned_to = auth.uid()
+    )
+  );
+
+drop policy if exists "admin updates company leads" on public.leads;
+create policy "admin updates company leads" on public.leads
+  for update to authenticated
+  using (
+    company_id = public.current_company_id()
+    and public.current_is_company_leader()
+  )
+  with check (
+    company_id = public.current_company_id()
+    and public.current_is_company_leader()
+  );
+
+drop policy if exists "read lead activity" on public.lead_activity;
+create policy "read lead activity" on public.lead_activity
+  for select to authenticated
+  using (
+    lead_activity.user_id = auth.uid()
+    or (
+      public.current_is_company_leader()
+      and exists (
+        select 1
+        from public.leads l
+        where l.id = lead_activity.lead_id
+          and l.company_id = public.current_company_id()
+      )
+    )
+  );
+
+-- Unassigned website chats notify directors as well as company admins.
+do $$
+declare
+  def text;
+begin
+  if to_regprocedure(
+    'public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text)'
+  ) is null then
+    return;
+  end if;
+  select pg_get_functiondef(
+    'public.website_chat_intake(text, text, text, text, text, text, text, text, text, text, text, text)'::regprocedure
+  )
+  into def;
+  def := replace(def, 'm.role = ''company_admin''', 'm.role in (''company_admin'', ''director'')');
+  def := replace(def, 'open_admin.role = ''company_admin''', 'open_admin.role in (''company_admin'', ''director'')');
+  def := replace(
+    def,
+    'Waiting for a company admin to assign it.',
+    'Waiting for a company admin or director to assign it.'
+  );
+  execute def;
+end $$;
+
+-- ========== 20261022120000_refund_requests.sql ==========
+-- Refund requests: a job seat asks to send money back, Accounting approves
+-- and marks it refunded. The completed refund also posts a negative payment.
+
+create table if not exists public.refund_requests (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  job_id uuid not null references public.jobs (id) on delete cascade,
+  payment_id uuid references public.payments (id) on delete set null,
+  number text not null,
+  amount numeric(14, 2) not null,
+  fee_amount numeric(14, 2) not null default 0,
+  fee_covered_by_company boolean not null default true,
+  full_refund boolean not null default true,
+  reason text not null default '',
+  note text not null default '',
+  destination text not null default 'original',
+  destination_label text not null default '',
+  attachment_name text not null default '',
+  attachment_url text not null default '',
+  status text not null default 'requested',
+  requested_by text not null default '',
+  requested_by_name text not null default '',
+  requested_at timestamptz not null default now(),
+  decided_by text not null default '',
+  decided_by_name text not null default '',
+  decided_at timestamptz,
+  deny_reason text not null default '',
+  processed_at timestamptz,
+  refunded_at timestamptz,
+  refund_payment_id uuid,
+  questions jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now(),
+  constraint refund_requests_status_check check (
+    status in ('requested', 'approved', 'processing', 'refunded', 'denied', 'withdrawn')
+  ),
+  constraint refund_requests_destination_check check (destination in ('original', 'check'))
+);
+
+create index if not exists refund_requests_company_status_idx
+  on public.refund_requests (company_id, status);
+
+create index if not exists refund_requests_job_id_idx
+  on public.refund_requests (job_id);
+
+alter table public.refund_requests enable row level security;
+
+drop policy if exists "company isolation" on public.refund_requests;
+create policy "company isolation" on public.refund_requests
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select, insert, update, delete on table public.refund_requests to authenticated;
+
+do $$
+begin
+  execute 'alter publication supabase_realtime add table public.refund_requests';
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261022140000_card_slug_aliases.sql ==========
+-- Older digital-card URLs keep working when a seat's card link changes.
+-- card_slug_aliases is a comma-separated list of previous first.last slugs.
+
+alter table public.team_members
+  add column if not exists card_slug_aliases text not null default '';
+
+create or replace function public.resolve_card_alias(p_company text, p_person text)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select tm.card_slug
+  from public.companies c
+  join public.team_members tm on tm.company_id = c.id
+  where lower(c.slug) = lower(btrim(p_company))
+    and btrim(coalesce(tm.card_slug_aliases, '')) <> ''
+    and exists (
+      select 1
+      from unnest(string_to_array(tm.card_slug_aliases, ',')) as alias
+      where lower(btrim(alias)) = lower(btrim(p_person))
+    )
+  limit 1;
+$$;
+
+alter function public.resolve_card_alias(text, text) owner to postgres;
+revoke all on function public.resolve_card_alias(text, text) from public;
+grant execute on function public.resolve_card_alias(text, text) to anon, authenticated;
+
+-- ========== 20261022160000_expense_category_accounts.sql ==========
 -- Expense categories map to a QuickBooks chart account. Accounting can add a
 -- category or point an existing one at a different account. Posting reads the
 -- map; the case below is only the fallback when a row is missing.
@@ -23477,8 +30149,18 @@ $$;
 
 notify pgrst, 'reload schema';
 
--- ========== 20261029120000_crm_import.sql ==========
+-- ========== 20261027120000_closeout_vent_pipes.sql ==========
+-- Vent-pipe photos chosen when a project manager first submits a closeout.
+-- Accounting marks them compliant before payout can be released.
 
+alter table public.commission_closeouts
+  add column if not exists vent_photo_ids jsonb not null default '[]'::jsonb,
+  add column if not exists vent_note text not null default '',
+  add column if not exists vent_compliant boolean not null default false;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261029120000_crm_import.sql ==========
 -- HubSpot (and other CRM) imports.
 --
 -- Imported leads and jobs keep their original create date, remember where they
@@ -23671,7 +30353,6 @@ grant execute on function public.automation_inbound_matches() to anon, authentic
 notify pgrst, 'reload schema';
 
 -- ========== 20261029150000_contact_import_ids.sql ==========
-
 -- HubSpot contacts import.
 --
 -- 20261029120000_crm_import.sql gave contacts imported_at and external_source.
@@ -23689,7 +30370,6 @@ create unique index if not exists contacts_external_id_key
 notify pgrst, 'reload schema';
 
 -- ========== 20261029180000_client_parent.sql ==========
-
 -- Parent companies.
 --
 -- A company on file can roll up under a parent brand: "Keller Williams Realty"
@@ -23710,7 +30390,6 @@ create index if not exists clients_parent_client_id_idx
 notify pgrst, 'reload schema';
 
 -- ========== 20261102180000_weather_alerts.sql ==========
-
 -- Storm desk: remember which warning was already texted so a 5-minute poll
 -- does not page the crew again.
 
@@ -24166,13 +30845,13 @@ values (
 )
 on conflict (storm_id, band_size_in) do update set geom = excluded.geom;
 
+notify pgrst, 'reload schema';
+
 -- ========== 20261108180000_opportunity_referral_name.sql ==========
 -- A referral seed can name a person or group that is not a contact.
 
 alter table public.opportunities
   add column if not exists referral_name text not null default '';
-
-notify pgrst, 'reload schema';
 
 -- ========== 20261109180000_material_order_workflow.sql ==========
 -- Delivery window, supplier account, and send status for material orders.
@@ -24764,6 +31443,2113 @@ $$;
 revoke all on function public.shared_estimate(text) from public;
 grant execute on function public.shared_estimate(text) to anon, authenticated;
 
+-- ========== 20261116180000_notification_preferences.sql ==========
+-- Per-person notification switches. Missing keys stay on.
+-- Lead popups, storm warnings, and Stripe removal cannot be turned off.
+
+create table if not exists public.notification_preferences (
+  staff_id uuid primary key references public.team_members (id) on delete cascade,
+  company_id uuid not null references public.companies (id) on delete cascade,
+  channels jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists notification_preferences_company_idx
+  on public.notification_preferences (company_id);
+
+alter table public.notification_preferences enable row level security;
+
+drop policy if exists "read company notification preferences" on public.notification_preferences;
+create policy "read company notification preferences" on public.notification_preferences
+  for select to authenticated
+  using (company_id = public.current_company_id());
+
+drop policy if exists "write notification preferences" on public.notification_preferences;
+create policy "write notification preferences" on public.notification_preferences
+  for all to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      staff_id = public.current_staff_id()
+      or public.current_is_company_admin()
+    )
+  )
+  with check (
+    company_id = public.current_company_id()
+    and (
+      staff_id = public.current_staff_id()
+      or public.current_is_company_admin()
+    )
+  );
+
+grant select, insert, update, delete on public.notification_preferences to authenticated;
+
+comment on table public.notification_preferences is
+  'Which email, text, and in-app alerts a seat still wants. Absent channels stay on.';
+
+create or replace function public.notification_allows(
+  p_staff_id uuid,
+  p_kind text,
+  p_channel text
+) returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when p_kind = 'weather_warning' and p_channel = 'text' then true
+    when p_kind = 'stripe_revoke' and p_channel = 'email' then true
+    when p_kind in (
+      'lead_assigned_you',
+      'lead_assigned_team',
+      'lead_needs_rep',
+      'lead_passed_back',
+      'lead_rep_note'
+    ) and p_channel = 'in_app' then true
+    else coalesce(
+      (
+        select case
+          when prefs.channels -> p_kind ->> p_channel is null then true
+          else (prefs.channels -> p_kind ->> p_channel) = 'true'
+        end
+        from public.notification_preferences prefs
+        where prefs.staff_id = p_staff_id
+      ),
+      true
+    )
+  end;
+$$;
+
+create or replace function public.notification_allows_email(
+  p_email text,
+  p_kind text,
+  p_channel text
+) returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select bool_or(public.notification_allows(tm.id, p_kind, p_channel))
+      from public.team_members tm
+      where lower(trim(tm.email)) = lower(trim(coalesce(p_email, '')))
+        and trim(coalesce(p_email, '')) <> ''
+        and not tm.locked
+    ),
+    true
+  );
+$$;
+
+revoke all on function public.notification_allows(uuid, text, text) from public;
+revoke all on function public.notification_allows_email(text, text, text) from public;
+grant execute on function public.notification_allows(uuid, text, text) to anon, authenticated;
+grant execute on function public.notification_allows_email(text, text, text) to anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant select, insert, update, delete on public.notification_preferences to service_role;
+    grant execute on function public.notification_allows(uuid, text, text) to service_role;
+    grant execute on function public.notification_allows_email(text, text, text) to service_role;
+  end if;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261117170000_cassio_zerosettle_lines.sql ==========
+-- Personal ZeroSettle line for the hosted Cassio assistant.
+-- One row per seat. The office client-text connection is a different table and is not used here.
+-- crm_updates and group_messages stay off until a later mode lets the agent write the book or join groups.
+
+create table if not exists public.cassio_lines (
+  staff_id uuid primary key references public.team_members (id) on delete cascade,
+  company_id uuid not null references public.companies (id) on delete cascade,
+  line_id text not null default '',
+  line_number text not null default '',
+  group_id text not null default '',
+  your_number text not null default '',
+  active boolean not null default false,
+  managed_by text not null default 'zerosettle',
+  profile_name text not null default '',
+  token_hint text not null default '',
+  credits_left integer,
+  crm_updates boolean not null default false,
+  group_messages boolean not null default false,
+  linked_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists cassio_lines_company_idx on public.cassio_lines (company_id);
+
+create table if not exists public.cassio_line_secrets (
+  staff_id uuid primary key references public.cassio_lines (staff_id) on delete cascade,
+  api_token text not null default ''
+);
+
+alter table public.cassio_lines enable row level security;
+alter table public.cassio_line_secrets enable row level security;
+
+revoke all on public.cassio_lines from anon, authenticated, public;
+revoke all on public.cassio_line_secrets from anon, authenticated, public;
+
+create or replace function public.cassio_line_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_line public.cassio_lines%rowtype;
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  select * into v_line from public.cassio_lines where staff_id = v_staff;
+  if not found then
+    return jsonb_build_object('ok', true, 'linked', false);
+  end if;
+  return jsonb_build_object(
+    'ok', true,
+    'linked', true,
+    'lineId', v_line.line_id,
+    'lineNumber', v_line.line_number,
+    'groupId', v_line.group_id,
+    'yourNumber', v_line.your_number,
+    'active', v_line.active,
+    'managedBy', v_line.managed_by,
+    'profileName', v_line.profile_name,
+    'tokenHint', v_line.token_hint,
+    'creditsLeft', v_line.credits_left,
+    'crmUpdates', v_line.crm_updates,
+    'groupMessages', v_line.group_messages,
+    'linkedAt', v_line.linked_at
+  );
+end;
+$$;
+
+create or replace function public.cassio_line_save(
+  p_line_id text,
+  p_line_number text,
+  p_group_id text,
+  p_your_number text,
+  p_active boolean,
+  p_managed_by text,
+  p_profile_name text,
+  p_token_hint text,
+  p_credits_left integer,
+  p_api_token text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_company uuid := public.current_company_id();
+  v_token text := trim(coalesce(p_api_token, ''));
+  v_number text := trim(coalesce(p_line_number, ''));
+begin
+  if v_staff is null or v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  if coalesce(p_managed_by, '') <> 'zerosettle' then
+    return jsonb_build_object('ok', false, 'error', 'This connection is the hosted ZeroSettle assistant.');
+  end if;
+  if v_number = '' then
+    return jsonb_build_object('ok', false, 'error', 'ZeroSettle did not return a number for this line.');
+  end if;
+  if not exists (
+    select 1 from public.team_members tm
+    where tm.id = v_staff and tm.company_id = v_company
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'Your seat is not on this company.');
+  end if;
+
+  if v_token = '' then
+    select secrets.api_token into v_token
+    from public.cassio_line_secrets secrets
+    where secrets.staff_id = v_staff;
+  end if;
+  if coalesce(v_token, '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'Paste a ZeroSettle API token.');
+  end if;
+
+  insert into public.cassio_lines (
+    staff_id, company_id, line_id, line_number, group_id, your_number,
+    active, managed_by, profile_name, token_hint, credits_left, linked_at, updated_at
+  )
+  values (
+    v_staff, v_company, trim(coalesce(p_line_id, '')), v_number, trim(coalesce(p_group_id, '')),
+    trim(coalesce(p_your_number, '')), coalesce(p_active, false), 'zerosettle',
+    trim(coalesce(p_profile_name, '')), trim(coalesce(p_token_hint, '')),
+    case when p_credits_left is null or p_credits_left < 0 then null else p_credits_left end,
+    now(), now()
+  )
+  on conflict (staff_id) do update
+    set line_id = excluded.line_id,
+        line_number = excluded.line_number,
+        group_id = excluded.group_id,
+        your_number = excluded.your_number,
+        active = excluded.active,
+        managed_by = 'zerosettle',
+        profile_name = excluded.profile_name,
+        token_hint = excluded.token_hint,
+        credits_left = excluded.credits_left,
+        linked_at = coalesce(public.cassio_lines.linked_at, now()),
+        updated_at = now();
+
+  insert into public.cassio_line_secrets (staff_id, api_token)
+  values (v_staff, v_token)
+  on conflict (staff_id) do update
+    set api_token = excluded.api_token;
+
+  return public.cassio_line_status();
+end;
+$$;
+
+create or replace function public.cassio_line_disconnect()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  delete from public.cassio_lines where staff_id = v_staff;
+  return jsonb_build_object('ok', true, 'linked', false);
+end;
+$$;
+
+create or replace function public.cassio_line_secret()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select secrets.api_token
+      from public.cassio_line_secrets secrets
+      where secrets.staff_id = public.current_staff_id()
+    ),
+    ''
+  );
+$$;
+
+revoke all on function public.cassio_line_status() from public;
+revoke all on function public.cassio_line_save(text, text, text, text, boolean, text, text, text, integer, text) from public;
+revoke all on function public.cassio_line_disconnect() from public;
+revoke all on function public.cassio_line_secret() from public;
+
+grant execute on function public.cassio_line_status() to authenticated;
+grant execute on function public.cassio_line_save(text, text, text, text, boolean, text, text, text, integer, text) to authenticated;
+grant execute on function public.cassio_line_disconnect() to authenticated;
+grant execute on function public.cassio_line_secret() to authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.cassio_line_status() to service_role;
+    grant execute on function public.cassio_line_save(text, text, text, text, boolean, text, text, text, integer, text) to service_role;
+    grant execute on function public.cassio_line_disconnect() to service_role;
+    grant execute on function public.cassio_line_secret() to service_role;
+  end if;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261117180000_cassio_book.sql ==========
+-- Seat-scoped book lookups for the hosted Cassio assistant.
+-- The MCP bearer is the seat. ZeroSettle does not pass the texter's phone.
+-- Writes stay off. The office client line is not involved.
+
+alter table public.cassio_line_secrets
+  add column if not exists mcp_token text not null default '';
+
+alter table public.cassio_lines
+  add column if not exists book_ready boolean not null default false;
+
+create or replace function public.cassio_line_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_line public.cassio_lines%rowtype;
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  select * into v_line from public.cassio_lines where staff_id = v_staff;
+  if not found then
+    return jsonb_build_object('ok', true, 'linked', false);
+  end if;
+  return jsonb_build_object(
+    'ok', true,
+    'linked', true,
+    'lineId', v_line.line_id,
+    'lineNumber', v_line.line_number,
+    'groupId', v_line.group_id,
+    'yourNumber', v_line.your_number,
+    'active', v_line.active,
+    'managedBy', v_line.managed_by,
+    'profileName', v_line.profile_name,
+    'tokenHint', v_line.token_hint,
+    'creditsLeft', v_line.credits_left,
+    'crmUpdates', v_line.crm_updates,
+    'groupMessages', v_line.group_messages,
+    'bookReady', v_line.book_ready,
+    'linkedAt', v_line.linked_at
+  );
+end;
+$$;
+
+create or replace function public.cassio_line_set_book(p_mcp_token text, p_ready boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_token text := trim(coalesce(p_mcp_token, ''));
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  if not exists (select 1 from public.cassio_lines where staff_id = v_staff) then
+    return jsonb_build_object('ok', false, 'error', 'Connect the number first.');
+  end if;
+  if v_token <> '' then
+    update public.cassio_line_secrets
+       set mcp_token = v_token
+     where staff_id = v_staff;
+  end if;
+  update public.cassio_lines
+     set book_ready = coalesce(p_ready, false),
+         updated_at = now()
+   where staff_id = v_staff;
+  return public.cassio_line_status();
+end;
+$$;
+
+-- Rows this seat may read. Unknown tokens return nothing.
+create or replace function public.cassio_book_rows(p_token text)
+returns table (
+  seat_name text,
+  contact_name text,
+  second_name text,
+  estimate_number text,
+  estimate_name text,
+  estimate_status text,
+  sent_at timestamptz,
+  job_code text,
+  address text,
+  opens integer,
+  last_opened_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_role text;
+  v_seat text;
+  v_admin boolean;
+begin
+  if length(trim(coalesce(p_token, ''))) < 32 then
+    return;
+  end if;
+
+  select l.staff_id, l.company_id, m.role::text, coalesce(m.name, '')
+    into v_staff, v_company, v_role, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(p_token)
+  limit 1;
+
+  if v_staff is null then
+    return;
+  end if;
+
+  v_admin := v_role in ('company_admin', 'director');
+
+  return query
+  select
+    v_seat,
+    coalesce(c.name, ''),
+    coalesce(c2.name, ''),
+    e.number,
+    e.name,
+    e.status::text,
+    e.sent_at,
+    coalesce(j.code, ''),
+    trim(both ' ' from concat_ws(', ',
+      nullif(trim(coalesce(nullif(e.street, ''), j.street, '')), ''),
+      nullif(trim(concat_ws(' ',
+        coalesce(nullif(e.city, ''), j.city, ''),
+        coalesce(nullif(e.state, ''), j.state, '')
+      )), ''),
+      nullif(trim(coalesce(nullif(e.postal_code, ''), j.postal_code, '')), '')
+    )),
+    coalesce(opened.opens, 0),
+    opened.last_opened_at
+  from public.estimates e
+  left join public.contacts c on c.id = e.contact_id
+  left join public.contacts c2 on c2.id = e.second_contact_id
+  left join public.jobs j on j.id = e.job_id and j.deleted_at is null
+  left join public.opportunities o on o.id = e.opportunity_id
+  left join lateral (
+    select count(*)::integer as opens, max(ev.created_at) as last_opened_at
+    from public.estimate_signature_events ev
+    where ev.estimate_id = e.id
+      and ev.kind = 'opened'
+  ) opened on true
+  where e.company_id = v_company
+    and e.archived_at is null
+    and (
+      v_admin
+      or j.owner_staff_id = v_staff
+      or o.owner_staff_id = v_staff
+      or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+      or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+    );
+end;
+$$;
+
+create or replace function public.cassio_estimate_activity(p_token text, p_query text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_query text;
+  v_seat text;
+  v_matches jsonb;
+begin
+  if length(trim(coalesce(p_token, ''))) < 32
+     or not exists (
+       select 1 from public.cassio_line_secrets s where s.mcp_token = trim(p_token)
+     ) then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+
+  v_query := trim(regexp_replace(coalesce(p_query, ''), '[%_\\]', '', 'g'));
+  if length(v_query) < 2 then
+    return jsonb_build_object('ok', true, 'seat', '', 'matches', '[]'::jsonb);
+  end if;
+
+  select r.seat_name into v_seat from public.cassio_book_rows(trim(p_token)) r limit 1;
+
+  select coalesce(jsonb_agg(item order by opened_at desc nulls last), '[]'::jsonb)
+    into v_matches
+  from (
+    select jsonb_build_object(
+      'contact', case when r.contact_name <> '' then r.contact_name else r.second_name end,
+      'estimate', r.estimate_number,
+      'name', r.estimate_name,
+      'status', r.estimate_status,
+      'sentAt', r.sent_at,
+      'job', r.job_code,
+      'address', r.address,
+      'opens', r.opens,
+      'lastOpenedAt', r.last_opened_at
+    ) as item,
+    r.last_opened_at as opened_at
+    from public.cassio_book_rows(trim(p_token)) r
+    where r.contact_name ilike '%' || v_query || '%'
+       or r.second_name ilike '%' || v_query || '%'
+       or r.estimate_number ilike '%' || v_query || '%'
+       or r.estimate_name ilike '%' || v_query || '%'
+       or r.job_code ilike '%' || v_query || '%'
+       or r.address ilike '%' || v_query || '%'
+    order by r.last_opened_at desc nulls last, r.sent_at desc nulls last
+    limit 8
+  ) found;
+
+  return jsonb_build_object('ok', true, 'seat', coalesce(v_seat, ''), 'matches', v_matches);
+end;
+$$;
+
+create or replace function public.cassio_recent_updates(p_token text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_seat text;
+  v_matches jsonb;
+begin
+  if length(trim(coalesce(p_token, ''))) < 32
+     or not exists (
+       select 1 from public.cassio_line_secrets s where s.mcp_token = trim(p_token)
+     ) then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+
+  select r.seat_name into v_seat from public.cassio_book_rows(trim(p_token)) r limit 1;
+
+  select coalesce(jsonb_agg(item order by opened_at desc), '[]'::jsonb)
+    into v_matches
+  from (
+    select jsonb_build_object(
+      'contact', case when r.contact_name <> '' then r.contact_name else r.second_name end,
+      'estimate', r.estimate_number,
+      'name', r.estimate_name,
+      'status', r.estimate_status,
+      'sentAt', r.sent_at,
+      'job', r.job_code,
+      'address', r.address,
+      'opens', r.opens,
+      'lastOpenedAt', r.last_opened_at
+    ) as item,
+    r.last_opened_at as opened_at
+    from public.cassio_book_rows(trim(p_token)) r
+    where r.last_opened_at > now() - interval '14 days'
+    order by r.last_opened_at desc
+    limit 8
+  ) found;
+
+  return jsonb_build_object('ok', true, 'seat', coalesce(v_seat, ''), 'matches', v_matches);
+end;
+$$;
+
+-- Service role only. Returns the ZeroSettle API token so the server can text the seat.
+create or replace function public.cassio_line_send_target(p_staff_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_token text;
+  v_line_id text;
+begin
+  select s.api_token, l.line_id
+    into v_token, v_line_id
+  from public.cassio_lines l
+  join public.cassio_line_secrets s on s.staff_id = l.staff_id
+  where l.staff_id = p_staff_id
+    and l.managed_by = 'zerosettle'
+    and s.api_token <> '';
+  if coalesce(v_token, '') = '' then
+    return jsonb_build_object('ok', false);
+  end if;
+  return jsonb_build_object('ok', true, 'apiToken', v_token, 'lineId', coalesce(v_line_id, ''));
+end;
+$$;
+
+revoke all on function public.cassio_line_set_book(text, boolean) from public, anon;
+grant execute on function public.cassio_line_set_book(text, boolean) to authenticated, service_role;
+
+revoke all on function public.cassio_book_rows(text) from public, anon, authenticated;
+grant execute on function public.cassio_book_rows(text) to service_role;
+
+revoke all on function public.cassio_estimate_activity(text, text) from public;
+grant execute on function public.cassio_estimate_activity(text, text) to anon, authenticated, service_role;
+
+revoke all on function public.cassio_recent_updates(text) from public;
+grant execute on function public.cassio_recent_updates(text) to anon, authenticated, service_role;
+
+revoke all on function public.cassio_line_send_target(uuid) from public, anon, authenticated;
+grant execute on function public.cassio_line_send_target(uuid) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261117190000_cassio_actions.sql ==========
+-- Cassio writes and the one verified Seeds group.
+-- Book facts and money stay in a private text with the seat.
+-- A lead update posts only to the chat_id saved after the verification phrase.
+
+alter table public.cassio_lines
+  add column if not exists seed_chat_id text not null default '',
+  add column if not exists seed_verify_code text not null default '',
+  add column if not exists seed_verified_at timestamptz;
+
+create table if not exists public.cassio_pending_actions (
+  staff_id uuid primary key references public.cassio_lines (staff_id) on delete cascade,
+  kind text not null,
+  payload jsonb not null,
+  summary text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.cassio_seed_outbox (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  staff_id uuid,
+  body text not null,
+  created_at timestamptz not null default now(),
+  sent_at timestamptz,
+  skipped boolean not null default false
+);
+
+alter table public.cassio_pending_actions enable row level security;
+alter table public.cassio_seed_outbox enable row level security;
+revoke all on public.cassio_pending_actions from public, anon, authenticated;
+revoke all on public.cassio_seed_outbox from public, anon, authenticated;
+
+create or replace function public.cassio_line_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_line public.cassio_lines%rowtype;
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  select * into v_line from public.cassio_lines where staff_id = v_staff;
+  if not found then
+    return jsonb_build_object('ok', true, 'linked', false);
+  end if;
+  return jsonb_build_object(
+    'ok', true,
+    'linked', true,
+    'lineId', v_line.line_id,
+    'lineNumber', v_line.line_number,
+    'groupId', v_line.group_id,
+    'yourNumber', v_line.your_number,
+    'active', v_line.active,
+    'managedBy', v_line.managed_by,
+    'profileName', v_line.profile_name,
+    'tokenHint', v_line.token_hint,
+    'creditsLeft', v_line.credits_left,
+    'crmUpdates', v_line.crm_updates,
+    'groupMessages', v_line.group_messages,
+    'bookReady', v_line.book_ready,
+    'seedVerified', v_line.seed_chat_id <> '',
+    'seedPhrase', case when v_line.seed_verify_code <> '' then 'Cassio seed check ' || v_line.seed_verify_code else '' end,
+    'linkedAt', v_line.linked_at
+  );
+end;
+$$;
+
+create or replace function public.cassio_line_set_book(p_mcp_token text, p_ready boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_token text := trim(coalesce(p_mcp_token, ''));
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  if not exists (select 1 from public.cassio_lines where staff_id = v_staff) then
+    return jsonb_build_object('ok', false, 'error', 'Connect the number first.');
+  end if;
+  if v_token <> '' then
+    update public.cassio_line_secrets
+       set mcp_token = v_token
+     where staff_id = v_staff;
+  end if;
+  update public.cassio_lines
+     set book_ready = coalesce(p_ready, false),
+         crm_updates = case when coalesce(p_ready, false) then true else crm_updates end,
+         updated_at = now()
+   where staff_id = v_staff;
+  return public.cassio_line_status();
+end;
+$$;
+
+create or replace function public.cassio_mcp_context(p_token text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_phone text;
+  v_your text;
+  v_token text;
+  v_line text;
+  v_chat text;
+begin
+  if length(trim(coalesce(p_token, ''))) < 32 then
+    return jsonb_build_object('ok', false);
+  end if;
+  select l.staff_id, coalesce(m.phone, ''), l.your_number, s.api_token, l.line_id, l.seed_chat_id
+    into v_staff, v_phone, v_your, v_token, v_line, v_chat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(p_token)
+  limit 1;
+  if v_staff is null or coalesce(v_token, '') = '' then
+    return jsonb_build_object('ok', false);
+  end if;
+  return jsonb_build_object(
+    'ok', true,
+    'staffId', v_staff,
+    'ownerPhones', jsonb_build_array(v_phone, v_your),
+    'apiToken', v_token,
+    'lineId', coalesce(v_line, ''),
+    'seedChatId', coalesce(v_chat, '')
+  );
+end;
+$$;
+
+create or replace function public.cassio_seed_issue()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_code text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  if not exists (select 1 from public.cassio_lines where staff_id = v_staff) then
+    return jsonb_build_object('ok', false, 'error', 'Connect the number first.');
+  end if;
+  update public.cassio_lines
+     set seed_verify_code = v_code,
+         updated_at = now()
+   where staff_id = v_staff;
+  return public.cassio_line_status();
+end;
+$$;
+
+create or replace function public.cassio_seed_pending()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_code text;
+  v_token text;
+  v_line text;
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  select l.seed_verify_code, s.api_token, l.line_id
+    into v_code, v_token, v_line
+  from public.cassio_lines l
+  join public.cassio_line_secrets s on s.staff_id = l.staff_id
+  where l.staff_id = v_staff;
+  if coalesce(v_code, '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'Create a verification phrase first.');
+  end if;
+  return jsonb_build_object('ok', true, 'code', v_code, 'apiToken', v_token, 'lineId', coalesce(v_line, ''));
+end;
+$$;
+
+create or replace function public.cassio_seed_save(p_chat_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+  v_chat text := trim(coalesce(p_chat_id, ''));
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  if v_chat = '' or position(';' in v_chat) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'That was not a group.');
+  end if;
+  update public.cassio_lines
+     set seed_chat_id = v_chat,
+         seed_verify_code = '',
+         seed_verified_at = now(),
+         group_messages = true,
+         updated_at = now()
+   where staff_id = v_staff
+     and seed_verify_code <> '';
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Create a verification phrase first.');
+  end if;
+  return public.cassio_line_status();
+end;
+$$;
+
+create or replace function public.cassio_seed_clear()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid := public.current_staff_id();
+begin
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in on a seat to connect Cassio.');
+  end if;
+  update public.cassio_lines
+     set seed_chat_id = '',
+         seed_verify_code = '',
+         seed_verified_at = null,
+         group_messages = false,
+         updated_at = now()
+   where staff_id = v_staff;
+  return public.cassio_line_status();
+end;
+$$;
+
+create or replace function public.cassio_action_remember(
+  p_token text,
+  p_kind text,
+  p_payload jsonb,
+  p_summary text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+begin
+  select l.staff_id into v_staff
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+  if p_kind not in ('communication', 'appointment', 'seed') then
+    return jsonb_build_object('ok', false, 'error', 'That action is not available.');
+  end if;
+  insert into public.cassio_pending_actions (staff_id, kind, payload, summary, created_at)
+  values (v_staff, p_kind, coalesce(p_payload, '{}'::jsonb), left(coalesce(p_summary, ''), 400), now())
+  on conflict (staff_id) do update
+    set kind = excluded.kind,
+        payload = excluded.payload,
+        summary = excluded.summary,
+        created_at = now();
+  return jsonb_build_object('ok', true, 'summary', left(coalesce(p_summary, ''), 400));
+end;
+$$;
+
+create or replace function public.cassio_visible_client(p_token text, p_query text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_role text;
+  v_seat text;
+  v_admin boolean;
+  v_query text;
+  v_count integer;
+  v_id uuid;
+  v_name text;
+begin
+  select l.staff_id, l.company_id, m.role::text, coalesce(m.name, '')
+    into v_staff, v_company, v_role, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+  v_admin := v_role in ('company_admin', 'director');
+  v_query := trim(regexp_replace(coalesce(p_query, ''), '[%_\\]', '', 'g'));
+  if length(v_query) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Name the client.');
+  end if;
+
+  select count(*) into v_count
+  from public.clients c
+  where c.company_id = v_company
+    and (
+      c.name ilike '%' || v_query || '%'
+      or exists (
+        select 1 from public.contacts ct
+        where ct.client_id = c.id and ct.name ilike '%' || v_query || '%'
+      )
+    )
+    and (
+      v_admin
+      or exists (
+        select 1 from public.jobs j
+        where j.client_id = c.id
+          and j.deleted_at is null
+          and (
+            j.owner_staff_id = v_staff
+            or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+            or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+          )
+      )
+      or exists (
+        select 1 from public.opportunities o
+        where o.client_id = c.id and o.owner_staff_id = v_staff
+      )
+    );
+
+  if v_count = 0 then
+    return jsonb_build_object('ok', false, 'error', 'No client in this book matched.');
+  end if;
+  if v_count > 1 then
+    return jsonb_build_object('ok', false, 'error', 'More than one client matched. Use a fuller name.');
+  end if;
+
+  select c.id, c.name into v_id, v_name
+  from public.clients c
+  where c.company_id = v_company
+    and (
+      c.name ilike '%' || v_query || '%'
+      or exists (
+        select 1 from public.contacts ct
+        where ct.client_id = c.id and ct.name ilike '%' || v_query || '%'
+      )
+    )
+    and (
+      v_admin
+      or exists (
+        select 1 from public.jobs j
+        where j.client_id = c.id
+          and j.deleted_at is null
+          and (
+            j.owner_staff_id = v_staff
+            or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+            or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+          )
+      )
+      or exists (
+        select 1 from public.opportunities o
+        where o.client_id = c.id and o.owner_staff_id = v_staff
+      )
+    )
+  limit 1;
+
+  return jsonb_build_object('ok', true, 'clientId', v_id, 'name', v_name);
+end;
+$$;
+
+create or replace function public.cassio_visible_job(p_token text, p_query text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_role text;
+  v_seat text;
+  v_admin boolean;
+  v_query text;
+  v_count integer;
+  v_job public.jobs%rowtype;
+  v_contact text;
+begin
+  select l.staff_id, l.company_id, m.role::text, coalesce(m.name, '')
+    into v_staff, v_company, v_role, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+  v_admin := v_role in ('company_admin', 'director');
+  v_query := trim(regexp_replace(coalesce(p_query, ''), '[%_\\]', '', 'g'));
+  if length(v_query) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Name the job.');
+  end if;
+
+  select count(*) into v_count
+  from public.jobs j
+  left join public.contacts ct on ct.id = j.primary_contact_id
+  where j.company_id = v_company
+    and j.deleted_at is null
+    and (
+      j.name ilike '%' || v_query || '%'
+      or j.code ilike '%' || v_query || '%'
+      or coalesce(ct.name, '') ilike '%' || v_query || '%'
+    )
+    and (
+      v_admin
+      or j.owner_staff_id = v_staff
+      or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+      or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+    );
+
+  if v_count = 0 then
+    return jsonb_build_object('ok', false, 'error', 'No job in this book matched.');
+  end if;
+  if v_count > 1 then
+    return jsonb_build_object('ok', false, 'error', 'More than one job matched. Use the job code.');
+  end if;
+
+  select j.* into v_job
+  from public.jobs j
+  left join public.contacts ct on ct.id = j.primary_contact_id
+  where j.company_id = v_company
+    and j.deleted_at is null
+    and (
+      j.name ilike '%' || v_query || '%'
+      or j.code ilike '%' || v_query || '%'
+      or coalesce(ct.name, '') ilike '%' || v_query || '%'
+    )
+    and (
+      v_admin
+      or j.owner_staff_id = v_staff
+      or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+      or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+    )
+  limit 1;
+
+  select ct.name into v_contact from public.contacts ct where ct.id = v_job.primary_contact_id;
+  return jsonb_build_object(
+    'ok', true,
+    'jobId', v_job.id,
+    'code', v_job.code,
+    'name', v_job.name,
+    'contact', coalesce(v_contact, ''),
+    'clientId', v_job.client_id,
+    'opportunityId', v_job.opportunity_id,
+    'location', v_job.location
+  );
+end;
+$$;
+
+create or replace function public.cassio_lead_status(p_token text, p_query text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_role text;
+  v_seat text;
+  v_admin boolean;
+  v_query text;
+  v_count integer;
+  v_name text;
+  v_stage text;
+  v_where text;
+begin
+  select l.staff_id, l.company_id, m.role::text, coalesce(m.name, '')
+    into v_staff, v_company, v_role, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+  v_admin := v_role in ('company_admin', 'director');
+  v_query := trim(regexp_replace(coalesce(p_query, ''), '[%_\\]', '', 'g'));
+  if length(v_query) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Name the lead.');
+  end if;
+
+  select count(*) into v_count
+  from public.opportunities o
+  left join public.contacts ct on ct.id = o.primary_contact_id
+  where o.company_id = v_company
+    and (
+      o.name ilike '%' || v_query || '%'
+      or coalesce(ct.name, '') ilike '%' || v_query || '%'
+    )
+    and (v_admin or o.owner_staff_id = v_staff);
+
+  if v_count = 0 then
+    return jsonb_build_object('ok', false, 'error', 'No lead in this book matched.');
+  end if;
+  if v_count > 1 then
+    return jsonb_build_object('ok', false, 'error', 'More than one lead matched. Use a fuller name.');
+  end if;
+
+  select coalesce(nullif(ct.name, ''), o.name), o.stage::text,
+         trim(both ' ' from concat_ws(', ',
+           nullif(trim(o.street), ''),
+           nullif(trim(concat_ws(' ', o.city, o.state)), '')
+         ))
+    into v_name, v_stage, v_where
+  from public.opportunities o
+  left join public.contacts ct on ct.id = o.primary_contact_id
+  where o.company_id = v_company
+    and (
+      o.name ilike '%' || v_query || '%'
+      or coalesce(ct.name, '') ilike '%' || v_query || '%'
+    )
+    and (v_admin or o.owner_staff_id = v_staff)
+  limit 1;
+
+  return jsonb_build_object(
+    'ok', true,
+    'name', v_name,
+    'stage', replace(v_stage, '_', ' '),
+    'where', coalesce(v_where, '')
+  );
+end;
+$$;
+
+create or replace function public.cassio_action_commit(p_token text, p_kind text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_seat text;
+  v_pending public.cassio_pending_actions%rowtype;
+  v_kind text;
+  v_body text;
+  v_client uuid;
+  v_job uuid;
+  v_title text;
+  v_start timestamptz;
+  v_end timestamptz;
+  v_summary text;
+begin
+  select l.staff_id, l.company_id, coalesce(m.name, 'Cassio')
+    into v_staff, v_company, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+
+  select * into v_pending from public.cassio_pending_actions where staff_id = v_staff;
+  if not found or v_pending.created_at < now() - interval '15 minutes' then
+    return jsonb_build_object('ok', false, 'error', 'Nothing is waiting for a YES.');
+  end if;
+  if v_pending.kind <> coalesce(p_kind, '') then
+    return jsonb_build_object('ok', false, 'error', 'Reply YES to the action that is waiting.');
+  end if;
+
+  if v_pending.kind = 'communication' then
+    v_kind := lower(coalesce(v_pending.payload->>'kind', 'note'));
+    if v_kind not in ('note', 'call', 'text') then
+      v_kind := 'note';
+    end if;
+    v_body := trim(coalesce(v_pending.payload->>'body', ''));
+    v_client := nullif(v_pending.payload->>'clientId', '')::uuid;
+    if v_client is null or v_body = '' then
+      return jsonb_build_object('ok', false, 'error', 'The communication was incomplete.');
+    end if;
+    insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+    values (v_company, 'client', v_client, v_kind::public.activity_type, v_body, v_seat);
+    v_summary := 'Saved the ' || v_kind || ' on ' || coalesce(v_pending.payload->>'name', 'the client') || '.';
+  elsif v_pending.kind = 'appointment' then
+    v_job := nullif(v_pending.payload->>'jobId', '')::uuid;
+    v_title := trim(coalesce(v_pending.payload->>'title', ''));
+    begin
+      v_start := (v_pending.payload->>'startsAt')::timestamptz;
+      v_end := coalesce(nullif(v_pending.payload->>'endsAt', '')::timestamptz, v_start + interval '1 hour');
+    exception when others then
+      return jsonb_build_object('ok', false, 'error', 'Give a start time.');
+    end;
+    if v_job is null or v_title = '' then
+      return jsonb_build_object('ok', false, 'error', 'The appointment was incomplete.');
+    end if;
+    insert into public.schedule_events (
+      company_id, title, kind, starts_at, ends_at, location, assignee, job_id, client_id, opportunity_id, notes
+    )
+    values (
+      v_company, v_title, 'meeting', v_start, v_end,
+      coalesce(v_pending.payload->>'location', ''), v_seat, v_job,
+      nullif(v_pending.payload->>'clientId', '')::uuid,
+      nullif(v_pending.payload->>'opportunityId', '')::uuid,
+      ''
+    );
+    v_summary := 'Booked ' || v_title || ' on ' || coalesce(nullif(v_pending.payload->>'code', ''), 'the job') || '.';
+  elsif v_pending.kind = 'seed' then
+    v_summary := trim(coalesce(v_pending.payload->>'line', ''));
+    if v_summary = '' or v_summary ~* '\$[[:space:]]?[[:digit:]]|contract value|balance due|invoice total' then
+      delete from public.cassio_pending_actions where staff_id = v_staff;
+      return jsonb_build_object('ok', false, 'error', 'That update was not posted.');
+    end if;
+  else
+    return jsonb_build_object('ok', false, 'error', 'That action is not available.');
+  end if;
+
+  delete from public.cassio_pending_actions where staff_id = v_staff;
+  return jsonb_build_object('ok', true, 'kind', v_pending.kind, 'summary', v_summary);
+end;
+$$;
+
+create or replace function public.cassio_seed_target(p_staff_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_token text;
+  v_line text;
+  v_chat text;
+begin
+  select s.api_token, l.line_id, l.seed_chat_id
+    into v_token, v_line, v_chat
+  from public.cassio_lines l
+  join public.cassio_line_secrets s on s.staff_id = l.staff_id
+  where l.staff_id = p_staff_id
+    and l.seed_chat_id <> ''
+    and s.api_token <> '';
+  if coalesce(v_chat, '') = '' then
+    return jsonb_build_object('ok', false);
+  end if;
+  return jsonb_build_object('ok', true, 'apiToken', v_token, 'lineId', coalesce(v_line, ''), 'chatId', v_chat);
+end;
+$$;
+
+create or replace function public.enqueue_cassio_seed_status()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_name text;
+  v_where text;
+  v_body text;
+begin
+  if tg_op <> 'UPDATE' or new.stage is not distinct from old.stage then
+    return new;
+  end if;
+  if new.owner_staff_id is null then
+    return new;
+  end if;
+  select coalesce(nullif(ct.name, ''), new.name)
+    into v_name
+  from public.contacts ct
+  where ct.id = new.primary_contact_id;
+  if not found then
+    v_name := new.name;
+  end if;
+  v_where := trim(both ' ' from concat_ws(', ',
+    nullif(trim(new.street), ''),
+    nullif(trim(concat_ws(' ', new.city, new.state)), '')
+  ));
+
+  v_body := trim(both ' ' from concat_ws(' · ',
+    'Lead update: ' || coalesce(v_name, 'A lead'),
+    replace(new.stage::text, '_', ' '),
+    nullif(v_where, '')
+  ));
+  if v_body ~* '\$[[:space:]]?[[:digit:]]|contract value|balance due|invoice total' then
+    return new;
+  end if;
+
+  insert into public.cassio_seed_outbox (company_id, staff_id, body)
+  values (new.company_id, new.owner_staff_id, v_body);
+  return new;
+end;
+$$;
+
+drop trigger if exists opportunities_cassio_seed_status on public.opportunities;
+create trigger opportunities_cassio_seed_status
+  after update of stage on public.opportunities
+  for each row execute function public.enqueue_cassio_seed_status();
+
+create or replace function public.cassio_seed_outbox_claim()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_rows jsonb;
+begin
+  update public.cassio_seed_outbox o
+     set skipped = true,
+         sent_at = now()
+   where o.sent_at is null
+     and not exists (
+       select 1 from public.cassio_lines l
+       where l.staff_id = o.staff_id and l.seed_chat_id <> ''
+     );
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', picked.id,
+    'body', picked.body,
+    'apiToken', picked.api_token,
+    'lineId', picked.line_id,
+    'chatId', picked.seed_chat_id
+  )), '[]'::jsonb)
+    into v_rows
+  from (
+    select o.id, o.body, s.api_token, l.line_id, l.seed_chat_id
+    from public.cassio_seed_outbox o
+    join public.cassio_lines l on l.staff_id = o.staff_id and l.seed_chat_id <> ''
+    join public.cassio_line_secrets s on s.staff_id = l.staff_id and s.api_token <> ''
+    where o.sent_at is null
+      and o.skipped = false
+    order by o.created_at
+    limit 20
+  ) picked;
+
+  return v_rows;
+end;
+$$;
+
+create or replace function public.cassio_seed_outbox_mark(p_id uuid, p_sent boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.cassio_seed_outbox
+     set sent_at = now(),
+         skipped = not coalesce(p_sent, false)
+   where id = p_id;
+end;
+$$;
+
+revoke all on function public.cassio_mcp_context(text) from public;
+grant execute on function public.cassio_mcp_context(text) to anon, authenticated, service_role;
+
+revoke all on function public.cassio_seed_issue() from public, anon;
+grant execute on function public.cassio_seed_issue() to authenticated, service_role;
+
+revoke all on function public.cassio_seed_pending() from public, anon;
+grant execute on function public.cassio_seed_pending() to authenticated, service_role;
+
+revoke all on function public.cassio_seed_save(text) from public, anon;
+grant execute on function public.cassio_seed_save(text) to authenticated, service_role;
+
+revoke all on function public.cassio_seed_clear() from public, anon;
+grant execute on function public.cassio_seed_clear() to authenticated, service_role;
+
+revoke all on function public.cassio_action_remember(text, text, jsonb, text) from public;
+grant execute on function public.cassio_action_remember(text, text, jsonb, text) to anon, authenticated, service_role;
+
+revoke all on function public.cassio_visible_client(text, text) from public;
+grant execute on function public.cassio_visible_client(text, text) to anon, authenticated, service_role;
+
+revoke all on function public.cassio_visible_job(text, text) from public;
+grant execute on function public.cassio_visible_job(text, text) to anon, authenticated, service_role;
+
+revoke all on function public.cassio_lead_status(text, text) from public;
+grant execute on function public.cassio_lead_status(text, text) to anon, authenticated, service_role;
+
+revoke all on function public.cassio_action_commit(text, text) from public;
+grant execute on function public.cassio_action_commit(text, text) to anon, authenticated, service_role;
+
+revoke all on function public.cassio_seed_target(uuid) from public, anon, authenticated;
+grant execute on function public.cassio_seed_target(uuid) to service_role;
+
+revoke all on function public.cassio_seed_outbox_claim() from public, anon, authenticated;
+grant execute on function public.cassio_seed_outbox_claim() to service_role;
+
+revoke all on function public.cassio_seed_outbox_mark(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.cassio_seed_outbox_mark(uuid, boolean) to service_role;
+
+revoke all on function public.enqueue_cassio_seed_status() from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261117200000_cassio_note_on_job.sql ==========
+-- A note Cassio logs for a person belongs on that person's open job.
+-- The contact card is only used when they have no open job.
+
+create or replace function public.cassio_open_job(p_company uuid, p_client uuid)
+returns table (job_id uuid, job_code text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select j.id, coalesce(j.code, '')
+  from public.jobs j
+  where j.company_id = p_company
+    and j.client_id = p_client
+    and j.deleted_at is null
+    and j.status in ('precon', 'in_progress', 'punch', 'on_hold')
+  order by j.start_date desc nulls last, j.created_at desc
+  limit 1;
+$$;
+
+create or replace function public.cassio_visible_client(p_token text, p_query text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_role text;
+  v_seat text;
+  v_admin boolean;
+  v_query text;
+  v_count integer;
+  v_id uuid;
+  v_name text;
+  v_job uuid;
+  v_code text;
+begin
+  select l.staff_id, l.company_id, m.role::text, coalesce(m.name, '')
+    into v_staff, v_company, v_role, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+  v_admin := v_role in ('company_admin', 'director');
+  v_query := trim(regexp_replace(coalesce(p_query, ''), '[%_\\]', '', 'g'));
+  if length(v_query) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Name the client.');
+  end if;
+
+  select count(*) into v_count
+  from public.clients c
+  where c.company_id = v_company
+    and (
+      c.name ilike '%' || v_query || '%'
+      or exists (
+        select 1 from public.contacts ct
+        where ct.client_id = c.id and ct.name ilike '%' || v_query || '%'
+      )
+    )
+    and (
+      v_admin
+      or exists (
+        select 1 from public.jobs j
+        where j.client_id = c.id
+          and j.deleted_at is null
+          and (
+            j.owner_staff_id = v_staff
+            or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+            or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+          )
+      )
+      or exists (
+        select 1 from public.opportunities o
+        where o.client_id = c.id and o.owner_staff_id = v_staff
+      )
+    );
+
+  if v_count = 0 then
+    return jsonb_build_object('ok', false, 'error', 'No client in this book matched.');
+  end if;
+  if v_count > 1 then
+    return jsonb_build_object('ok', false, 'error', 'More than one client matched. Use a fuller name.');
+  end if;
+
+  select c.id, c.name into v_id, v_name
+  from public.clients c
+  where c.company_id = v_company
+    and (
+      c.name ilike '%' || v_query || '%'
+      or exists (
+        select 1 from public.contacts ct
+        where ct.client_id = c.id and ct.name ilike '%' || v_query || '%'
+      )
+    )
+    and (
+      v_admin
+      or exists (
+        select 1 from public.jobs j
+        where j.client_id = c.id
+          and j.deleted_at is null
+          and (
+            j.owner_staff_id = v_staff
+            or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+            or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+          )
+      )
+      or exists (
+        select 1 from public.opportunities o
+        where o.client_id = c.id and o.owner_staff_id = v_staff
+      )
+    )
+  limit 1;
+
+  select job_id, job_code into v_job, v_code from public.cassio_open_job(v_company, v_id);
+
+  return jsonb_build_object(
+    'ok', true,
+    'clientId', v_id,
+    'name', v_name,
+    'openJobId', v_job,
+    'openJobCode', coalesce(v_code, '')
+  );
+end;
+$$;
+
+create or replace function public.cassio_action_commit(p_token text, p_kind text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_seat text;
+  v_pending public.cassio_pending_actions%rowtype;
+  v_kind text;
+  v_body text;
+  v_client uuid;
+  v_job uuid;
+  v_code text;
+  v_title text;
+  v_start timestamptz;
+  v_end timestamptz;
+  v_summary text;
+begin
+  select l.staff_id, l.company_id, coalesce(m.name, 'Cassio')
+    into v_staff, v_company, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+
+  select * into v_pending from public.cassio_pending_actions where staff_id = v_staff;
+  if not found or v_pending.created_at < now() - interval '15 minutes' then
+    return jsonb_build_object('ok', false, 'error', 'Nothing is waiting for a YES.');
+  end if;
+  if v_pending.kind <> coalesce(p_kind, '') then
+    return jsonb_build_object('ok', false, 'error', 'Reply YES to the action that is waiting.');
+  end if;
+
+  if v_pending.kind = 'communication' then
+    v_kind := lower(coalesce(v_pending.payload->>'kind', 'note'));
+    if v_kind not in ('note', 'call', 'text') then
+      v_kind := 'note';
+    end if;
+    v_body := trim(coalesce(v_pending.payload->>'body', ''));
+    v_client := nullif(v_pending.payload->>'clientId', '')::uuid;
+    if v_client is null or v_body = '' then
+      return jsonb_build_object('ok', false, 'error', 'The communication was incomplete.');
+    end if;
+    v_job := nullif(v_pending.payload->>'jobId', '')::uuid;
+    if v_job is not null and not exists (
+      select 1 from public.jobs j
+      where j.id = v_job
+        and j.company_id = v_company
+        and j.deleted_at is null
+        and j.status in ('precon', 'in_progress', 'punch', 'on_hold')
+    ) then
+      v_job := null;
+    end if;
+    if v_job is null then
+      select job_id into v_job from public.cassio_open_job(v_company, v_client);
+    end if;
+    if v_job is not null then
+      select coalesce(j.code, '') into v_code from public.jobs j where j.id = v_job;
+      insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+      values (v_company, 'job', v_job, v_kind::public.activity_type, v_body, v_seat);
+      v_summary := 'Saved the ' || v_kind || ' on ' || coalesce(nullif(v_code, ''), 'the open job') || '.';
+    else
+      insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+      values (v_company, 'client', v_client, v_kind::public.activity_type, v_body, v_seat);
+      v_summary := 'Saved the ' || v_kind || ' on ' || coalesce(v_pending.payload->>'name', 'the client') || '.';
+    end if;
+  elsif v_pending.kind = 'appointment' then
+    v_job := nullif(v_pending.payload->>'jobId', '')::uuid;
+    v_title := trim(coalesce(v_pending.payload->>'title', ''));
+    begin
+      v_start := (v_pending.payload->>'startsAt')::timestamptz;
+      v_end := coalesce(nullif(v_pending.payload->>'endsAt', '')::timestamptz, v_start + interval '1 hour');
+    exception when others then
+      return jsonb_build_object('ok', false, 'error', 'Give a start time.');
+    end;
+    if v_job is null or v_title = '' then
+      return jsonb_build_object('ok', false, 'error', 'The appointment was incomplete.');
+    end if;
+    insert into public.schedule_events (
+      company_id, title, kind, starts_at, ends_at, location, assignee, job_id, client_id, opportunity_id, notes
+    )
+    values (
+      v_company, v_title, 'meeting', v_start, v_end,
+      coalesce(v_pending.payload->>'location', ''), v_seat, v_job,
+      nullif(v_pending.payload->>'clientId', '')::uuid,
+      nullif(v_pending.payload->>'opportunityId', '')::uuid,
+      ''
+    );
+    v_summary := 'Booked ' || v_title || ' on ' || coalesce(nullif(v_pending.payload->>'code', ''), 'the job') || '.';
+  elsif v_pending.kind = 'seed' then
+    v_summary := trim(coalesce(v_pending.payload->>'line', ''));
+    if v_summary = '' or v_summary ~* '\$[[:space:]]?[[:digit:]]|contract value|balance due|invoice total' then
+      delete from public.cassio_pending_actions where staff_id = v_staff;
+      return jsonb_build_object('ok', false, 'error', 'That update was not posted.');
+    end if;
+  else
+    return jsonb_build_object('ok', false, 'error', 'That action is not available.');
+  end if;
+
+  delete from public.cassio_pending_actions where staff_id = v_staff;
+  return jsonb_build_object('ok', true, 'kind', v_pending.kind, 'summary', v_summary);
+end;
+$$;
+
+revoke all on function public.cassio_open_job(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.cassio_open_job(uuid, uuid) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261117210000_cassio_draft_estimate.sql ==========
+-- Cassio reads a job's notes, then saves a draft estimate for review.
+-- The draft is never marked sent.
+
+create or replace function public.cassio_job_notes(p_token text, p_query text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_role text;
+  v_seat text;
+  v_admin boolean;
+  v_query text;
+  v_count integer;
+  v_job public.jobs%rowtype;
+  v_contact text;
+  v_squares numeric;
+  v_notes jsonb;
+  v_templates jsonb;
+  v_gaps jsonb := '[]'::jsonb;
+begin
+  select l.staff_id, l.company_id, m.role::text, coalesce(m.name, '')
+    into v_staff, v_company, v_role, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+  v_admin := v_role in ('company_admin', 'director');
+  v_query := trim(regexp_replace(coalesce(p_query, ''), '[%_\\]', '', 'g'));
+  if length(v_query) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Name the job.');
+  end if;
+
+  select count(*) into v_count
+  from public.jobs j
+  left join public.contacts ct on ct.id = j.primary_contact_id
+  where j.company_id = v_company
+    and j.deleted_at is null
+    and (
+      j.name ilike '%' || v_query || '%'
+      or j.code ilike '%' || v_query || '%'
+      or coalesce(ct.name, '') ilike '%' || v_query || '%'
+    )
+    and (
+      v_admin
+      or j.owner_staff_id = v_staff
+      or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+      or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+    );
+  if v_count = 0 then
+    return jsonb_build_object('ok', false, 'error', 'No job in this book matched.');
+  end if;
+  if v_count > 1 then
+    return jsonb_build_object('ok', false, 'error', 'More than one job matched. Use the job code.');
+  end if;
+
+  select j.* into v_job
+  from public.jobs j
+  left join public.contacts ct on ct.id = j.primary_contact_id
+  where j.company_id = v_company
+    and j.deleted_at is null
+    and (
+      j.name ilike '%' || v_query || '%'
+      or j.code ilike '%' || v_query || '%'
+      or coalesce(ct.name, '') ilike '%' || v_query || '%'
+    )
+    and (
+      v_admin
+      or j.owner_staff_id = v_staff
+      or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+      or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+    )
+  limit 1;
+
+  select ct.name into v_contact from public.contacts ct where ct.id = v_job.primary_contact_id;
+
+  select e.total_squares into v_squares
+  from public.eagleview_orders e
+  where e.company_id = v_company
+    and e.job_id = v_job.id
+    and e.total_squares is not null
+    and e.total_squares > 0
+  order by e.created_at desc
+  limit 1;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'type', n.type,
+    'body', n.body
+  ) order by n.created_at desc), '[]'::jsonb)
+    into v_notes
+  from (
+    select a.type::text as type, a.body, a.created_at
+    from public.activities a
+    where a.company_id = v_company
+      and a.entity_type = 'job'
+      and a.entity_id = v_job.id
+      and a.type in ('note', 'call', 'text', 'site_walk', 'meeting', 'email')
+    order by a.created_at desc
+    limit 12
+  ) n;
+
+  select coalesce(jsonb_agg(t.name order by t.name), '[]'::jsonb)
+    into v_templates
+  from public.estimate_templates t
+  where t.company_id = v_company;
+
+  if v_squares is null then
+    v_gaps := v_gaps || jsonb_build_array('square count');
+  end if;
+  v_gaps := v_gaps || jsonb_build_array('template name');
+
+  return jsonb_build_object(
+    'ok', true,
+    'code', coalesce(v_job.code, ''),
+    'name', coalesce(v_job.name, ''),
+    'contact', coalesce(v_contact, ''),
+    'address', trim(both ' ' from concat_ws(', ',
+      nullif(trim(v_job.street), ''),
+      nullif(trim(concat_ws(' ', v_job.city, v_job.state)), '')
+    )),
+    'description', coalesce(v_job.description, ''),
+    'notes', v_notes,
+    'squares', v_squares,
+    'templates', v_templates,
+    'gaps', v_gaps
+  );
+end;
+$$;
+
+create or replace function public.cassio_draft_estimate(
+  p_token text,
+  p_query text,
+  p_template text,
+  p_squares numeric default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_staff uuid;
+  v_company uuid;
+  v_role text;
+  v_seat text;
+  v_admin boolean;
+  v_query text;
+  v_template_query text;
+  v_count integer;
+  v_job public.jobs%rowtype;
+  v_template public.estimate_templates%rowtype;
+  v_squares numeric;
+  v_seq integer;
+  v_number text;
+  v_estimate uuid;
+  v_tax numeric;
+  v_total numeric;
+  v_lines jsonb;
+  v_try integer;
+begin
+  select l.staff_id, l.company_id, m.role::text, coalesce(m.name, 'Cassio')
+    into v_staff, v_company, v_role, v_seat
+  from public.cassio_line_secrets s
+  join public.cassio_lines l on l.staff_id = s.staff_id
+  join public.team_members m on m.id = l.staff_id
+  where s.mcp_token = trim(coalesce(p_token, ''))
+  limit 1;
+  if v_staff is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+  if v_role = 'business_development' then
+    return jsonb_build_object('ok', false, 'error', 'This seat does not write estimates.');
+  end if;
+  v_admin := v_role in ('company_admin', 'director');
+  v_query := trim(regexp_replace(coalesce(p_query, ''), '[%_\\]', '', 'g'));
+  v_template_query := trim(regexp_replace(coalesce(p_template, ''), '[%_\\]', '', 'g'));
+  if length(v_query) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Name the job.');
+  end if;
+  if length(v_template_query) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Name the estimate template to use.');
+  end if;
+
+  select count(*) into v_count
+  from public.jobs j
+  left join public.contacts ct on ct.id = j.primary_contact_id
+  where j.company_id = v_company
+    and j.deleted_at is null
+    and (
+      j.name ilike '%' || v_query || '%'
+      or j.code ilike '%' || v_query || '%'
+      or coalesce(ct.name, '') ilike '%' || v_query || '%'
+    )
+    and (
+      v_admin
+      or j.owner_staff_id = v_staff
+      or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+      or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+    );
+  if v_count = 0 then
+    return jsonb_build_object('ok', false, 'error', 'No job in this book matched.');
+  end if;
+  if v_count > 1 then
+    return jsonb_build_object('ok', false, 'error', 'More than one job matched. Use the job code.');
+  end if;
+
+  select j.* into v_job
+  from public.jobs j
+  left join public.contacts ct on ct.id = j.primary_contact_id
+  where j.company_id = v_company
+    and j.deleted_at is null
+    and (
+      j.name ilike '%' || v_query || '%'
+      or j.code ilike '%' || v_query || '%'
+      or coalesce(ct.name, '') ilike '%' || v_query || '%'
+    )
+    and (
+      v_admin
+      or j.owner_staff_id = v_staff
+      or (v_seat <> '' and lower(j.project_manager) = lower(v_seat))
+      or v_staff::text = any(coalesce(j.assigned, array[]::text[]))
+    )
+  limit 1;
+
+  select count(*) into v_count
+  from public.estimate_templates t
+  where t.company_id = v_company
+    and t.name ilike '%' || v_template_query || '%';
+  if v_count = 0 then
+    return jsonb_build_object('ok', false, 'error', 'No estimate template matched that name.');
+  end if;
+  if v_count > 1 then
+    return jsonb_build_object('ok', false, 'error', 'More than one template matched. Use its full name.');
+  end if;
+  select t.* into v_template
+  from public.estimate_templates t
+  where t.company_id = v_company
+    and t.name ilike '%' || v_template_query || '%'
+  limit 1;
+
+  v_squares := p_squares;
+  if v_squares is null or v_squares <= 0 then
+    select e.total_squares into v_squares
+    from public.eagleview_orders e
+    where e.company_id = v_company
+      and e.job_id = v_job.id
+      and e.total_squares is not null
+      and e.total_squares > 0
+    order by e.created_at desc
+    limit 1;
+  end if;
+  if v_squares is null or v_squares <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'Need a square count before a draft. Ask for it.');
+  end if;
+
+  select coalesce(max(substring(e.number from '(\d+)$')::integer), 1000)
+    into v_seq
+  from public.estimates e
+  where e.company_id = v_company
+    and e.number ~ '^EST-[0-9]+$';
+
+  v_tax := case
+    when coalesce(v_job.market, 'residential') = 'residential' then 0
+    else coalesce(v_template.tax_rate, 0)
+  end;
+
+  for v_try in 1..5 loop
+    v_seq := v_seq + 1;
+    v_number := 'EST-' || v_seq::text;
+    begin
+      insert into public.estimates (
+        company_id, number, name, client_id, opportunity_id, job_id, contact_id,
+        status, notes, valid_until, street, city, state, postal_code, share_token,
+        intro, terms, tax_rate, discount_kind, discount_value, deposit_kind, deposit_value,
+        package_mode, selected_package, margin_percent
+      )
+      values (
+        v_company,
+        v_number,
+        coalesce(nullif(v_job.name, ''), v_template.name),
+        v_job.client_id,
+        v_job.opportunity_id,
+        v_job.id,
+        v_job.primary_contact_id,
+        'draft',
+        coalesce(v_template.notes, ''),
+        (current_date + 30),
+        coalesce(v_job.street, ''),
+        coalesce(v_job.city, ''),
+        coalesce(v_job.state, ''),
+        coalesce(v_job.postal_code, ''),
+        encode(gen_random_bytes(16), 'hex'),
+        coalesce(v_template.intro, ''),
+        coalesce(v_template.terms, ''),
+        v_tax,
+        coalesce(nullif(v_template.discount_kind, ''), 'percent'),
+        coalesce(v_template.discount_value, 0),
+        coalesce(nullif(v_template.deposit_kind, ''), 'percent'),
+        coalesce(v_template.deposit_value, 0),
+        coalesce(v_template.package_mode, ''),
+        coalesce(v_template.selected_package, ''),
+        0
+      )
+      returning id into v_estimate;
+      exit;
+    exception when unique_violation then
+      v_estimate := null;
+    end;
+  end loop;
+  if v_estimate is null then
+    return jsonb_build_object('ok', false, 'error', 'Could not number the draft.');
+  end if;
+
+  insert into public.estimate_lines (
+    company_id, estimate_id, catalog_item_id, title, description, quantity, unit, unit_cost,
+    sort_order, group_name, optional, selected, taxable, quantity_formula, measurement_key,
+    coverage_amount, coverage_unit, package
+  )
+  select
+    v_company,
+    v_estimate,
+    l.catalog_item_id,
+    coalesce(l.title, ''),
+    coalesce(l.description, ''),
+    case
+      when lower(coalesce(l.unit, '')) in ('sq', 'square', 'squares')
+        or coalesce(l.measurement_key, '') ilike '%square%'
+      then v_squares
+      else coalesce(l.quantity, 1)
+    end,
+    coalesce(nullif(l.unit, ''), 'LS'),
+    coalesce(l.unit_cost, 0),
+    coalesce(l.sort_order, 0),
+    coalesce(l.group_name, ''),
+    coalesce(l.optional, false),
+    coalesce(l.selected, true),
+    coalesce(l.taxable, true),
+    coalesce(l.quantity_formula, ''),
+    coalesce(l.measurement_key, ''),
+    coalesce(l.coverage_amount, 0),
+    coalesce(l.coverage_unit, ''),
+    coalesce(l.package, '')
+  from public.estimate_template_lines l
+  where l.company_id = v_company
+    and l.template_id = v_template.id;
+
+  select coalesce(sum(l.quantity * l.unit_cost), 0)
+    into v_total
+  from public.estimate_lines l
+  where l.estimate_id = v_estimate
+    and (l.optional = false or l.selected = true);
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'title', coalesce(nullif(l.title, ''), nullif(l.description, ''), 'Line'),
+    'quantity', l.quantity,
+    'unit', l.unit
+  ) order by l.sort_order), '[]'::jsonb)
+    into v_lines
+  from public.estimate_lines l
+  where l.estimate_id = v_estimate;
+
+  insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+  values (
+    v_company,
+    'job',
+    v_job.id,
+    'note',
+    'Draft ' || v_number || ' is ready for review.',
+    v_seat
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'number', v_number,
+    'name', coalesce(nullif(v_job.name, ''), v_template.name),
+    'code', coalesce(v_job.code, ''),
+    'template', v_template.name,
+    'squares', v_squares,
+    'lines', v_lines,
+    'total', v_total,
+    'status', 'draft'
+  );
+end;
+$$;
+
+revoke all on function public.cassio_job_notes(text, text) from public;
+revoke all on function public.cassio_draft_estimate(text, text, text, numeric) from public;
+grant execute on function public.cassio_job_notes(text, text) to anon, authenticated, service_role;
+grant execute on function public.cassio_draft_estimate(text, text, text, numeric) to anon, authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261118170000_job_photo_notes.sql ==========
+-- Crew notes on a job photo, separate from the caption shown in the viewer.
+
+alter table public.job_photos
+  add column if not exists notes text not null default '';
 
 -- ========== 20261118180000_price_list_supplier.sql ==========
 -- A price list belongs to the supplier it was ordered from.
@@ -24777,7 +33563,6 @@ create index if not exists price_lists_company_vendor_idx
   on public.price_lists (company_id, vendor);
 
 notify pgrst, 'reload schema';
-
 
 -- ========== 20261122120000_job_pay_at_close.sql ==========
 -- Pay at Close: repairs completed before a home sale, paid from seller proceeds at closing.
@@ -25137,7 +33922,6 @@ using (
 
 notify pgrst, 'reload schema';
 
-
 -- ========== 20261123090000_pay_at_close_homeowner_link.sql ==========
 -- Pay at Close homeowner link, second version.
 --
@@ -25445,7 +34229,6 @@ grant execute on function public.submit_pay_at_close_application(text, text, jso
 
 notify pgrst, 'reload schema';
 
-
 -- ========== 20261123120000_shared_invoice_homeowners.sql ==========
 -- Shared invoice links list every homeowner on the job (name and phone) under
 -- Bill to. Primary contact first, then related contacts. Subcontractors,
@@ -25568,7 +34351,6 @@ revoke all on function public.shared_invoice(text) from public;
 grant execute on function public.shared_invoice(text) to anon, authenticated;
 
 notify pgrst, 'reload schema';
-
 
 -- ========== 20261123130000_shared_invoice_homeowner_email.sql ==========
 -- Shared invoice links carry each homeowner's email alongside their phone so
@@ -26154,5 +34936,3486 @@ $$;
 alter function public.resolve_card_alias(text, text) owner to postgres;
 revoke all on function public.resolve_card_alias(text, text) from public;
 grant execute on function public.resolve_card_alias(text, text) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261130180000_companycam_azure_photos.sql ==========
+-- CompanyCam photos are copied into Azure. The webhook looks up the linked job,
+-- then records the stored object. It no longer saves a CompanyCam image URL.
+-- The previous companycam_ingest_photo stays in place so an older webhook can
+-- still call it until this app version is deployed.
+
+create or replace function public.companycam_photo_target(
+  p_token text,
+  p_project_id text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_conn public.companycam_connections%rowtype;
+  v_link public.companycam_job_links%rowtype;
+begin
+  if coalesce(trim(p_token), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'missing_token');
+  end if;
+  if coalesce(trim(p_project_id), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'missing_photo');
+  end if;
+
+  select * into v_conn
+  from public.companycam_connections
+  where webhook_token = trim(p_token)
+    and linked = true
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'invalid_token');
+  end if;
+
+  select * into v_link
+  from public.companycam_job_links
+  where company_id = v_conn.company_id
+    and companycam_project_id = trim(p_project_id)
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'project_not_linked');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'companyId', v_conn.company_id,
+    'jobId', v_link.job_id
+  );
+end;
+$$;
+
+create or replace function public.companycam_store_photo(
+  p_token text,
+  p_project_id text,
+  p_photo_id text,
+  p_image_url text,
+  p_storage_path text,
+  p_caption text default '',
+  p_taken_on date default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_conn public.companycam_connections%rowtype;
+  v_link public.companycam_job_links%rowtype;
+  v_photo public.job_photos%rowtype;
+  v_caption text;
+  v_taken date;
+  v_path text;
+  v_url text;
+begin
+  if coalesce(trim(p_token), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'missing_token');
+  end if;
+  if coalesce(trim(p_project_id), '') = '' or coalesce(trim(p_photo_id), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'missing_photo');
+  end if;
+
+  v_path := coalesce(trim(p_storage_path), '');
+  v_url := coalesce(trim(p_image_url), '');
+  if v_path = '' or v_path ~* '^https?://' or position('..' in v_path) > 0 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_storage_path');
+  end if;
+  if v_url !~ '^/api/storage/object\?' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_image_url');
+  end if;
+
+  select * into v_conn
+  from public.companycam_connections
+  where webhook_token = trim(p_token)
+    and linked = true
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'invalid_token');
+  end if;
+
+  if split_part(v_path, '/', 1) <> v_conn.company_id::text
+     or split_part(v_path, '/', 2) <> 'job-photos'
+     or position(replace(v_path, '/', '%2F') in v_url) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_storage_path');
+  end if;
+
+  select * into v_link
+  from public.companycam_job_links
+  where company_id = v_conn.company_id
+    and companycam_project_id = trim(p_project_id)
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'project_not_linked');
+  end if;
+
+  v_caption := left(coalesce(trim(p_caption), ''), 500);
+  v_taken := coalesce(p_taken_on, current_date);
+
+  select * into v_photo
+  from public.job_photos
+  where company_id = v_conn.company_id
+    and companycam_photo_id = trim(p_photo_id)
+  limit 1;
+
+  if found then
+    if v_photo.deleted_at is null then
+      update public.job_photos
+      set
+        image_url = v_url,
+        storage_path = v_path,
+        caption = case when v_caption <> '' then v_caption else caption end
+      where id = v_photo.id;
+    end if;
+    update public.companycam_job_links
+    set last_synced_at = now(), updated_at = now()
+    where id = v_link.id;
+    return jsonb_build_object(
+      'ok', true,
+      'updated', v_photo.deleted_at is null,
+      'skipped', v_photo.deleted_at is not null,
+      'photoId', v_photo.id
+    );
+  end if;
+
+  insert into public.job_photos (
+    company_id,
+    job_id,
+    caption,
+    category,
+    taken_at,
+    image_url,
+    storage_path,
+    created_by,
+    companycam_photo_id
+  )
+  values (
+    v_conn.company_id,
+    v_link.job_id,
+    coalesce(nullif(v_caption, ''), 'CompanyCam'),
+    'progress',
+    v_taken,
+    v_url,
+    v_path,
+    'CompanyCam',
+    trim(p_photo_id)
+  )
+  returning * into v_photo;
+
+  update public.companycam_job_links
+  set last_synced_at = now(), updated_at = now()
+  where id = v_link.id;
+
+  return jsonb_build_object('ok', true, 'inserted', true, 'photoId', v_photo.id);
+exception
+  when unique_violation then
+    return jsonb_build_object('ok', true, 'skipped', true, 'reason', 'duplicate');
+end;
+$$;
+
+revoke all on function public.companycam_photo_target(text, text) from public;
+grant execute on function public.companycam_photo_target(text, text) to anon, authenticated, service_role;
+
+revoke all on function public.companycam_store_photo(text, text, text, text, text, text, date) from public;
+grant execute on function public.companycam_store_photo(text, text, text, text, text, text, date) to anon, authenticated, service_role;
+
+-- ========== 20261203143000_estimate_signed_contract.sql ==========
+-- A signed paper contract is a job file the estimate points at.
+-- ON DELETE RESTRICT keeps that file on the job.
+
+alter table public.estimates
+  add column if not exists signed_contract_file_id uuid references public.job_files (id) on delete restrict;
+
+create index if not exists estimates_signed_contract_file_idx
+  on public.estimates (signed_contract_file_id);
+
+create or replace function public.shared_estimate(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  company public.companies%rowtype;
+  contact_name text;
+  contact_phone text;
+  contact_email text;
+  second_name text;
+  second_phone text;
+  second_email text;
+  customer_name text;
+  work_market text;
+  v_token text;
+  v_role text;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return null;
+  end if;
+  v_token := trim(p_token);
+  select * into est
+  from public.estimates
+  where share_token = v_token
+     or (second_share_token <> '' and second_share_token = v_token)
+  limit 1;
+  if not found then
+    return null;
+  end if;
+
+  if est.second_contact_id is not null
+     and est.second_share_token <> ''
+     and est.second_share_token = v_token
+     and est.share_token is distinct from v_token then
+    v_role := 'second';
+  else
+    v_role := 'primary';
+  end if;
+
+  if est.status = 'sent' then
+    update public.estimates set status = 'viewed' where id = est.id;
+    est.status := 'viewed';
+  end if;
+
+  select * into company from public.companies where id = est.company_id;
+  select c.name, c.phone, c.email
+    into contact_name, contact_phone, contact_email
+  from public.contacts c
+  where c.id = coalesce(
+    est.contact_id,
+    (select j.primary_contact_id from public.jobs j where j.id = est.job_id),
+    (select o.primary_contact_id from public.opportunities o where o.id = est.opportunity_id)
+  );
+  select c.name, c.phone, c.email
+    into second_name, second_phone, second_email
+  from public.contacts c
+  where c.id = est.second_contact_id;
+  customer_name := coalesce(contact_name, 'Homeowner');
+  if second_name is not null and second_name <> '' and second_name is distinct from contact_name then
+    customer_name := customer_name || ' and ' || second_name;
+  end if;
+  select coalesce(
+    (select nullif(j.market, '') from public.jobs j where j.id = est.job_id),
+    (select nullif(o.market, '') from public.opportunities o where o.id = est.opportunity_id),
+    'residential'
+  ) into work_market;
+  return jsonb_build_object(
+    'customer', customer_name,
+    'customerPhone', coalesce(contact_phone, ''),
+    'customerEmail', coalesce(contact_email, ''),
+    'primaryCustomer', coalesce(contact_name, 'Homeowner'),
+    'secondCustomer', second_name,
+    'secondCustomerPhone', coalesce(second_phone, ''),
+    'secondCustomerEmail', coalesce(second_email, ''),
+    'viewerSigner', v_role,
+    'market', work_market,
+    'company', jsonb_build_object(
+      'name', coalesce(company.name, ''),
+      'slug', coalesce(company.slug, ''),
+      'phone', coalesce(company.phone, ''),
+      'email', coalesce(company.email, ''),
+      'website', coalesce(company.website, ''),
+      'street', coalesce(company.street, ''),
+      'city', coalesce(company.city, ''),
+      'state', coalesce(company.state, ''),
+      'postalCode', coalesce(company.postal_code, ''),
+      'licenseNumber', coalesce(company.license_number, ''),
+      'logoUrl', coalesce(company.logo_url, ''),
+      'paymentVenmo', coalesce(company.payment_venmo, ''),
+      'paymentZelle', coalesce(company.payment_zelle, ''),
+      'paymentCashapp', coalesce(company.payment_cashapp, ''),
+      'paymentPaypal', coalesce(company.payment_paypal, ''),
+      'paymentNote', coalesce(company.payment_note, '')
+    ),
+    'projectManager', public.document_project_manager(est.company_id, est.job_id, est.opportunity_id),
+    'estimate', jsonb_build_object(
+      'id', est.id,
+      'number', est.number,
+      'name', est.name,
+      'clientId', est.client_id,
+      'opportunityId', est.opportunity_id,
+      'jobId', est.job_id,
+      'contactId', est.contact_id,
+      'secondContactId', est.second_contact_id,
+      'status', est.status,
+      'notes', coalesce(est.notes, ''),
+      'validUntil', est.valid_until,
+      'sentAt', est.sent_at,
+      'acceptedAt', est.accepted_at,
+      'secondAcceptedAt', est.second_accepted_at,
+      'ownerSignedAt', est.owner_signed_at,
+      'ownerSignedName', est.owner_signed_name,
+      'ownerSignedImage', coalesce(est.owner_signed_image, ''),
+      'ownerSignedStaffId', est.owner_signed_staff_id,
+      'ownerSignedTitle', coalesce(est.owner_signed_title, ''),
+      'createdAt', est.created_at,
+      'taxRate', case when work_market = 'commercial' then est.tax_rate else 0 end,
+      'discountKind', est.discount_kind,
+      'discountValue', est.discount_value,
+      'depositKind', est.deposit_kind,
+      'depositValue', est.deposit_value,
+      'marginPercent', coalesce(est.margin_percent, 0),
+      'intro', est.intro,
+      'terms', est.terms,
+      'street', est.street,
+      'city', est.city,
+      'state', est.state,
+      'postalCode', est.postal_code,
+      'shareToken', est.share_token,
+      'secondShareToken', est.second_share_token,
+      'signatureName', coalesce(est.signature_name, ''),
+      'signatureImage', coalesce(est.signature_image, ''),
+      'secondSignatureName', coalesce(est.second_signature_name, ''),
+      'secondSignatureImage', coalesce(est.second_signature_image, ''),
+      'subtotalOverride', est.subtotal_override,
+      'hideLinePrices', coalesce(est.hide_line_prices, false),
+      'packageMode', coalesce(est.package_mode, ''),
+      'selectedPackage', coalesce(est.selected_package, 'better'),
+      'signedContractFileId', est.signed_contract_file_id,
+      'signedContractFileName', coalesce((
+        select f.name from public.job_files f where f.id = est.signed_contract_file_id
+      ), '')
+    ),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', line.id,
+        'estimateId', line.estimate_id,
+        'catalogItemId', line.catalog_item_id,
+        'title', line.title,
+        'description', line.description,
+        'quantity', line.quantity,
+        'unit', line.unit,
+        'unitCost', line.unit_cost,
+        'sortOrder', line.sort_order,
+        'groupName', line.group_name,
+        'optional', line.optional,
+        'selected', line.selected,
+        'taxable', line.taxable,
+        'package', coalesce(line.package, ''),
+        'photoIds', coalesce(line.photo_ids, '{}'::uuid[]),
+        'photos', (
+          select coalesce(jsonb_agg(
+            jsonb_build_object(
+              'id', photo.id,
+              'imageUrl', photo.image_url,
+              'caption', coalesce(photo.caption, '')
+            ) order by ord.ord
+          ), '[]'::jsonb)
+          from unnest(coalesce(line.photo_ids, '{}'::uuid[])) with ordinality as ord(id, ord)
+          join public.job_photos photo on photo.id = ord.id
+        )
+      ) order by line.sort_order)
+      from public.estimate_lines line
+      where line.estimate_id = est.id
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', payment.id,
+        'invoiceId', payment.invoice_id,
+        'jobId', payment.job_id,
+        'estimateId', payment.estimate_id,
+        'amount', payment.amount,
+        'method', payment.method,
+        'paidAt', payment.paid_at,
+        'reference', payment.reference,
+        'postingStatus', payment.posting_status
+      ) order by payment.paid_at)
+      from public.payments payment
+      where payment.estimate_id = est.id
+        and payment.posting_status in ('pending', 'posted')
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function public.shared_estimate(text) from public;
+grant execute on function public.shared_estimate(text) to anon, authenticated;
+
+-- ========== 20261207120000_qbo_online.sql ==========
+-- QuickBooks Online (Intuit OAuth) company connections, tokens, and entity maps.
+-- Safe to re-run. Tokens never leave through the Data API — RPC only.
+
+create table if not exists public.qbo_connections (
+  company_id uuid primary key references public.companies (id) on delete cascade,
+  realm_id text not null default '',
+  company_name text not null default '',
+  sandbox boolean not null default true,
+  linked boolean not null default false,
+  linked_at timestamptz,
+  preferred boolean not null default false,
+  default_item_name text not null default 'Services',
+  default_income_account text not null default 'Services',
+  default_expense_account text not null default 'Cost of Goods Sold',
+  last_sync_at timestamptz,
+  last_error text not null default '',
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+alter table public.qbo_connections add column if not exists realm_id text;
+alter table public.qbo_connections add column if not exists company_name text;
+alter table public.qbo_connections add column if not exists sandbox boolean;
+alter table public.qbo_connections add column if not exists linked boolean;
+alter table public.qbo_connections add column if not exists linked_at timestamptz;
+alter table public.qbo_connections add column if not exists preferred boolean;
+alter table public.qbo_connections add column if not exists default_item_name text;
+alter table public.qbo_connections add column if not exists default_income_account text;
+alter table public.qbo_connections add column if not exists default_expense_account text;
+alter table public.qbo_connections add column if not exists last_sync_at timestamptz;
+alter table public.qbo_connections add column if not exists last_error text;
+alter table public.qbo_connections add column if not exists updated_at timestamptz;
+alter table public.qbo_connections add column if not exists created_at timestamptz;
+
+update public.qbo_connections set realm_id = coalesce(realm_id, '') where realm_id is null;
+update public.qbo_connections set company_name = coalesce(company_name, '') where company_name is null;
+update public.qbo_connections set sandbox = coalesce(sandbox, true) where sandbox is null;
+update public.qbo_connections set linked = coalesce(linked, false) where linked is null;
+update public.qbo_connections set preferred = coalesce(preferred, false) where preferred is null;
+update public.qbo_connections
+  set default_item_name = coalesce(nullif(default_item_name, ''), 'Services')
+  where default_item_name is null or default_item_name = '';
+update public.qbo_connections
+  set default_income_account = coalesce(nullif(default_income_account, ''), 'Services')
+  where default_income_account is null or default_income_account = '';
+update public.qbo_connections
+  set default_expense_account = coalesce(nullif(default_expense_account, ''), 'Cost of Goods Sold')
+  where default_expense_account is null or default_expense_account = '';
+update public.qbo_connections set last_error = coalesce(last_error, '') where last_error is null;
+update public.qbo_connections set updated_at = coalesce(updated_at, now()) where updated_at is null;
+update public.qbo_connections set created_at = coalesce(created_at, now()) where created_at is null;
+
+alter table public.qbo_connections alter column realm_id set default '';
+alter table public.qbo_connections alter column realm_id set not null;
+alter table public.qbo_connections alter column company_name set default '';
+alter table public.qbo_connections alter column company_name set not null;
+alter table public.qbo_connections alter column sandbox set default true;
+alter table public.qbo_connections alter column sandbox set not null;
+alter table public.qbo_connections alter column linked set default false;
+alter table public.qbo_connections alter column linked set not null;
+alter table public.qbo_connections alter column preferred set default false;
+alter table public.qbo_connections alter column preferred set not null;
+alter table public.qbo_connections alter column default_item_name set default 'Services';
+alter table public.qbo_connections alter column default_item_name set not null;
+alter table public.qbo_connections alter column default_income_account set default 'Services';
+alter table public.qbo_connections alter column default_income_account set not null;
+alter table public.qbo_connections alter column default_expense_account set default 'Cost of Goods Sold';
+alter table public.qbo_connections alter column default_expense_account set not null;
+alter table public.qbo_connections alter column last_error set default '';
+alter table public.qbo_connections alter column last_error set not null;
+alter table public.qbo_connections alter column updated_at set default now();
+alter table public.qbo_connections alter column updated_at set not null;
+alter table public.qbo_connections alter column created_at set default now();
+alter table public.qbo_connections alter column created_at set not null;
+
+alter table public.qbo_connections enable row level security;
+
+drop policy if exists "company isolation" on public.qbo_connections;
+create policy "company isolation" on public.qbo_connections
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select, insert, update, delete on table public.qbo_connections to authenticated;
+
+create table if not exists public.qbo_tokens (
+  company_id uuid primary key references public.qbo_connections (company_id) on delete cascade,
+  refresh_token text not null default '',
+  access_token text not null default '',
+  token_expires_at timestamptz,
+  refresh_token_expires_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.qbo_tokens add column if not exists refresh_token text;
+alter table public.qbo_tokens add column if not exists access_token text;
+alter table public.qbo_tokens add column if not exists token_expires_at timestamptz;
+alter table public.qbo_tokens add column if not exists refresh_token_expires_at timestamptz;
+alter table public.qbo_tokens add column if not exists updated_at timestamptz;
+
+update public.qbo_tokens set refresh_token = coalesce(refresh_token, '') where refresh_token is null;
+update public.qbo_tokens set access_token = coalesce(access_token, '') where access_token is null;
+update public.qbo_tokens set updated_at = coalesce(updated_at, now()) where updated_at is null;
+
+alter table public.qbo_tokens alter column refresh_token set default '';
+alter table public.qbo_tokens alter column refresh_token set not null;
+alter table public.qbo_tokens alter column access_token set default '';
+alter table public.qbo_tokens alter column access_token set not null;
+alter table public.qbo_tokens alter column updated_at set default now();
+alter table public.qbo_tokens alter column updated_at set not null;
+
+alter table public.qbo_tokens enable row level security;
+
+-- Tokens never leave through the Data API. Access is RPC-only.
+revoke all on public.qbo_tokens from anon, authenticated, public;
+
+create table if not exists public.qbo_entity_maps (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  kind text not null
+    check (kind in ('customer', 'job', 'vendor', 'item', 'account', 'invoice', 'payment', 'bill')),
+  local_id text not null default '',
+  qbo_id text not null default '',
+  qbo_sync_token text not null default '',
+  display_name text not null default '',
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  unique (company_id, kind, local_id)
+);
+
+create index if not exists qbo_entity_maps_company_kind_idx
+  on public.qbo_entity_maps (company_id, kind);
+
+alter table public.qbo_entity_maps enable row level security;
+
+drop policy if exists "company isolation" on public.qbo_entity_maps;
+create policy "company isolation" on public.qbo_entity_maps
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select, insert, update, delete on table public.qbo_entity_maps to authenticated;
+
+create or replace function public.save_qbo_tokens(
+  p_realm_id text,
+  p_company_name text,
+  p_sandbox boolean,
+  p_refresh_token text,
+  p_access_token text,
+  p_token_expires_at timestamptz,
+  p_refresh_token_expires_at timestamptz default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  cid uuid := public.current_company_id();
+begin
+  if cid is null then
+    raise exception 'Not signed in to a company.';
+  end if;
+  if coalesce(btrim(p_realm_id), '') = '' then
+    raise exception 'QuickBooks Online realm id is required.';
+  end if;
+  if coalesce(btrim(p_refresh_token), '') = '' and coalesce(btrim(p_access_token), '') = '' then
+    raise exception 'QuickBooks Online tokens are required.';
+  end if;
+
+  insert into public.qbo_connections (
+    company_id,
+    realm_id,
+    company_name,
+    sandbox,
+    linked,
+    linked_at,
+    preferred,
+    last_error,
+    updated_at
+  )
+  values (
+    cid,
+    btrim(p_realm_id),
+    coalesce(btrim(p_company_name), ''),
+    coalesce(p_sandbox, true),
+    true,
+    now(),
+    true,
+    '',
+    now()
+  )
+  on conflict (company_id) do update
+    set realm_id = excluded.realm_id,
+        company_name = excluded.company_name,
+        sandbox = excluded.sandbox,
+        linked = true,
+        linked_at = coalesce(public.qbo_connections.linked_at, now()),
+        preferred = true,
+        last_error = '',
+        updated_at = now();
+
+  insert into public.qbo_tokens (
+    company_id,
+    refresh_token,
+    access_token,
+    token_expires_at,
+    refresh_token_expires_at,
+    updated_at
+  )
+  values (
+    cid,
+    coalesce(p_refresh_token, ''),
+    coalesce(p_access_token, ''),
+    p_token_expires_at,
+    p_refresh_token_expires_at,
+    now()
+  )
+  on conflict (company_id) do update
+    set refresh_token = case
+          when coalesce(btrim(excluded.refresh_token), '') = '' then public.qbo_tokens.refresh_token
+          else excluded.refresh_token
+        end,
+        access_token = case
+          when coalesce(btrim(excluded.access_token), '') = '' then public.qbo_tokens.access_token
+          else excluded.access_token
+        end,
+        token_expires_at = coalesce(excluded.token_expires_at, public.qbo_tokens.token_expires_at),
+        refresh_token_expires_at = coalesce(
+          excluded.refresh_token_expires_at,
+          public.qbo_tokens.refresh_token_expires_at
+        ),
+        updated_at = now();
+end;
+$$;
+
+alter function public.save_qbo_tokens(text, text, boolean, text, text, timestamptz, timestamptz) owner to postgres;
+revoke all on function public.save_qbo_tokens(text, text, boolean, text, text, timestamptz, timestamptz) from public;
+grant execute on function public.save_qbo_tokens(text, text, boolean, text, text, timestamptz, timestamptz) to authenticated;
+
+create or replace function public.qbo_credentials()
+returns table (
+  realm_id text,
+  company_name text,
+  sandbox boolean,
+  linked boolean,
+  refresh_token text,
+  access_token text,
+  token_expires_at timestamptz,
+  refresh_token_expires_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  cid uuid := public.current_company_id();
+begin
+  if cid is null then
+    return;
+  end if;
+  return query
+  select
+    c.realm_id,
+    c.company_name,
+    c.sandbox,
+    c.linked,
+    coalesce(t.refresh_token, ''),
+    coalesce(t.access_token, ''),
+    t.token_expires_at,
+    t.refresh_token_expires_at
+  from public.qbo_connections c
+  left join public.qbo_tokens t on t.company_id = c.company_id
+  where c.company_id = cid
+  limit 1;
+end;
+$$;
+
+alter function public.qbo_credentials() owner to postgres;
+revoke all on function public.qbo_credentials() from public;
+grant execute on function public.qbo_credentials() to authenticated;
+
+create or replace function public.disconnect_qbo()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  cid uuid := public.current_company_id();
+begin
+  if cid is null then
+    raise exception 'Not signed in to a company.';
+  end if;
+  delete from public.qbo_tokens where company_id = cid;
+  update public.qbo_connections
+    set linked = false,
+        preferred = false,
+        realm_id = '',
+        company_name = '',
+        last_error = '',
+        last_sync_at = null,
+        linked_at = null,
+        updated_at = now()
+  where company_id = cid;
+end;
+$$;
+
+alter function public.disconnect_qbo() owner to postgres;
+revoke all on function public.disconnect_qbo() from public;
+grant execute on function public.disconnect_qbo() to authenticated;
+
+create or replace function public.upsert_qbo_entity_map(
+  p_kind text,
+  p_local_id text,
+  p_qbo_id text,
+  p_qbo_sync_token text default '',
+  p_display_name text default ''
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  cid uuid := public.current_company_id();
+begin
+  if cid is null then
+    raise exception 'Not signed in to a company.';
+  end if;
+  if coalesce(btrim(p_kind), '') = '' or coalesce(btrim(p_local_id), '') = '' then
+    raise exception 'kind and local_id are required.';
+  end if;
+  insert into public.qbo_entity_maps (
+    company_id, kind, local_id, qbo_id, qbo_sync_token, display_name, updated_at
+  )
+  values (
+    cid,
+    btrim(p_kind),
+    btrim(p_local_id),
+    coalesce(btrim(p_qbo_id), ''),
+    coalesce(btrim(p_qbo_sync_token), ''),
+    coalesce(btrim(p_display_name), ''),
+    now()
+  )
+  on conflict (company_id, kind, local_id) do update
+    set qbo_id = excluded.qbo_id,
+        qbo_sync_token = excluded.qbo_sync_token,
+        display_name = case
+          when coalesce(btrim(excluded.display_name), '') = '' then public.qbo_entity_maps.display_name
+          else excluded.display_name
+        end,
+        updated_at = now();
+end;
+$$;
+
+alter function public.upsert_qbo_entity_map(text, text, text, text, text) owner to postgres;
+revoke all on function public.upsert_qbo_entity_map(text, text, text, text, text) from public;
+grant execute on function public.upsert_qbo_entity_map(text, text, text, text, text) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261207200000_record_estimate_signature.sql ==========
+-- Authenticated in-person (and other method) estimate signatures for mobile + web.
+-- Mirrors sign_shared_estimate's estimate fields, audit event, and win side effects,
+-- but authorizes by company membership + estimate id instead of a share token.
+-- Idempotent on p_client_event_id (used as estimate_signature_events.id).
+
+create or replace function public.finalize_estimate_acceptance(p_estimate_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  opp public.opportunities%rowtype;
+  v_job_id uuid;
+  v_total numeric(14, 2);
+  v_subtotal numeric(14, 2);
+  v_line_subtotal numeric(14, 2);
+  v_discount numeric(14, 2);
+  v_taxable numeric(14, 2);
+  v_code text;
+  v_needs_second boolean;
+  v_fully boolean;
+  v_was_accepted boolean;
+begin
+  select * into est from public.estimates where id = p_estimate_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  v_was_accepted := est.status = 'accepted';
+  v_needs_second := est.second_contact_id is not null;
+  v_fully := (coalesce(est.signature_image, '') <> '' or est.accepted_at is not null)
+    and (
+      not v_needs_second
+      or coalesce(est.second_signature_image, '') <> ''
+      or est.second_accepted_at is not null
+    );
+
+  if not v_fully then
+    return jsonb_build_object(
+      'ok', true,
+      'fully_signed', false,
+      'newly_accepted', false,
+      'status', est.status,
+      'estimate_id', est.id,
+      'job_id', est.job_id,
+      'opportunity_id', est.opportunity_id
+    );
+  end if;
+
+  if not v_was_accepted then
+    update public.estimates
+    set status = 'accepted'
+    where id = est.id
+    returning * into est;
+  end if;
+
+  select coalesce(sum(line.quantity * line.unit_cost), 0) into v_line_subtotal
+  from public.estimate_lines line
+  where line.estimate_id = est.id
+    and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+    and (
+      coalesce(est.package_mode, '') <> 'gbb'
+      or coalesce(line.package, '') = ''
+      or line.package = coalesce(est.selected_package, 'better')
+    );
+
+  if est.subtotal_override is not null then
+    v_subtotal := round(est.subtotal_override::numeric, 2);
+  else
+    v_subtotal := round(v_line_subtotal * (1 + greatest(coalesce(est.margin_percent, 0), 0) / 100.0), 2);
+  end if;
+
+  if coalesce(est.discount_kind, 'percent') = 'percent' then
+    v_discount := round(v_subtotal * coalesce(est.discount_value, 0) / 100, 2);
+  else
+    v_discount := least(v_subtotal, coalesce(est.discount_value, 0));
+  end if;
+  v_discount := coalesce(v_discount, 0);
+
+  select coalesce(sum(line.quantity * line.unit_cost), 0) into v_taxable
+  from public.estimate_lines line
+  where line.estimate_id = est.id
+    and coalesce(line.taxable, true) = true
+    and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+    and (
+      coalesce(est.package_mode, '') <> 'gbb'
+      or coalesce(line.package, '') = ''
+      or line.package = coalesce(est.selected_package, 'better')
+    );
+
+  if v_line_subtotal > 0 and (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) then
+    v_taxable := round(v_subtotal * (v_taxable / v_line_subtotal), 2);
+  elsif (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) and v_line_subtotal = 0 then
+    v_taxable := v_subtotal;
+  end if;
+
+  v_total := greatest(0, v_subtotal - v_discount);
+  if v_subtotal > 0 then
+    v_total := v_total + round(
+      greatest(0, v_taxable - v_discount * (v_taxable / v_subtotal)) * coalesce(est.tax_rate, 0) / 100,
+      2
+    );
+  end if;
+
+  if est.opportunity_id is null then
+    insert into public.opportunities (
+      company_id,
+      name,
+      client_id,
+      primary_contact_id,
+      stage,
+      value,
+      location,
+      project_type,
+      delivery_method,
+      estimator,
+      win_probability,
+      next_step,
+      code
+    ) values (
+      est.company_id,
+      est.name,
+      est.client_id,
+      est.contact_id,
+      'awarded',
+      v_total,
+      trim(both ', ' from concat_ws(', ', nullif(est.street, ''), nullif(est.city, ''))),
+      'restoration',
+      'fixed_price',
+      '',
+      100,
+      'Job sold. Start precon.',
+      est.number
+    )
+    returning * into opp;
+
+    update public.estimates
+    set opportunity_id = opp.id
+    where id = est.id
+    returning * into est;
+  else
+    update public.opportunities
+    set
+      stage = 'awarded',
+      win_probability = 100,
+      value = v_total,
+      next_step = 'Job sold. Start precon.'
+    where id = est.opportunity_id
+    returning * into opp;
+  end if;
+
+  select j.id into v_job_id
+  from public.jobs j
+  where j.opportunity_id = opp.id
+  limit 1;
+
+  if v_job_id is null then
+    v_code := coalesce(nullif(opp.code, ''), est.number);
+    insert into public.jobs (
+      company_id,
+      opportunity_id,
+      name,
+      client_id,
+      primary_contact_id,
+      status,
+      contract_value,
+      start_date,
+      location,
+      project_manager,
+      superintendent,
+      owner_staff_id,
+      code
+    ) values (
+      est.company_id,
+      opp.id,
+      opp.name,
+      opp.client_id,
+      opp.primary_contact_id,
+      'precon',
+      v_total,
+      current_date,
+      opp.location,
+      coalesce(opp.estimator, ''),
+      '',
+      opp.owner_staff_id,
+      v_code
+    )
+    returning id into v_job_id;
+  else
+    update public.jobs
+    set contract_value = v_total
+    where id = v_job_id;
+  end if;
+
+  if v_job_id is not null and est.job_id is distinct from v_job_id then
+    update public.estimates set job_id = v_job_id where id = est.id
+    returning * into est;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'fully_signed', true,
+    'newly_accepted', not v_was_accepted,
+    'status', est.status,
+    'estimate_id', est.id,
+    'job_id', coalesce(v_job_id, est.job_id),
+    'opportunity_id', est.opportunity_id,
+    'total', v_total
+  );
+end;
+$$;
+
+revoke all on function public.finalize_estimate_acceptance(uuid) from public;
+grant execute on function public.finalize_estimate_acceptance(uuid) to authenticated;
+
+create or replace function public.record_estimate_signature(
+  p_estimate_id uuid,
+  p_signer_name text,
+  p_signature_storage_path text,
+  p_client_event_id uuid,
+  p_signer_email text default null,
+  p_signed_pdf_path text default null,
+  p_method text default 'in_person',
+  p_signer_role text default 'primary'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  v_company uuid;
+  v_staff uuid;
+  v_name text;
+  v_image text;
+  v_method text;
+  v_role text;
+  v_needs_second boolean;
+  v_event public.estimate_signature_events%rowtype;
+  v_finalize jsonb;
+  v_snapshot jsonb;
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+  if p_client_event_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client event id is required.');
+  end if;
+
+  select * into v_event
+  from public.estimate_signature_events
+  where id = p_client_event_id;
+  if found then
+    if v_event.company_id is distinct from v_company or v_event.estimate_id is distinct from p_estimate_id then
+      return jsonb_build_object('ok', false, 'error', 'Client event id belongs to another signature.');
+    end if;
+    select * into est from public.estimates where id = p_estimate_id and company_id = v_company;
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'event_id', v_event.id,
+      'estimate_id', p_estimate_id,
+      'status', coalesce(est.status, 'accepted'),
+      'newly_accepted', false,
+      'job_id', est.job_id,
+      'opportunity_id', est.opportunity_id,
+      'signer_role', coalesce(nullif(v_event.signer_role, ''), 'primary'),
+      'method', coalesce(nullif(v_event.delivery_channel, ''), 'in_person')
+    );
+  end if;
+
+  v_name := trim(coalesce(p_signer_name, ''));
+  if length(v_name) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Signer name is required.');
+  end if;
+
+  v_image := trim(coalesce(p_signature_storage_path, ''));
+  if v_image = '' then
+    return jsonb_build_object('ok', false, 'error', 'Signature storage path is required.');
+  end if;
+  -- Accept either a PNG data URL (web pad) or an uploaded object key / URL (mobile).
+  if v_image like 'data:image/png;base64,%' then
+    if length(v_image) < 100 or length(v_image) > 200000 then
+      return jsonb_build_object('ok', false, 'error', 'A drawn signature is required.');
+    end if;
+  elsif length(v_image) < 3 or length(v_image) > 2000 then
+    return jsonb_build_object('ok', false, 'error', 'Signature storage path is invalid.');
+  end if;
+
+  v_method := lower(trim(coalesce(nullif(p_method, ''), 'in_person')));
+  if v_method not in ('in_person', 'remote', 'drawn', 'typed', 'upload', 'paper') then
+    v_method := 'in_person';
+  end if;
+
+  v_role := lower(trim(coalesce(nullif(p_signer_role, ''), 'primary')));
+  if v_role not in ('primary', 'second') then
+    v_role := 'primary';
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+  if est.status = 'declined' then
+    return jsonb_build_object('ok', false, 'error', 'This estimate was declined.');
+  end if;
+
+  v_needs_second := est.second_contact_id is not null;
+  if v_role = 'second' and not v_needs_second then
+    return jsonb_build_object('ok', false, 'error', 'This proposal does not need a second signature.');
+  end if;
+
+  -- Role already signed with a different client event id: mirror share-link
+  -- idempotency (return current state, write no second event).
+  if v_role = 'primary' and coalesce(est.signature_image, '') <> '' then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'event_id', p_client_event_id,
+      'estimate_id', est.id,
+      'status', est.status,
+      'newly_accepted', false,
+      'job_id', est.job_id,
+      'opportunity_id', est.opportunity_id,
+      'signer_role', 'primary',
+      'method', v_method
+    );
+  end if;
+
+  if v_role = 'second' and coalesce(est.second_signature_image, '') <> '' then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'event_id', p_client_event_id,
+      'estimate_id', est.id,
+      'status', est.status,
+      'newly_accepted', false,
+      'job_id', est.job_id,
+      'opportunity_id', est.opportunity_id,
+      'signer_role', 'second',
+      'method', v_method
+    );
+  end if;
+
+  if v_role = 'second' then
+    update public.estimates
+    set
+      second_accepted_at = coalesce(second_accepted_at, now()),
+      second_signature_name = v_name,
+      second_signature_image = v_image
+    where id = est.id
+    returning * into est;
+  else
+    update public.estimates
+    set
+      accepted_at = coalesce(accepted_at, now()),
+      signature_name = v_name,
+      signature_image = v_image
+    where id = est.id
+    returning * into est;
+  end if;
+
+  v_staff := public.current_staff_id();
+  v_snapshot := jsonb_build_object(
+    'estimateId', est.id,
+    'number', est.number,
+    'name', est.name,
+    'signedPdfPath', coalesce(p_signed_pdf_path, ''),
+    'signatureStoragePath', v_image,
+    'method', v_method,
+    'signerEmail', trim(coalesce(p_signer_email, ''))
+  );
+
+  insert into public.estimate_signature_events (
+    id,
+    company_id,
+    estimate_id,
+    kind,
+    signer_role,
+    contact_id,
+    signer_name,
+    delivery_channel,
+    delivery_to,
+    consent_text,
+    consent_version,
+    document_snapshot,
+    captured_in_office,
+    staff_id
+  ) values (
+    p_client_event_id,
+    v_company,
+    est.id,
+    'signed',
+    v_role,
+    case when v_role = 'second' then est.second_contact_id else est.contact_id end,
+    v_name,
+    v_method,
+    trim(coalesce(p_signer_email, '')),
+    'In-person signature recorded on device.',
+    'mobile-in-person',
+    v_snapshot,
+    true,
+    v_staff
+  )
+  on conflict (id) do nothing;
+
+  select * into v_event from public.estimate_signature_events where id = p_client_event_id;
+
+  v_finalize := public.finalize_estimate_acceptance(est.id);
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'event_id', coalesce(v_event.id, p_client_event_id),
+    'estimate_id', est.id,
+    'status', coalesce(v_finalize->>'status', est.status),
+    'newly_accepted', coalesce((v_finalize->>'newly_accepted')::boolean, false),
+    'fully_signed', coalesce((v_finalize->>'fully_signed')::boolean, false),
+    'job_id', nullif(v_finalize->>'job_id', '')::uuid,
+    'opportunity_id', nullif(v_finalize->>'opportunity_id', '')::uuid,
+    'signer_role', v_role,
+    'method', v_method,
+    'total', nullif(v_finalize->>'total', '')::numeric
+  );
+end;
+$$;
+
+revoke all on function public.record_estimate_signature(uuid, text, text, uuid, text, text, text, text) from public;
+grant execute on function public.record_estimate_signature(uuid, text, text, uuid, text, text, text, text) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261207201000_create_invoice_draw.sql ==========
+-- Server-assigned invoice numbers + draw indexes for deposit / progress / final
+-- draws from an estimate. Idempotent on client_request_id. Web Paper and mobile
+-- both call create_invoice_draw so INV- numbers cannot collide.
+
+alter table public.invoices
+  add column if not exists draw_kind text not null default '',
+  add column if not exists draw_index integer,
+  add column if not exists client_request_id uuid;
+
+alter table public.invoices drop constraint if exists invoices_draw_kind_check;
+alter table public.invoices
+  add constraint invoices_draw_kind_check
+  check (draw_kind in ('', 'deposit', 'progress', 'final'));
+
+-- One live deposit and one live final per estimate. Progress may repeat.
+create unique index if not exists invoices_estimate_deposit_uidx
+  on public.invoices (estimate_id)
+  where draw_kind = 'deposit'
+    and estimate_id is not null
+    and archived_at is null
+    and status <> 'void';
+
+create unique index if not exists invoices_estimate_final_uidx
+  on public.invoices (estimate_id)
+  where draw_kind = 'final'
+    and estimate_id is not null
+    and archived_at is null
+    and status <> 'void';
+
+create unique index if not exists invoices_client_request_uidx
+  on public.invoices (company_id, client_request_id)
+  where client_request_id is not null;
+
+create index if not exists invoices_estimate_draw_idx
+  on public.invoices (estimate_id, draw_kind, draw_index)
+  where estimate_id is not null and draw_kind <> '';
+
+create or replace function public.create_invoice_draw(
+  p_client_request_id uuid,
+  p_estimate_id uuid,
+  p_kind text,
+  p_amount numeric,
+  p_title text default null,
+  p_description text default null,
+  p_name text default null,
+  p_due_at date default null,
+  p_percent numeric default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  est public.estimates%rowtype;
+  job public.jobs%rowtype;
+  inv public.invoices%rowtype;
+  v_kind text;
+  v_amount numeric(14, 2);
+  v_title text;
+  v_description text;
+  v_name text;
+  v_due date;
+  v_seq integer;
+  v_number text;
+  v_try integer;
+  v_draw_index integer;
+  v_line_text text;
+  v_terms text;
+  v_share text;
+  v_job_name text;
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_client_request_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client request id is required.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+
+  select * into inv
+  from public.invoices
+  where company_id = v_company
+    and client_request_id = p_client_request_id
+  limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'invoice_id', inv.id,
+      'number', inv.number,
+      'draw_kind', inv.draw_kind,
+      'draw_index', inv.draw_index,
+      'estimate_id', inv.estimate_id,
+      'job_id', inv.job_id,
+      'status', inv.status,
+      'due_at', inv.due_at,
+      'name', inv.name
+    );
+  end if;
+
+  v_kind := lower(trim(coalesce(p_kind, '')));
+  if v_kind not in ('deposit', 'progress', 'final') then
+    return jsonb_build_object('ok', false, 'error', 'Draw kind must be deposit, progress, or final.');
+  end if;
+
+  v_amount := round(coalesce(p_amount, 0)::numeric, 2);
+  if v_amount <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'Amount must be greater than zero.');
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  if v_kind = 'deposit' and exists (
+    select 1 from public.invoices i
+    where i.estimate_id = est.id
+      and i.draw_kind = 'deposit'
+      and i.archived_at is null
+      and i.status <> 'void'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'A deposit draw already exists for this estimate.');
+  end if;
+
+  if v_kind = 'final' and exists (
+    select 1 from public.invoices i
+    where i.estimate_id = est.id
+      and i.draw_kind = 'final'
+      and i.archived_at is null
+      and i.status <> 'void'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'A final draw already exists for this estimate.');
+  end if;
+
+  if est.job_id is not null then
+    select * into job from public.jobs where id = est.job_id and company_id = v_company;
+  end if;
+  if not found and est.opportunity_id is not null then
+    select * into job
+    from public.jobs
+    where opportunity_id = est.opportunity_id
+      and company_id = v_company
+    limit 1;
+  end if;
+
+  v_job_name := coalesce(nullif(job.name, ''), nullif(est.name, ''), 'Job');
+
+  if v_kind = 'deposit' then
+    v_title := coalesce(nullif(trim(p_title), ''), 'Deposit');
+    v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Deposit');
+    v_due := coalesce(p_due_at, (current_date + 7));
+  elsif v_kind = 'final' then
+    v_title := coalesce(nullif(trim(p_title), ''), 'Final balance');
+    v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Final balance');
+    v_due := coalesce(p_due_at, (current_date + 30));
+  else
+    if p_percent is not null and p_percent > 0 then
+      v_title := coalesce(
+        nullif(trim(p_title), ''),
+        'Progress billing · ' || trim(to_char(p_percent, 'FM999990.###')) || '% complete'
+      );
+      v_name := coalesce(
+        nullif(trim(p_name), ''),
+        v_job_name || ' — Progress ' || trim(to_char(p_percent, 'FM999990.###')) || '%'
+      );
+    else
+      v_title := coalesce(nullif(trim(p_title), ''), 'Progress billing');
+      v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Progress');
+    end if;
+    v_due := coalesce(p_due_at, (current_date + 30));
+  end if;
+
+  v_description := trim(coalesce(p_description, ''));
+  if v_description <> '' and v_description is distinct from v_title then
+    v_line_text := v_title || E'\n\n' || v_description;
+  else
+    v_line_text := v_title;
+  end if;
+
+  select coalesce(c.default_invoice_terms, '') into v_terms
+  from public.companies c
+  where c.id = v_company;
+
+  select coalesce(max(i.draw_index), 0) + 1 into v_draw_index
+  from public.invoices i
+  where i.estimate_id = est.id
+    and i.draw_kind <> '';
+
+  select coalesce(max(substring(i.number from '(\d+)$')::integer), 1000)
+    into v_seq
+  from public.invoices i
+  where i.company_id = v_company
+    and i.number ~ '^INV-[0-9]+$';
+
+  v_share := encode(extensions.gen_random_bytes(16), 'hex');
+  v_try := 0;
+  loop
+    v_try := v_try + 1;
+    v_seq := v_seq + 1;
+    v_number := 'INV-' || v_seq::text;
+    begin
+      insert into public.invoices (
+        company_id,
+        number,
+        name,
+        client_id,
+        job_id,
+        estimate_id,
+        status,
+        issued_at,
+        due_at,
+        notes,
+        terms,
+        share_token,
+        qb_status,
+        draw_kind,
+        draw_index,
+        client_request_id
+      ) values (
+        v_company,
+        v_number,
+        v_name,
+        coalesce(est.client_id, job.client_id),
+        coalesce(job.id, est.job_id),
+        est.id,
+        'draft',
+        current_date,
+        v_due,
+        '',
+        coalesce(v_terms, ''),
+        v_share,
+        'not_in_qb',
+        v_kind,
+        v_draw_index,
+        p_client_request_id
+      )
+      returning * into inv;
+      exit;
+    exception
+      when unique_violation then
+        if v_try >= 25 then
+          return jsonb_build_object('ok', false, 'error', 'Could not allocate an invoice number.');
+        end if;
+        -- Retry only for INV- collisions; other unique violations (deposit/final/client id) surface.
+        if exists (
+          select 1 from public.invoices i
+          where i.company_id = v_company and i.number = v_number
+        ) then
+          continue;
+        end if;
+        if exists (
+          select 1 from public.invoices i
+          where i.company_id = v_company and i.client_request_id = p_client_request_id
+        ) then
+          select * into inv
+          from public.invoices
+          where company_id = v_company and client_request_id = p_client_request_id
+          limit 1;
+          return jsonb_build_object(
+            'ok', true,
+            'duplicate', true,
+            'invoice_id', inv.id,
+            'number', inv.number,
+            'draw_kind', inv.draw_kind,
+            'draw_index', inv.draw_index,
+            'estimate_id', inv.estimate_id,
+            'job_id', inv.job_id,
+            'status', inv.status,
+            'due_at', inv.due_at,
+            'name', inv.name
+          );
+        end if;
+        if v_kind in ('deposit', 'final') and exists (
+          select 1 from public.invoices i
+          where i.estimate_id = est.id
+            and i.draw_kind = v_kind
+            and i.archived_at is null
+            and i.status <> 'void'
+        ) then
+          return jsonb_build_object(
+            'ok', false,
+            'error', 'A ' || v_kind || ' draw already exists for this estimate.'
+          );
+        end if;
+        raise;
+    end;
+  end loop;
+
+  insert into public.invoice_lines (
+    company_id,
+    invoice_id,
+    description,
+    quantity,
+    unit,
+    unit_cost,
+    sort_order
+  ) values (
+    v_company,
+    inv.id,
+    v_line_text,
+    1,
+    'LS',
+    v_amount,
+    1
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'invoice_id', inv.id,
+    'number', inv.number,
+    'draw_kind', inv.draw_kind,
+    'draw_index', inv.draw_index,
+    'estimate_id', inv.estimate_id,
+    'job_id', inv.job_id,
+    'status', inv.status,
+    'due_at', inv.due_at,
+    'name', inv.name,
+    'amount', v_amount,
+    'share_token', inv.share_token
+  );
+end;
+$$;
+
+revoke all on function public.create_invoice_draw(uuid, uuid, text, numeric, text, text, text, date, numeric) from public;
+grant execute on function public.create_invoice_draw(uuid, uuid, text, numeric, text, text, text, date, numeric) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261207202000_copy_mobile_stranded_data.sql ==========
+-- Copy stranded mobile-only rows into truss web tables.
+-- Mobile tables may be absent on a fresh bootstrap — every block is guarded.
+-- Safe to re-run: upserts / ON CONFLICT / "where not already signed" checks.
+
+-- ---------------------------------------------------------------------------
+-- 1) insurance_claims (+ claim_supplements) → job_insurance
+-- ---------------------------------------------------------------------------
+do $migrate$
+declare
+  v_claim record;
+  v_job_id uuid;
+  v_status text;
+  v_supplements jsonb;
+  v_existing_id uuid;
+  v_existing_supplements jsonb;
+begin
+  if to_regclass('public.insurance_claims') is null then
+    raise notice 'insurance_claims absent; skip claim copy';
+    return;
+  end if;
+  if to_regclass('public.job_insurance') is null then
+    raise notice 'job_insurance absent; skip claim copy';
+    return;
+  end if;
+
+  for v_claim in
+    select c.*
+    from public.insurance_claims c
+    order by c.created_at asc nulls last, c.id asc
+  loop
+    select j.id into v_job_id
+    from public.jobs j
+    where j.opportunity_id = v_claim.opportunity_id
+    limit 1;
+
+    if v_job_id is null then
+      raise notice 'skip insurance_claims % — no job for opportunity %', v_claim.id, v_claim.opportunity_id;
+      continue;
+    end if;
+
+    v_status := case lower(coalesce(v_claim.status, ''))
+      when 'intake' then 'intake'
+      when 'inspected' then 'inspected'
+      when 'estimate_sent' then 'estimate_sent'
+      when 'supplementing' then 'supplementing'
+      when 'approved' then 'approved'
+      when 'depreciation' then 'depreciation'
+      when 'closed' then 'closed'
+      when 'denied' then 'denied'
+      when 'filed' then 'intake'
+      when 'requested' then 'intake'
+      else 'intake'
+    end;
+
+    v_supplements := '[]'::jsonb;
+    if to_regclass('public.claim_supplements') is not null then
+      select coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', s.id::text,
+            'title', coalesce(nullif(s.description, ''), 'Supplement'),
+            'status', case lower(coalesce(s.status, ''))
+              when 'draft' then 'draft'
+              when 'submitted' then 'submitted'
+              when 'approved' then 'approved'
+              when 'partial' then 'partial'
+              when 'denied' then 'denied'
+              when 'requested' then 'submitted'
+              else 'submitted'
+            end,
+            'requested', coalesce(s.amount, 0),
+            'approved', 0,
+            'submittedAt', case
+              when s.submitted_on is null then null
+              else (s.submitted_on::timestamptz)::text
+            end,
+            'decidedAt', null,
+            'notes', ''
+          )
+          order by s.created_at asc nulls last, s.id asc
+        ),
+        '[]'::jsonb
+      )
+      into v_supplements
+      from public.claim_supplements s
+      where s.claim_id = v_claim.id;
+    end if;
+
+    select ji.id, ji.supplements
+      into v_existing_id, v_existing_supplements
+    from public.job_insurance ji
+    where ji.job_id = v_job_id
+    limit 1;
+
+    if v_existing_id is null then
+      insert into public.job_insurance (
+        id,
+        company_id,
+        job_id,
+        carrier,
+        claim_number,
+        date_of_loss,
+        status,
+        deductible,
+        rcv,
+        acv,
+        adjuster_name,
+        adjuster_email,
+        adjuster_phone,
+        notes,
+        supplements,
+        updated_at
+      ) values (
+        v_claim.id,
+        v_claim.company_id,
+        v_job_id,
+        coalesce(v_claim.carrier, ''),
+        coalesce(v_claim.claim_number, ''),
+        v_claim.date_of_loss,
+        v_status,
+        coalesce(v_claim.deductible, 0),
+        coalesce(v_claim.rcv, 0),
+        coalesce(v_claim.acv, 0),
+        coalesce(v_claim.adjuster_name, ''),
+        coalesce(v_claim.adjuster_email, ''),
+        coalesce(v_claim.adjuster_phone, ''),
+        coalesce(v_claim.notes, ''),
+        coalesce(v_supplements, '[]'::jsonb),
+        coalesce(v_claim.updated_at, now())
+      );
+    else
+      -- Merge missing supplements by id; do not wipe web edits.
+      update public.job_insurance ji
+      set
+        carrier = case when coalesce(ji.carrier, '') = '' then coalesce(v_claim.carrier, '') else ji.carrier end,
+        claim_number = case when coalesce(ji.claim_number, '') = '' then coalesce(v_claim.claim_number, '') else ji.claim_number end,
+        date_of_loss = coalesce(ji.date_of_loss, v_claim.date_of_loss),
+        deductible = case when coalesce(ji.deductible, 0) = 0 then coalesce(v_claim.deductible, 0) else ji.deductible end,
+        rcv = case when coalesce(ji.rcv, 0) = 0 then coalesce(v_claim.rcv, 0) else ji.rcv end,
+        acv = case when coalesce(ji.acv, 0) = 0 then coalesce(v_claim.acv, 0) else ji.acv end,
+        adjuster_name = case when coalesce(ji.adjuster_name, '') = '' then coalesce(v_claim.adjuster_name, '') else ji.adjuster_name end,
+        adjuster_email = case when coalesce(ji.adjuster_email, '') = '' then coalesce(v_claim.adjuster_email, '') else ji.adjuster_email end,
+        adjuster_phone = case when coalesce(ji.adjuster_phone, '') = '' then coalesce(v_claim.adjuster_phone, '') else ji.adjuster_phone end,
+        notes = case when coalesce(ji.notes, '') = '' then coalesce(v_claim.notes, '') else ji.notes end,
+        supplements = (
+          select coalesce(jsonb_agg(elem), '[]'::jsonb)
+          from (
+            select distinct on (elem->>'id') elem
+            from jsonb_array_elements(
+              coalesce(v_existing_supplements, '[]'::jsonb) || coalesce(v_supplements, '[]'::jsonb)
+            ) as t(elem)
+            order by elem->>'id', 1
+          ) merged
+        ),
+        updated_at = greatest(coalesce(ji.updated_at, now()), coalesce(v_claim.updated_at, now()))
+      where ji.id = v_existing_id;
+    end if;
+  end loop;
+end;
+$migrate$;
+
+-- ---------------------------------------------------------------------------
+-- 2) contract_signoffs → estimate signature fields + estimate_signature_events
+-- ---------------------------------------------------------------------------
+do $migrate$
+declare
+  v_row record;
+  est public.estimates%rowtype;
+  v_image text;
+  v_role text;
+  v_needs_second boolean;
+begin
+  if to_regclass('public.contract_signoffs') is null then
+    raise notice 'contract_signoffs absent; skip signature copy';
+    return;
+  end if;
+  if to_regclass('public.estimate_signature_events') is null then
+    raise notice 'estimate_signature_events absent; skip signature copy';
+    return;
+  end if;
+
+  for v_row in
+    select s.*
+    from public.contract_signoffs s
+    where s.estimate_id is not null
+      and lower(coalesce(s.status, '')) in ('signed', 'completed', '')
+    order by coalesce(s.signed_at, s.created_at) asc nulls last, s.id asc
+  loop
+    select * into est from public.estimates where id = v_row.estimate_id;
+    if not found then
+      continue;
+    end if;
+
+    -- Skip when web already has a homeowner signature for this role.
+    v_role := lower(trim(coalesce(nullif(v_row.signer_role, ''), 'primary')));
+    if v_role not in ('primary', 'second') then
+      v_role := 'primary';
+    end if;
+    v_needs_second := est.second_contact_id is not null;
+    if v_role = 'second' and not v_needs_second then
+      v_role := 'primary';
+    end if;
+
+    if v_role = 'primary'
+       and (coalesce(est.signature_image, '') <> '' or est.accepted_at is not null) then
+      -- Still ensure an audit row exists for this mobile signoff id.
+      null;
+    elsif v_role = 'second'
+       and (coalesce(est.second_signature_image, '') <> '' or est.second_accepted_at is not null) then
+      null;
+    else
+      v_image := coalesce(
+        nullif(trim(v_row.signature_storage_path), ''),
+        nullif(trim(v_row.signature_url), ''),
+        nullif(trim(v_row.contract_storage_path), ''),
+        nullif(trim(v_row.contract_url), ''),
+        'mobile-signoff:' || v_row.id::text
+      );
+
+      if v_role = 'second' then
+        update public.estimates
+        set
+          second_accepted_at = coalesce(second_accepted_at, coalesce(v_row.signed_at, v_row.completed_at, v_row.created_at, now())),
+          second_signature_name = case
+            when coalesce(second_signature_name, '') = '' then coalesce(nullif(trim(v_row.signer_name), ''), 'Homeowner')
+            else second_signature_name
+          end,
+          second_signature_image = case
+            when coalesce(second_signature_image, '') = '' then v_image
+            else second_signature_image
+          end,
+          status = case
+            when status = 'declined' then status
+            when second_contact_id is null or coalesce(signature_image, '') <> '' or accepted_at is not null
+              then 'accepted'
+            else status
+          end
+        where id = est.id;
+      else
+        update public.estimates
+        set
+          accepted_at = coalesce(accepted_at, coalesce(v_row.signed_at, v_row.completed_at, v_row.created_at, now())),
+          signature_name = case
+            when coalesce(signature_name, '') = '' then coalesce(nullif(trim(v_row.signer_name), ''), 'Homeowner')
+            else signature_name
+          end,
+          signature_image = case
+            when coalesce(signature_image, '') = '' then v_image
+            else signature_image
+          end,
+          status = case
+            when status = 'declined' then status
+            when second_contact_id is null
+              or coalesce(second_signature_image, '') <> ''
+              or second_accepted_at is not null
+              then 'accepted'
+            else status
+          end
+        where id = est.id;
+      end if;
+
+      -- Apply win side effects when this copy completes the signature.
+      perform public.finalize_estimate_acceptance(est.id);
+    end if;
+
+    insert into public.estimate_signature_events (
+      id,
+      company_id,
+      estimate_id,
+      kind,
+      signer_role,
+      contact_id,
+      signer_name,
+      delivery_channel,
+      delivery_to,
+      consent_text,
+      consent_version,
+      document_snapshot,
+      captured_in_office,
+      staff_id,
+      created_at
+    ) values (
+      v_row.id,
+      v_row.company_id,
+      v_row.estimate_id,
+      'signed',
+      v_role,
+      v_row.contact_id,
+      coalesce(nullif(trim(v_row.signer_name), ''), 'Homeowner'),
+      coalesce(nullif(trim(v_row.method), ''), 'in_person'),
+      coalesce(v_row.signer_email, ''),
+      'Copied from mobile contract_signoffs.',
+      'mobile-migration',
+      jsonb_build_object(
+        'source', 'contract_signoffs',
+        'signedPdfPath', coalesce(v_row.contract_storage_path, ''),
+        'signatureStoragePath', coalesce(v_row.signature_storage_path, ''),
+        'contractUrl', coalesce(v_row.contract_url, ''),
+        'signatureUrl', coalesce(v_row.signature_url, '')
+      ),
+      true,
+      null,
+      coalesce(v_row.signed_at, v_row.completed_at, v_row.created_at, now())
+    )
+    on conflict (id) do nothing;
+  end loop;
+end;
+$migrate$;
+
+-- ---------------------------------------------------------------------------
+-- 3) crew_locations → staff_device_locations (profile → team_members.id)
+-- ---------------------------------------------------------------------------
+do $migrate$
+begin
+  if to_regclass('public.crew_locations') is null then
+    raise notice 'crew_locations absent; skip location copy';
+    return;
+  end if;
+  if to_regclass('public.staff_device_locations') is null then
+    raise notice 'staff_device_locations absent; skip location copy';
+    return;
+  end if;
+
+  insert into public.staff_device_locations (
+    company_id,
+    staff_id,
+    lat,
+    lng,
+    accuracy,
+    heading,
+    updated_at
+  )
+  select
+    cl.company_id,
+    p.staff_id,
+    cl.lat,
+    cl.lng,
+    cl.accuracy_m,
+    cl.heading,
+    cl.updated_at
+  from public.crew_locations cl
+  join public.profiles p
+    on p.id = cl.profile_id
+   and p.staff_id is not null
+  on conflict (company_id, staff_id) do update
+    set
+      lat = excluded.lat,
+      lng = excluded.lng,
+      accuracy = excluded.accuracy,
+      heading = excluded.heading,
+      updated_at = greatest(staff_device_locations.updated_at, excluded.updated_at)
+  where staff_device_locations.updated_at < excluded.updated_at
+     or staff_device_locations.updated_at is null;
+end;
+$migrate$;
+
+-- ---------------------------------------------------------------------------
+-- 4) job_expenses → expenses
+-- ---------------------------------------------------------------------------
+do $migrate$
+declare
+  v_row record;
+  v_job_id uuid;
+  v_number text;
+  v_seq integer;
+  v_method text;
+  v_account text;
+  v_created_by text;
+begin
+  if to_regclass('public.job_expenses') is null then
+    raise notice 'job_expenses absent; skip expense copy';
+    return;
+  end if;
+  if to_regclass('public.expenses') is null then
+    raise notice 'expenses absent; skip expense copy';
+    return;
+  end if;
+
+  for v_row in
+    select e.*
+    from public.job_expenses e
+    order by e.created_at asc nulls last, e.id asc
+  loop
+    if exists (select 1 from public.expenses x where x.id = v_row.id) then
+      continue;
+    end if;
+
+    v_job_id := v_row.job_id;
+    if v_job_id is null and v_row.opportunity_id is not null then
+      select j.id into v_job_id
+      from public.jobs j
+      where j.opportunity_id = v_row.opportunity_id
+      limit 1;
+    end if;
+
+    v_method := case lower(coalesce(v_row.payment_method, ''))
+      when 'credit_card' then 'credit_card'
+      when 'cash' then 'cash'
+      when 'check' then 'check'
+      when 'ach' then 'ach'
+      when 'other' then 'other'
+      else 'credit_card'
+    end;
+
+    v_account := coalesce(nullif(trim(v_row.account), ''), 'materials');
+
+    select coalesce(p.full_name, '') into v_created_by
+    from public.profiles p
+    where p.id = v_row.created_by;
+
+    select coalesce(max(substring(x.number from '(\d+)$')::integer), 1000)
+      into v_seq
+    from public.expenses x
+    where x.company_id = v_row.company_id
+      and x.number ~ '^EXP-[0-9]+$';
+
+    v_number := 'EXP-' || (v_seq + 1)::text;
+
+    begin
+      insert into public.expenses (
+        id,
+        company_id,
+        number,
+        invoice_number,
+        job_id,
+        vendor,
+        account,
+        amount,
+        incurred_at,
+        method,
+        memo,
+        receipt_url,
+        receipt_storage_path,
+        qb_status,
+        qb_txn_id,
+        created_at,
+        created_by
+      ) values (
+        v_row.id,
+        v_row.company_id,
+        v_number,
+        coalesce(v_row.ref_number, ''),
+        v_job_id,
+        coalesce(v_row.vendor_name, ''),
+        v_account,
+        coalesce(v_row.amount, 0) + coalesce(v_row.tax_amount, 0),
+        coalesce(v_row.txn_date, current_date),
+        v_method,
+        coalesce(v_row.memo, ''),
+        coalesce(nullif(v_row.receipt_url, ''), 'mobile-migrated'),
+        nullif(v_row.receipt_storage_path, ''),
+        case
+          when coalesce(v_row.qb_txn_id, '') <> '' then 'entered'
+          when lower(coalesce(v_row.accounting_status, '')) in ('in_qb', 'entered') then 'entered'
+          else 'not_in_qb'
+        end,
+        coalesce(v_row.qb_txn_id, ''),
+        coalesce(v_row.created_at, now()),
+        coalesce(v_created_by, '')
+      );
+    exception
+      when unique_violation then
+        -- Number collision: bump and retry once with a random suffix space.
+        v_number := 'EXP-' || (v_seq + 1 + floor(random() * 50)::int)::text;
+        insert into public.expenses (
+          id,
+          company_id,
+          number,
+          invoice_number,
+          job_id,
+          vendor,
+          account,
+          amount,
+          incurred_at,
+          method,
+          memo,
+          receipt_url,
+          receipt_storage_path,
+          qb_status,
+          qb_txn_id,
+          created_at,
+          created_by
+        ) values (
+          v_row.id,
+          v_row.company_id,
+          v_number,
+          coalesce(v_row.ref_number, ''),
+          v_job_id,
+          coalesce(v_row.vendor_name, ''),
+          v_account,
+          coalesce(v_row.amount, 0) + coalesce(v_row.tax_amount, 0),
+          coalesce(v_row.txn_date, current_date),
+          v_method,
+          coalesce(v_row.memo, ''),
+          coalesce(nullif(v_row.receipt_url, ''), 'mobile-migrated'),
+          nullif(v_row.receipt_storage_path, ''),
+          case
+            when coalesce(v_row.qb_txn_id, '') <> '' then 'entered'
+            when lower(coalesce(v_row.accounting_status, '')) in ('in_qb', 'entered') then 'entered'
+            else 'not_in_qb'
+          end,
+          coalesce(v_row.qb_txn_id, ''),
+          coalesce(v_row.created_at, now()),
+          coalesce(v_created_by, '')
+        )
+        on conflict (id) do nothing;
+    end;
+  end loop;
+end;
+$migrate$;
+
+-- ========== 20261207203000_convert_estimate_invoice_expense_numbers.sql ==========
+-- 1) convert_estimate_to_invoice: itemized estimate → invoice with server INV-
+-- 2) Shared INV allocator used by create_invoice_draw + convert
+-- 3) expenses.number server-assigned when omitted (EXP-{seq} per company)
+
+-- ---------------------------------------------------------------------------
+-- Shared invoice number allocator (INV-{n})
+-- ---------------------------------------------------------------------------
+create table if not exists public.invoice_counters (
+  company_id uuid primary key references public.companies (id) on delete cascade,
+  last_value bigint not null default 1000
+);
+
+alter table public.invoice_counters enable row level security;
+
+drop policy if exists "company isolation" on public.invoice_counters;
+create policy "company isolation" on public.invoice_counters
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select on table public.invoice_counters to authenticated;
+
+insert into public.invoice_counters (company_id, last_value)
+select
+  company_id,
+  greatest(
+    1000,
+    coalesce(
+      max(nullif(substring(number from '([0-9]+)$'), '')::bigint),
+      1000
+    )
+  )
+from public.invoices
+where number ~ '^INV-[0-9]+$'
+group by company_id
+on conflict (company_id) do update
+set last_value = greatest(public.invoice_counters.last_value, excluded.last_value);
+
+create or replace function public.next_invoice_sequence(p_company_id uuid)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  next_value bigint;
+begin
+  insert into public.invoice_counters (company_id, last_value)
+  values (p_company_id, 1001)
+  on conflict (company_id) do update
+    set last_value = public.invoice_counters.last_value + 1
+  returning last_value into next_value;
+  return next_value;
+end;
+$$;
+
+revoke all on function public.next_invoice_sequence(uuid) from public;
+grant execute on function public.next_invoice_sequence(uuid) to authenticated, service_role;
+
+create or replace function public.allocate_invoice_number(p_company_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+  v_number text;
+  v_try integer := 0;
+begin
+  loop
+    v_try := v_try + 1;
+    v_seq := public.next_invoice_sequence(p_company_id);
+    v_number := 'INV-' || v_seq::text;
+    exit when not exists (
+      select 1 from public.invoices i
+      where i.company_id = p_company_id and i.number = v_number
+    );
+    if v_try >= 25 then
+      raise exception 'Could not allocate an invoice number.';
+    end if;
+  end loop;
+  return v_number;
+end;
+$$;
+
+revoke all on function public.allocate_invoice_number(uuid) from public;
+grant execute on function public.allocate_invoice_number(uuid) to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- convert_estimate_to_invoice
+-- ---------------------------------------------------------------------------
+create or replace function public.convert_estimate_to_invoice(
+  p_client_request_id uuid,
+  p_estimate_id uuid,
+  p_lines jsonb default null,
+  p_name text default null,
+  p_notes text default null,
+  p_due_at date default null,
+  p_terms text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  est public.estimates%rowtype;
+  job public.jobs%rowtype;
+  inv public.invoices%rowtype;
+  v_number text;
+  v_share text;
+  v_terms text;
+  v_name text;
+  v_notes text;
+  v_due date;
+  v_lines jsonb;
+  v_line jsonb;
+  v_sort integer;
+  v_line_subtotal numeric(14, 2);
+  v_subtotal numeric(14, 2);
+  v_discount numeric(14, 2);
+  v_taxable numeric(14, 2);
+  v_tax numeric(14, 2);
+  v_desc text;
+  v_qty numeric(14, 4);
+  v_unit text;
+  v_cost numeric(14, 2);
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_client_request_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client request id is required.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+
+  select * into inv
+  from public.invoices
+  where company_id = v_company
+    and client_request_id = p_client_request_id
+  limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'invoice_id', inv.id,
+      'number', inv.number,
+      'draw_kind', inv.draw_kind,
+      'draw_index', inv.draw_index,
+      'estimate_id', inv.estimate_id,
+      'job_id', inv.job_id,
+      'status', inv.status,
+      'due_at', inv.due_at,
+      'name', inv.name,
+      'share_token', inv.share_token
+    );
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  if est.job_id is not null then
+    select * into job from public.jobs where id = est.job_id and company_id = v_company;
+  end if;
+  if not found and est.opportunity_id is not null then
+    select * into job
+    from public.jobs
+    where opportunity_id = est.opportunity_id
+      and company_id = v_company
+    limit 1;
+  end if;
+
+  if p_lines is not null and jsonb_typeof(p_lines) = 'array' and jsonb_array_length(p_lines) > 0 then
+    v_lines := p_lines;
+  else
+    -- Copy included estimate lines (package-aware). Lump-sum / discount / tax
+    -- match the web invoiceLinesFromEstimate shape when possible.
+    select coalesce(sum(line.quantity * line.unit_cost), 0) into v_line_subtotal
+    from public.estimate_lines line
+    where line.estimate_id = est.id
+      and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+      and (
+        coalesce(est.package_mode, '') <> 'gbb'
+        or coalesce(line.package, '') = ''
+        or line.package = coalesce(est.selected_package, 'better')
+      );
+
+    if v_line_subtotal <= 0 and est.subtotal_override is null then
+      return jsonb_build_object('ok', false, 'error', 'Add at least one included line before converting.');
+    end if;
+
+    if est.subtotal_override is not null or coalesce(est.hide_line_prices, false) then
+      if est.subtotal_override is not null then
+        v_subtotal := round(est.subtotal_override::numeric, 2);
+      else
+        v_subtotal := round(v_line_subtotal * (1 + greatest(coalesce(est.margin_percent, 0), 0) / 100.0), 2);
+      end if;
+      v_lines := jsonb_build_array(
+        jsonb_build_object(
+          'description', coalesce(nullif(trim(est.name), ''), 'Contract work'),
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', v_subtotal,
+          'sort_order', 0
+        )
+      );
+    else
+      select coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'description', case
+              when coalesce(nullif(trim(line.description), ''), '') <> ''
+                   and coalesce(nullif(trim(line.title), ''), '') <> ''
+                   and trim(line.description) is distinct from trim(line.title)
+                then trim(line.title) || E'\n\n' || trim(line.description)
+              else coalesce(nullif(trim(line.title), ''), nullif(trim(line.description), ''), 'Item')
+            end,
+            'quantity', line.quantity,
+            'unit', coalesce(line.unit, ''),
+            'unit_cost', line.unit_cost,
+            'sort_order', coalesce(line.sort_order, 0)
+          )
+          order by coalesce(line.sort_order, 0), line.id
+        ),
+        '[]'::jsonb
+      )
+      into v_lines
+      from public.estimate_lines line
+      where line.estimate_id = est.id
+        and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+        and (
+          coalesce(est.package_mode, '') <> 'gbb'
+          or coalesce(line.package, '') = ''
+          or line.package = coalesce(est.selected_package, 'better')
+        );
+
+      if est.subtotal_override is not null then
+        v_subtotal := round(est.subtotal_override::numeric, 2);
+      else
+        v_subtotal := round(v_line_subtotal * (1 + greatest(coalesce(est.margin_percent, 0), 0) / 100.0), 2);
+      end if;
+    end if;
+
+    if coalesce(est.discount_kind, 'percent') = 'percent' then
+      v_discount := round(v_subtotal * coalesce(est.discount_value, 0) / 100, 2);
+    else
+      v_discount := least(v_subtotal, coalesce(est.discount_value, 0));
+    end if;
+    v_discount := coalesce(v_discount, 0);
+
+    if v_discount > 0 then
+      v_lines := v_lines || jsonb_build_array(
+        jsonb_build_object(
+          'description', case
+            when coalesce(est.discount_kind, 'percent') = 'percent'
+              then 'Discount (' || trim(to_char(coalesce(est.discount_value, 0), 'FM999990.###')) || '%)'
+            else 'Discount'
+          end,
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', -v_discount,
+          'sort_order', jsonb_array_length(v_lines)
+        )
+      );
+    end if;
+
+    select coalesce(sum(line.quantity * line.unit_cost), 0) into v_taxable
+    from public.estimate_lines line
+    where line.estimate_id = est.id
+      and coalesce(line.taxable, true) = true
+      and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+      and (
+        coalesce(est.package_mode, '') <> 'gbb'
+        or coalesce(line.package, '') = ''
+        or line.package = coalesce(est.selected_package, 'better')
+      );
+
+    if v_line_subtotal > 0 and (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) then
+      v_taxable := round(v_subtotal * (v_taxable / v_line_subtotal), 2);
+    elsif (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) and v_line_subtotal = 0 then
+      v_taxable := v_subtotal;
+    end if;
+
+    v_tax := 0;
+    if v_subtotal > 0 then
+      v_tax := round(
+        greatest(0, v_taxable - v_discount * (v_taxable / v_subtotal)) * coalesce(est.tax_rate, 0) / 100,
+        2
+      );
+    end if;
+
+    if v_tax > 0 then
+      v_lines := v_lines || jsonb_build_array(
+        jsonb_build_object(
+          'description', 'Tax (' || trim(to_char(coalesce(est.tax_rate, 0), 'FM999990.###')) || '%)',
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', v_tax,
+          'sort_order', jsonb_array_length(v_lines)
+        )
+      );
+    end if;
+  end if;
+
+  if v_lines is null or jsonb_typeof(v_lines) <> 'array' or jsonb_array_length(v_lines) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'Add at least one included line before converting.');
+  end if;
+
+  v_name := coalesce(nullif(trim(p_name), ''), nullif(trim(est.name), ''), 'Invoice');
+  v_notes := coalesce(p_notes, est.notes, '');
+  v_due := coalesce(p_due_at, (current_date + 30));
+  if p_terms is not null then
+    v_terms := p_terms;
+  else
+    select coalesce(c.default_invoice_terms, '') into v_terms
+    from public.companies c
+    where c.id = v_company;
+  end if;
+
+  v_number := public.allocate_invoice_number(v_company);
+  v_share := encode(extensions.gen_random_bytes(16), 'hex');
+
+  begin
+    insert into public.invoices (
+      company_id,
+      number,
+      name,
+      client_id,
+      job_id,
+      estimate_id,
+      status,
+      issued_at,
+      due_at,
+      notes,
+      terms,
+      share_token,
+      qb_status,
+      draw_kind,
+      draw_index,
+      client_request_id
+    ) values (
+      v_company,
+      v_number,
+      v_name,
+      coalesce(est.client_id, job.client_id),
+      coalesce(job.id, est.job_id),
+      est.id,
+      'draft',
+      current_date,
+      v_due,
+      v_notes,
+      coalesce(v_terms, ''),
+      v_share,
+      'not_in_qb',
+      '',
+      null,
+      p_client_request_id
+    )
+    returning * into inv;
+  exception
+    when unique_violation then
+      select * into inv
+      from public.invoices
+      where company_id = v_company and client_request_id = p_client_request_id
+      limit 1;
+      if found then
+        return jsonb_build_object(
+          'ok', true,
+          'duplicate', true,
+          'invoice_id', inv.id,
+          'number', inv.number,
+          'draw_kind', inv.draw_kind,
+          'draw_index', inv.draw_index,
+          'estimate_id', inv.estimate_id,
+          'job_id', inv.job_id,
+          'status', inv.status,
+          'due_at', inv.due_at,
+          'name', inv.name,
+          'share_token', inv.share_token
+        );
+      end if;
+      raise;
+  end;
+
+  v_sort := 0;
+  for v_line in
+    select value from jsonb_array_elements(v_lines) as t(value)
+  loop
+    v_desc := coalesce(
+      nullif(trim(v_line->>'description'), ''),
+      nullif(trim(v_line->>'title'), ''),
+      'Item'
+    );
+    v_qty := coalesce((v_line->>'quantity')::numeric, 1);
+    v_unit := coalesce(v_line->>'unit', '');
+    v_cost := coalesce(
+      (v_line->>'unit_cost')::numeric,
+      (v_line->>'unitCost')::numeric,
+      0
+    );
+    v_sort := coalesce(
+      (v_line->>'sort_order')::integer,
+      (v_line->>'sortOrder')::integer,
+      v_sort
+    );
+
+    insert into public.invoice_lines (
+      company_id,
+      invoice_id,
+      description,
+      quantity,
+      unit,
+      unit_cost,
+      sort_order
+    ) values (
+      v_company,
+      inv.id,
+      v_desc,
+      v_qty,
+      v_unit,
+      round(v_cost, 2),
+      v_sort
+    );
+    v_sort := v_sort + 1;
+  end loop;
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'invoice_id', inv.id,
+    'number', inv.number,
+    'draw_kind', inv.draw_kind,
+    'draw_index', inv.draw_index,
+    'estimate_id', inv.estimate_id,
+    'job_id', inv.job_id,
+    'status', inv.status,
+    'due_at', inv.due_at,
+    'name', inv.name,
+    'share_token', inv.share_token,
+    'line_count', jsonb_array_length(v_lines)
+  );
+end;
+$$;
+
+revoke all on function public.convert_estimate_to_invoice(uuid, uuid, jsonb, text, text, date, text) from public;
+grant execute on function public.convert_estimate_to_invoice(uuid, uuid, jsonb, text, text, date, text) to authenticated;
+
+-- Point create_invoice_draw at the shared allocator so INV sequences stay one counter.
+create or replace function public.create_invoice_draw(
+  p_client_request_id uuid,
+  p_estimate_id uuid,
+  p_kind text,
+  p_amount numeric,
+  p_title text default null,
+  p_description text default null,
+  p_name text default null,
+  p_due_at date default null,
+  p_percent numeric default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  est public.estimates%rowtype;
+  job public.jobs%rowtype;
+  inv public.invoices%rowtype;
+  v_kind text;
+  v_amount numeric(14, 2);
+  v_title text;
+  v_description text;
+  v_name text;
+  v_due date;
+  v_number text;
+  v_draw_index integer;
+  v_line_text text;
+  v_terms text;
+  v_share text;
+  v_job_name text;
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_client_request_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client request id is required.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+
+  select * into inv
+  from public.invoices
+  where company_id = v_company
+    and client_request_id = p_client_request_id
+  limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'invoice_id', inv.id,
+      'number', inv.number,
+      'draw_kind', inv.draw_kind,
+      'draw_index', inv.draw_index,
+      'estimate_id', inv.estimate_id,
+      'job_id', inv.job_id,
+      'status', inv.status,
+      'due_at', inv.due_at,
+      'name', inv.name
+    );
+  end if;
+
+  v_kind := lower(trim(coalesce(p_kind, '')));
+  if v_kind not in ('deposit', 'progress', 'final') then
+    return jsonb_build_object('ok', false, 'error', 'Draw kind must be deposit, progress, or final.');
+  end if;
+
+  v_amount := round(coalesce(p_amount, 0)::numeric, 2);
+  if v_amount <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'Amount must be greater than zero.');
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  if v_kind = 'deposit' and exists (
+    select 1 from public.invoices i
+    where i.estimate_id = est.id
+      and i.draw_kind = 'deposit'
+      and i.archived_at is null
+      and i.status <> 'void'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'A deposit draw already exists for this estimate.');
+  end if;
+
+  if v_kind = 'final' and exists (
+    select 1 from public.invoices i
+    where i.estimate_id = est.id
+      and i.draw_kind = 'final'
+      and i.archived_at is null
+      and i.status <> 'void'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'A final draw already exists for this estimate.');
+  end if;
+
+  if est.job_id is not null then
+    select * into job from public.jobs where id = est.job_id and company_id = v_company;
+  end if;
+  if not found and est.opportunity_id is not null then
+    select * into job
+    from public.jobs
+    where opportunity_id = est.opportunity_id
+      and company_id = v_company
+    limit 1;
+  end if;
+
+  v_job_name := coalesce(nullif(job.name, ''), nullif(est.name, ''), 'Job');
+
+  if v_kind = 'deposit' then
+    v_title := coalesce(nullif(trim(p_title), ''), 'Deposit');
+    v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Deposit');
+    v_due := coalesce(p_due_at, (current_date + 7));
+  elsif v_kind = 'final' then
+    v_title := coalesce(nullif(trim(p_title), ''), 'Final balance');
+    v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Final balance');
+    v_due := coalesce(p_due_at, (current_date + 30));
+  else
+    if p_percent is not null and p_percent > 0 then
+      v_title := coalesce(
+        nullif(trim(p_title), ''),
+        'Progress billing · ' || trim(to_char(p_percent, 'FM999990.###')) || '% complete'
+      );
+      v_name := coalesce(
+        nullif(trim(p_name), ''),
+        v_job_name || ' — Progress ' || trim(to_char(p_percent, 'FM999990.###')) || '%'
+      );
+    else
+      v_title := coalesce(nullif(trim(p_title), ''), 'Progress billing');
+      v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Progress');
+    end if;
+    v_due := coalesce(p_due_at, (current_date + 30));
+  end if;
+
+  v_description := trim(coalesce(p_description, ''));
+  if v_description <> '' and v_description is distinct from v_title then
+    v_line_text := v_title || E'\n\n' || v_description;
+  else
+    v_line_text := v_title;
+  end if;
+
+  select coalesce(c.default_invoice_terms, '') into v_terms
+  from public.companies c
+  where c.id = v_company;
+
+  select coalesce(max(i.draw_index), 0) + 1 into v_draw_index
+  from public.invoices i
+  where i.estimate_id = est.id
+    and i.draw_kind <> '';
+
+  v_number := public.allocate_invoice_number(v_company);
+  v_share := encode(extensions.gen_random_bytes(16), 'hex');
+
+  begin
+    insert into public.invoices (
+      company_id,
+      number,
+      name,
+      client_id,
+      job_id,
+      estimate_id,
+      status,
+      issued_at,
+      due_at,
+      notes,
+      terms,
+      share_token,
+      qb_status,
+      draw_kind,
+      draw_index,
+      client_request_id
+    ) values (
+      v_company,
+      v_number,
+      v_name,
+      coalesce(est.client_id, job.client_id),
+      coalesce(job.id, est.job_id),
+      est.id,
+      'draft',
+      current_date,
+      v_due,
+      '',
+      coalesce(v_terms, ''),
+      v_share,
+      'not_in_qb',
+      v_kind,
+      v_draw_index,
+      p_client_request_id
+    )
+    returning * into inv;
+  exception
+    when unique_violation then
+      if exists (
+        select 1 from public.invoices i
+        where i.company_id = v_company and i.client_request_id = p_client_request_id
+      ) then
+        select * into inv
+        from public.invoices
+        where company_id = v_company and client_request_id = p_client_request_id
+        limit 1;
+        return jsonb_build_object(
+          'ok', true,
+          'duplicate', true,
+          'invoice_id', inv.id,
+          'number', inv.number,
+          'draw_kind', inv.draw_kind,
+          'draw_index', inv.draw_index,
+          'estimate_id', inv.estimate_id,
+          'job_id', inv.job_id,
+          'status', inv.status,
+          'due_at', inv.due_at,
+          'name', inv.name
+        );
+      end if;
+      if v_kind in ('deposit', 'final') and exists (
+        select 1 from public.invoices i
+        where i.estimate_id = est.id
+          and i.draw_kind = v_kind
+          and i.archived_at is null
+          and i.status <> 'void'
+      ) then
+        return jsonb_build_object(
+          'ok', false,
+          'error', 'A ' || v_kind || ' draw already exists for this estimate.'
+        );
+      end if;
+      raise;
+  end;
+
+  insert into public.invoice_lines (
+    company_id,
+    invoice_id,
+    description,
+    quantity,
+    unit,
+    unit_cost,
+    sort_order
+  ) values (
+    v_company,
+    inv.id,
+    v_line_text,
+    1,
+    'LS',
+    v_amount,
+    1
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'invoice_id', inv.id,
+    'number', inv.number,
+    'draw_kind', inv.draw_kind,
+    'draw_index', inv.draw_index,
+    'estimate_id', inv.estimate_id,
+    'job_id', inv.job_id,
+    'status', inv.status,
+    'due_at', inv.due_at,
+    'name', inv.name,
+    'amount', v_amount,
+    'share_token', inv.share_token
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- expenses.number — server-assigned when omitted (keep existing numbers)
+-- ---------------------------------------------------------------------------
+create table if not exists public.expense_counters (
+  company_id uuid primary key references public.companies (id) on delete cascade,
+  last_value bigint not null default 1000
+);
+
+alter table public.expense_counters enable row level security;
+
+drop policy if exists "company isolation" on public.expense_counters;
+create policy "company isolation" on public.expense_counters
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select on table public.expense_counters to authenticated;
+
+insert into public.expense_counters (company_id, last_value)
+select
+  company_id,
+  greatest(
+    1000,
+    coalesce(
+      max(nullif(substring(number from '([0-9]+)$'), '')::bigint),
+      1000
+    )
+  )
+from public.expenses
+where number ~ '^EXP-[0-9]+$'
+group by company_id
+on conflict (company_id) do update
+set last_value = greatest(public.expense_counters.last_value, excluded.last_value);
+
+alter table public.expenses
+  alter column number set default '';
+
+create or replace function public.next_expense_sequence(p_company_id uuid)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  next_value bigint;
+begin
+  insert into public.expense_counters (company_id, last_value)
+  values (p_company_id, 1001)
+  on conflict (company_id) do update
+    set last_value = public.expense_counters.last_value + 1
+  returning last_value into next_value;
+  return next_value;
+end;
+$$;
+
+create or replace function public.assign_expense_number()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  seq bigint;
+  candidate text;
+  v_try integer := 0;
+begin
+  -- Only fill when the client omitted number; keep explicit / existing values.
+  if new.number is not null and trim(new.number) <> '' then
+    return new;
+  end if;
+  loop
+    v_try := v_try + 1;
+    seq := public.next_expense_sequence(new.company_id);
+    candidate := 'EXP-' || seq::text;
+    exit when not exists (
+      select 1 from public.expenses e
+      where e.company_id = new.company_id and e.number = candidate
+    );
+    if v_try >= 25 then
+      raise exception 'Could not allocate an expense number.';
+    end if;
+  end loop;
+  new.number := candidate;
+  return new;
+end;
+$$;
+
+drop trigger if exists expenses_assign_number on public.expenses;
+create trigger expenses_assign_number
+  before insert on public.expenses
+  for each row execute function public.assign_expense_number();
+
+revoke all on function public.next_expense_sequence(uuid) from public;
+grant execute on function public.next_expense_sequence(uuid) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261207210000_job_insurance_scope.sql ==========
+-- Claim scope: carrier estimate line items and claim-linked documents.
+-- Supplements and checks stay in jsonb; lines and docs follow the same shape.
+
+alter table public.job_insurance
+  add column if not exists line_items jsonb not null default '[]'::jsonb,
+  add column if not exists documents jsonb not null default '[]'::jsonb;
+
+comment on column public.job_insurance.line_items is
+  'Carrier / contractor scope lines (cat|sel, qty, RCV/ACV). Supplement deltas set supplement_id.';
+comment on column public.job_insurance.documents is
+  'Pointers to job_files rows used on this claim (scope PDF, letters, check images).';
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261207211000_calling_compliance_recordings.sql ==========
+-- Call compliance notices + recording/transcript fields on sessions.
+-- Softphone decline cancels only that leg so cells can keep ringing.
+
+alter table public.calling_settings
+  add column if not exists recording_enabled boolean not null default false,
+  add column if not exists consent_notice text not null default '',
+  add column if not exists play_consent_on_outbound boolean not null default true,
+  add column if not exists play_consent_on_inbound boolean not null default false;
+
+alter table public.call_sessions
+  add column if not exists recording_url text not null default '',
+  add column if not exists transcript text not null default '',
+  add column if not exists recording_status text not null default 'none';
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'call_sessions_recording_status_check'
+  ) then
+    alter table public.call_sessions
+      add constraint call_sessions_recording_status_check
+      check (recording_status in ('none', 'pending', 'ready', 'failed', 'unavailable'));
+  end if;
+end $$;
+
+create or replace function public.calling_company_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  v_name text;
+  settings public.calling_settings%rowtype;
+begin
+  v_company := public.calling_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can view calling settings.');
+  end if;
+  select companies.name into v_name from public.companies where id = v_company;
+  select * into settings from public.calling_settings where company_id = v_company;
+  if not found then
+    return jsonb_build_object(
+      'ok', true,
+      'enabled', false,
+      'companyName', coalesce(v_name, ''),
+      'officeLine', '',
+      'livekitOutboundTrunkId', '',
+      'livekitInboundTrunkId', '',
+      'livekitDispatchRuleId', '',
+      'webhookToken', '',
+      'configured', false,
+      'recordingEnabled', false,
+      'consentNotice', '',
+      'playConsentOnOutbound', true,
+      'playConsentOnInbound', false
+    );
+  end if;
+  return jsonb_build_object(
+    'ok', true,
+    'enabled', settings.enabled,
+    'companyName', coalesce(v_name, ''),
+    'officeLine', coalesce(settings.office_line, ''),
+    'livekitOutboundTrunkId', coalesce(settings.livekit_outbound_trunk_id, ''),
+    'livekitInboundTrunkId', coalesce(settings.livekit_inbound_trunk_id, ''),
+    'livekitDispatchRuleId', coalesce(settings.livekit_dispatch_rule_id, ''),
+    'webhookToken', coalesce(settings.webhook_token, ''),
+    'configured', settings.enabled
+      and settings.office_line <> ''
+      and settings.livekit_outbound_trunk_id <> '',
+    'recordingEnabled', coalesce(settings.recording_enabled, false),
+    'consentNotice', coalesce(settings.consent_notice, ''),
+    'playConsentOnOutbound', coalesce(settings.play_consent_on_outbound, true),
+    'playConsentOnInbound', coalesce(settings.play_consent_on_inbound, false)
+  );
+end;
+$$;
+
+create or replace function public.calling_company_save(
+  p_enabled boolean,
+  p_office_line text,
+  p_livekit_outbound_trunk_id text default '',
+  p_livekit_inbound_trunk_id text default '',
+  p_livekit_dispatch_rule_id text default '',
+  p_recording_enabled boolean default null,
+  p_consent_notice text default null,
+  p_play_consent_on_outbound boolean default null,
+  p_play_consent_on_inbound boolean default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  settings public.calling_settings%rowtype;
+  v_token text;
+begin
+  v_company := public.calling_admin_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Only a company admin can change calling settings.');
+  end if;
+
+  select * into settings from public.calling_settings where company_id = v_company;
+  if found and settings.webhook_token <> '' then
+    v_token := settings.webhook_token;
+  else
+    v_token := public.calling_mint_webhook_token();
+  end if;
+
+  insert into public.calling_settings (
+    company_id,
+    enabled,
+    office_line,
+    livekit_outbound_trunk_id,
+    livekit_inbound_trunk_id,
+    livekit_dispatch_rule_id,
+    webhook_token,
+    recording_enabled,
+    consent_notice,
+    play_consent_on_outbound,
+    play_consent_on_inbound,
+    updated_at
+  ) values (
+    v_company,
+    coalesce(p_enabled, false),
+    coalesce(trim(p_office_line), ''),
+    coalesce(trim(p_livekit_outbound_trunk_id), ''),
+    coalesce(trim(p_livekit_inbound_trunk_id), ''),
+    coalesce(trim(p_livekit_dispatch_rule_id), ''),
+    v_token,
+    coalesce(p_recording_enabled, false),
+    coalesce(p_consent_notice, ''),
+    coalesce(p_play_consent_on_outbound, true),
+    coalesce(p_play_consent_on_inbound, false),
+    now()
+  )
+  on conflict (company_id) do update
+  set
+    enabled = excluded.enabled,
+    office_line = excluded.office_line,
+    livekit_outbound_trunk_id = excluded.livekit_outbound_trunk_id,
+    livekit_inbound_trunk_id = excluded.livekit_inbound_trunk_id,
+    livekit_dispatch_rule_id = excluded.livekit_dispatch_rule_id,
+    webhook_token = case
+      when calling_settings.webhook_token <> '' then calling_settings.webhook_token
+      else excluded.webhook_token
+    end,
+    recording_enabled = case
+      when p_recording_enabled is null then calling_settings.recording_enabled
+      else excluded.recording_enabled
+    end,
+    consent_notice = case
+      when p_consent_notice is null then calling_settings.consent_notice
+      else excluded.consent_notice
+    end,
+    play_consent_on_outbound = case
+      when p_play_consent_on_outbound is null then calling_settings.play_consent_on_outbound
+      else excluded.play_consent_on_outbound
+    end,
+    play_consent_on_inbound = case
+      when p_play_consent_on_inbound is null then calling_settings.play_consent_on_inbound
+      else excluded.play_consent_on_inbound
+    end,
+    updated_at = now();
+
+  return public.calling_company_status();
+end;
+$$;
+
+create or replace function public.calling_settings_for_company(p_company uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  settings public.calling_settings%rowtype;
+begin
+  select * into settings from public.calling_settings where company_id = p_company;
+  if not found then
+    return jsonb_build_object(
+      'ok', true,
+      'configured', false,
+      'enabled', false,
+      'recordingEnabled', false,
+      'consentNotice', '',
+      'playConsentOnOutbound', true,
+      'playConsentOnInbound', false
+    );
+  end if;
+  return jsonb_build_object(
+    'ok', true,
+    'configured', settings.enabled
+      and settings.office_line <> ''
+      and settings.livekit_outbound_trunk_id <> '',
+    'enabled', settings.enabled,
+    'officeLine', settings.office_line,
+    'livekitOutboundTrunkId', settings.livekit_outbound_trunk_id,
+    'livekitInboundTrunkId', settings.livekit_inbound_trunk_id,
+    'livekitDispatchRuleId', settings.livekit_dispatch_rule_id,
+    'webhookToken', settings.webhook_token,
+    'recordingEnabled', coalesce(settings.recording_enabled, false),
+    'consentNotice', coalesce(settings.consent_notice, ''),
+    'playConsentOnOutbound', coalesce(settings.play_consent_on_outbound, true),
+    'playConsentOnInbound', coalesce(settings.play_consent_on_inbound, false)
+  );
+end;
+$$;
+
+create or replace function public.calling_cancel_leg(p_leg_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  leg public.call_legs%rowtype;
+begin
+  if auth.uid() is null then
+    return jsonb_build_object('ok', false, 'error', 'Sign in.');
+  end if;
+
+  select * into leg from public.call_legs where id = p_leg_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Unknown call leg.');
+  end if;
+  if not exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and company_id = leg.company_id
+      and (staff_id = leg.staff_id or role::text = 'company_admin')
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'That ringing call is not for this seat.');
+  end if;
+
+  update public.call_legs
+  set status = 'cancelled', ended_at = coalesce(ended_at, now()), updated_at = now()
+  where id = leg.id and status = 'ringing';
+
+  return jsonb_build_object('ok', true, 'legId', leg.id, 'sessionId', leg.session_id);
+end;
+$$;
+
+create or replace function public.calling_log_activity(p_session_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  session public.call_sessions%rowtype;
+  body text;
+  author_name text := 'Phone';
+  entity_type text;
+  entity_id uuid;
+  transcript_snip text;
+begin
+  select * into session from public.call_sessions where id = p_session_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Unknown call session.');
+  end if;
+
+  if session.answered_staff_id is not null then
+    select name into author_name from public.team_members where id = session.answered_staff_id;
+  end if;
+
+  body := case session.direction
+    when 'inbound' then 'Inbound call'
+    else 'Outbound call'
+  end;
+  body := body || ' ' || case session.status
+    when 'missed' then 'missed'
+    when 'failed' then 'failed'
+    when 'transferred' then 'transferred'
+    else 'completed'
+  end;
+  if session.from_number <> '' then
+    body := body || ' from ' || session.from_number;
+  end if;
+  if session.to_number <> '' then
+    body := body || ' to ' || session.to_number;
+  end if;
+  if session.duration_seconds is not null then
+    body := body || ' (' || session.duration_seconds::text || 's)';
+  end if;
+  if session.disposition <> '' then
+    body := body || '. ' || session.disposition;
+  end if;
+  if coalesce(session.recording_url, '') <> '' then
+    body := body || ' Recording saved.';
+  end if;
+  transcript_snip := left(trim(coalesce(session.transcript, '')), 400);
+  if transcript_snip <> '' then
+    body := body || ' Transcript: ' || transcript_snip;
+  end if;
+
+  if session.job_id is not null then
+    entity_type := 'job';
+    entity_id := session.job_id;
+  elsif session.opportunity_id is not null then
+    entity_type := 'opportunity';
+    entity_id := session.opportunity_id;
+  elsif session.contact_id is not null then
+    entity_type := 'contact';
+    entity_id := session.contact_id;
+  else
+    return jsonb_build_object('ok', true, 'logged', false);
+  end if;
+
+  insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+  values (
+    session.company_id,
+    entity_type,
+    entity_id,
+    'call',
+    body,
+    coalesce(nullif(trim(author_name), ''), 'Phone')
+  );
+
+  return jsonb_build_object('ok', true, 'logged', true, 'entityType', entity_type, 'entityId', entity_id);
+end;
+$$;
+
+drop function if exists public.calling_company_save(boolean, text, text, text, text);
+grant execute on function public.calling_company_save(boolean, text, text, text, text, boolean, text, boolean, boolean) to authenticated;
+grant execute on function public.calling_cancel_leg(uuid) to authenticated;
+grant execute on function public.calling_company_status() to authenticated;
+grant execute on function public.calling_settings_for_company(uuid) to anon, authenticated, service_role;
+grant execute on function public.calling_log_activity(uuid) to anon, authenticated, service_role;
+
+-- ========== 20261207212000_pay_at_close_harden.sql ==========
+-- Pay at Close production hardening.
+--
+-- 1. ZIP gate requires a job ZIP on file (empty job ZIP no longer unlocks).
+-- 2. Locked public payload hides homeowner name and contract amount.
+-- 3. Submit requires the contact authorization.
+-- Safe to re-run.
+
+-- True only when the job has a 5-digit ZIP and the typed ZIP matches it.
+create or replace function public.pay_at_close_zip_ok(p_job_zip text, p_zip text)
+returns boolean
+language sql
+immutable
+as $$
+  select
+    coalesce(left(regexp_replace(coalesce(p_job_zip, ''), '\D', '', 'g'), 5), '') <> ''
+    and left(regexp_replace(coalesce(p_job_zip, ''), '\D', '', 'g'), 5)
+        = left(regexp_replace(coalesce(p_zip, ''), '\D', '', 'g'), 5);
+$$;
+
+revoke all on function public.pay_at_close_zip_ok(text, text) from public;
+
+create or replace function public.shared_pay_at_close_application(p_token text, p_zip text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.job_pay_at_close%rowtype;
+  job public.jobs%rowtype;
+  company public.companies%rowtype;
+  rep public.team_members%rowtype;
+  homeowner_name text;
+  zip_required boolean;
+  unlocked boolean;
+  expired boolean;
+  expires_at timestamptz;
+  base jsonb;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return null;
+  end if;
+
+  select * into rec from public.job_pay_at_close where application_token = trim(p_token) limit 1;
+  if not found then
+    return null;
+  end if;
+  select * into job from public.jobs where id = rec.job_id;
+  select * into company from public.companies where id = rec.company_id;
+  if rec.requested_by is not null then
+    select * into rep from public.team_members where id = rec.requested_by;
+  end if;
+  if rep.id is null and job.owner_staff_id is not null then
+    select * into rep from public.team_members where id = job.owner_staff_id;
+  end if;
+  select name into homeowner_name from public.contacts where id = job.primary_contact_id;
+
+  zip_required := true;
+  expires_at := rec.application_sent_at + make_interval(days => 7);
+  expired := rec.application_submitted_at is null and rec.application_sent_at is not null and expires_at < now();
+  unlocked := not expired and public.pay_at_close_zip_ok(job.postal_code, p_zip);
+
+  -- Locked: company + rep + city/state only. Street helps the homeowner confirm the site;
+  -- name and contract amount wait until the ZIP matches.
+  base := jsonb_build_object(
+    'token', rec.application_token,
+    'company', jsonb_build_object(
+      'name', coalesce(company.name, ''),
+      'phone', coalesce(company.phone, ''),
+      'email', coalesce(company.email, ''),
+      'website', coalesce(company.website, ''),
+      'logoUrl', coalesce(company.logo_url, '')
+    ),
+    'rep', case when rep.id is null then null else jsonb_build_object(
+      'name', coalesce(rep.name, ''),
+      'title', coalesce(rep.title, ''),
+      'phone', coalesce(rep.phone, ''),
+      'email', coalesce(rep.email, '')
+    ) end,
+    'job', jsonb_build_object(
+      'name', case when unlocked then coalesce(job.name, '') else '' end,
+      'street', case when unlocked then coalesce(job.street, '') else coalesce(job.street, '') end,
+      'city', coalesce(job.city, ''),
+      'state', coalesce(job.state, ''),
+      'postalCode', case when unlocked then coalesce(job.postal_code, '') else '' end
+    ),
+    'homeowner', case when unlocked then coalesce(homeowner_name, '') else '' end,
+    'contractValue', case when unlocked then rec.contract_value else 0 end,
+    'zipRequired', zip_required,
+    'unlocked', unlocked,
+    'expired', expired,
+    'expiresAt', expires_at,
+    'askOnlyOpen', coalesce(rec.application_ask_only_open, false),
+    'sentAt', rec.application_sent_at,
+    'submittedAt', rec.application_submitted_at
+  );
+
+  if not unlocked then
+    return base || jsonb_build_object('fields', '{}'::jsonb, 'answers', '{}'::jsonb, 'uploads', '[]'::jsonb);
+  end if;
+
+  return base || jsonb_build_object(
+    'fields', jsonb_build_object(
+      'listingStatus', rec.listing_status,
+      'listingAgent', rec.listing_agent,
+      'listPrice', rec.list_price,
+      'contractPrice', rec.contract_price,
+      'expectedCloseDate', rec.expected_close_date,
+      'signerNames', rec.signer_names,
+      'depositAmount', rec.deposit_amount,
+      'titleCompany', rec.title_company,
+      'escrowOfficer', rec.escrow_officer,
+      'escrowEmail', rec.escrow_email,
+      'escrowPhone', rec.escrow_phone,
+      'escrowFileNumber', rec.escrow_file_number
+    ),
+    'answers', coalesce(rec.interview->'answers', '{}'::jsonb),
+    'uploads', coalesce(rec.application_uploads, '[]'::jsonb)
+  );
+end $$;
+
+revoke all on function public.shared_pay_at_close_application(text, text) from public;
+grant execute on function public.shared_pay_at_close_application(text, text) to anon, authenticated;
+
+create or replace function public.save_pay_at_close_application(
+  p_token text,
+  p_zip text,
+  p_answers jsonb,
+  p_fields jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.job_pay_at_close%rowtype;
+  job_zip text;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return jsonb_build_object('ok', false, 'error', 'This link is not valid.');
+  end if;
+  select * into rec from public.job_pay_at_close where application_token = trim(p_token);
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'This link is not valid.');
+  end if;
+  select postal_code into job_zip from public.jobs where id = rec.job_id;
+  if coalesce(left(regexp_replace(coalesce(job_zip, ''), '\D', '', 'g'), 5), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'This link is not ready. Ask your contractor to add the property ZIP on the job.', 'locked', true);
+  end if;
+  if not public.pay_at_close_zip_ok(job_zip, p_zip) then
+    return jsonb_build_object('ok', false, 'error', 'Confirm the property ZIP code first.', 'locked', true);
+  end if;
+  if rec.application_submitted_at is not null then
+    return jsonb_build_object('ok', false, 'error', 'These answers were already sent.', 'submitted', true);
+  end if;
+  if rec.application_sent_at is not null and rec.application_sent_at + make_interval(days => 7) < now() then
+    return jsonb_build_object('ok', false, 'error', 'This link has expired. Ask for a new one.', 'expired', true);
+  end if;
+
+  perform public.pay_at_close_merge_homeowner_answers(rec.id, p_answers, p_fields);
+  return jsonb_build_object('ok', true, 'savedAt', now());
+end $$;
+
+revoke all on function public.save_pay_at_close_application(text, text, jsonb, jsonb) from public;
+grant execute on function public.save_pay_at_close_application(text, text, jsonb, jsonb) to anon, authenticated;
+
+create or replace function public.submit_pay_at_close_application(
+  p_token text,
+  p_zip text,
+  p_answers jsonb,
+  p_fields jsonb,
+  p_authorizations jsonb,
+  p_ip text default '',
+  p_user_agent text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.job_pay_at_close%rowtype;
+  job_zip text;
+  auth_ok boolean;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return jsonb_build_object('ok', false, 'error', 'This link is not valid.');
+  end if;
+  select * into rec from public.job_pay_at_close where application_token = trim(p_token);
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'This link is not valid.');
+  end if;
+  select postal_code into job_zip from public.jobs where id = rec.job_id;
+  if coalesce(left(regexp_replace(coalesce(job_zip, ''), '\D', '', 'g'), 5), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'This link is not ready. Ask your contractor to add the property ZIP on the job.', 'locked', true);
+  end if;
+  if not public.pay_at_close_zip_ok(job_zip, p_zip) then
+    return jsonb_build_object('ok', false, 'error', 'Confirm the property ZIP code first.', 'locked', true);
+  end if;
+  if rec.application_submitted_at is not null then
+    return jsonb_build_object('ok', false, 'error', 'These answers were already sent.', 'submitted', true);
+  end if;
+  if rec.application_sent_at is not null and rec.application_sent_at + make_interval(days => 7) < now() then
+    return jsonb_build_object('ok', false, 'error', 'This link has expired. Ask for a new one.', 'expired', true);
+  end if;
+
+  auth_ok := jsonb_typeof(p_authorizations) = 'array'
+    and exists (
+      select 1
+      from jsonb_array_elements_text(p_authorizations) as auth(id)
+      where auth.id = 'contact'
+    );
+  if not auth_ok then
+    return jsonb_build_object('ok', false, 'error', 'Confirm you are OK with us contacting your agent and title company.');
+  end if;
+
+  perform public.pay_at_close_merge_homeowner_answers(rec.id, p_answers, p_fields);
+
+  update public.job_pay_at_close
+  set
+    application_submitted_at = now(),
+    application_authorizations = case when jsonb_typeof(p_authorizations) = 'array' then p_authorizations else '[]'::jsonb end,
+    application_ip = coalesce(p_ip, ''),
+    application_user_agent = left(coalesce(p_user_agent, ''), 400),
+    updated_at = now()
+  where id = rec.id;
+
+  return jsonb_build_object('ok', true, 'submittedAt', now());
+end $$;
+
+revoke all on function public.submit_pay_at_close_application(text, text, jsonb, jsonb, jsonb, text, text) from public;
+grant execute on function public.submit_pay_at_close_application(text, text, jsonb, jsonb, jsonb, text, text) to anon, authenticated;
 
 notify pgrst, 'reload schema';

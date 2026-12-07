@@ -67,7 +67,10 @@ function Shell({ children }: { children: ReactNode }) {
   if (isDialerPopupPath(pathname)) {
     return (
       <Book>
-        <SoftphoneProvider>{children}</SoftphoneProvider>
+        <SoftphoneProvider>
+          {children}
+          <SoftphoneBar />
+        </SoftphoneProvider>
       </Book>
     );
   }

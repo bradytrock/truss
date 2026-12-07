@@ -1172,6 +1172,9 @@ export type Database = {
           qb_status: string;
           qb_txn_id: string;
           archived_at: string | null;
+          draw_kind: string;
+          draw_index: number | null;
+          client_request_id: string | null;
         };
         Insert: {
           id?: string;
@@ -1190,6 +1193,9 @@ export type Database = {
           qb_status?: string;
           qb_txn_id?: string;
           archived_at?: string | null;
+          draw_kind?: string;
+          draw_index?: number | null;
+          client_request_id?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["invoices"]["Insert"]>;
         Relationships: [];
@@ -1292,7 +1298,8 @@ export type Database = {
         Insert: {
           id?: string;
           company_id: string;
-          number: string;
+          /** Omit to let assign_expense_number fill EXP-{seq}. */
+          number?: string;
           invoice_number?: string;
           job_id?: string | null;
           vendor?: string;
@@ -1544,6 +1551,8 @@ export type Database = {
           adjuster_email: string;
           adjuster_phone: string;
           notes: string;
+          line_items: Json;
+          documents: Json;
           supplements: Json;
           checks: Json;
           updated_at: string;
@@ -1570,6 +1579,8 @@ export type Database = {
           adjuster_email?: string;
           adjuster_phone?: string;
           notes?: string;
+          line_items?: Json;
+          documents?: Json;
           supplements?: Json;
           checks?: Json;
           updated_at?: string;
@@ -3005,6 +3016,88 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["estimate_signature_events"]["Insert"]>;
         Relationships: [];
       };
+      qbo_connections: {
+        Row: {
+          company_id: string;
+          realm_id: string;
+          company_name: string;
+          sandbox: boolean;
+          linked: boolean;
+          linked_at: string | null;
+          preferred: boolean;
+          default_item_name: string;
+          default_income_account: string;
+          default_expense_account: string;
+          last_sync_at: string | null;
+          last_error: string;
+          updated_at: string;
+          created_at: string;
+        };
+        Insert: {
+          company_id: string;
+          realm_id?: string;
+          company_name?: string;
+          sandbox?: boolean;
+          linked?: boolean;
+          linked_at?: string | null;
+          preferred?: boolean;
+          default_item_name?: string;
+          default_income_account?: string;
+          default_expense_account?: string;
+          last_sync_at?: string | null;
+          last_error?: string;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["qbo_connections"]["Insert"]>;
+        Relationships: [];
+      };
+      qbo_tokens: {
+        Row: {
+          company_id: string;
+          refresh_token: string;
+          access_token: string;
+          token_expires_at: string | null;
+          refresh_token_expires_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          company_id: string;
+          refresh_token?: string;
+          access_token?: string;
+          token_expires_at?: string | null;
+          refresh_token_expires_at?: string | null;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["qbo_tokens"]["Insert"]>;
+        Relationships: [];
+      };
+      qbo_entity_maps: {
+        Row: {
+          id: string;
+          company_id: string;
+          kind: string;
+          local_id: string;
+          qbo_id: string;
+          qbo_sync_token: string;
+          display_name: string;
+          updated_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          kind: string;
+          local_id?: string;
+          qbo_id?: string;
+          qbo_sync_token?: string;
+          display_name?: string;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["qbo_entity_maps"]["Insert"]>;
+        Relationships: [];
+      };
       qbwc_connectors: {
         Row: {
           company_id: string;
@@ -3514,6 +3607,10 @@ export type Database = {
           livekit_inbound_trunk_id: string;
           livekit_dispatch_rule_id: string;
           webhook_token: string;
+          recording_enabled: boolean;
+          consent_notice: string;
+          play_consent_on_outbound: boolean;
+          play_consent_on_inbound: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -3525,6 +3622,10 @@ export type Database = {
           livekit_inbound_trunk_id?: string;
           livekit_dispatch_rule_id?: string;
           webhook_token?: string;
+          recording_enabled?: boolean;
+          consent_notice?: string;
+          play_consent_on_outbound?: boolean;
+          play_consent_on_inbound?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -3657,6 +3758,9 @@ export type Database = {
           livekit_sip_call_id: string;
           disposition: string;
           duration_seconds: number | null;
+          recording_url: string;
+          transcript: string;
+          recording_status: string;
           metadata: Json;
           started_at: string;
           answered_at: string | null;
@@ -3681,6 +3785,9 @@ export type Database = {
           livekit_sip_call_id?: string;
           disposition?: string;
           duration_seconds?: number | null;
+          recording_url?: string;
+          transcript?: string;
+          recording_status?: string;
           metadata?: Json;
           started_at?: string;
           answered_at?: string | null;
@@ -3955,6 +4062,45 @@ export type Database = {
           p_abort?: boolean;
         };
         Returns: Json;
+      };
+      save_qbo_tokens: {
+        Args: {
+          p_realm_id: string;
+          p_company_name: string;
+          p_sandbox: boolean;
+          p_refresh_token: string;
+          p_access_token: string;
+          p_token_expires_at: string;
+          p_refresh_token_expires_at?: string | null;
+        };
+        Returns: undefined;
+      };
+      qbo_credentials: {
+        Args: Record<string, never>;
+        Returns: {
+          realm_id: string;
+          company_name: string;
+          sandbox: boolean;
+          linked: boolean;
+          refresh_token: string;
+          access_token: string;
+          token_expires_at: string | null;
+          refresh_token_expires_at: string | null;
+        }[];
+      };
+      disconnect_qbo: {
+        Args: Record<string, never>;
+        Returns: undefined;
+      };
+      upsert_qbo_entity_map: {
+        Args: {
+          p_kind: string;
+          p_local_id: string;
+          p_qbo_id: string;
+          p_qbo_sync_token?: string;
+          p_display_name?: string;
+        };
+        Returns: undefined;
       };
       save_google_calendar_tokens: {
         Args: {
@@ -4307,7 +4453,15 @@ export type Database = {
           p_livekit_outbound_trunk_id?: string;
           p_livekit_inbound_trunk_id?: string;
           p_livekit_dispatch_rule_id?: string;
+          p_recording_enabled?: boolean | null;
+          p_consent_notice?: string | null;
+          p_play_consent_on_outbound?: boolean | null;
+          p_play_consent_on_inbound?: boolean | null;
         };
+        Returns: Json;
+      };
+      calling_cancel_leg: {
+        Args: { p_leg_id: string };
         Returns: Json;
       };
       calling_inbound_company: {
@@ -4497,6 +4651,61 @@ export type Database = {
       sign_shared_estimate: {
         Args: { p_token: string; p_signer_name: string; p_signature: string };
         Returns: Json;
+      };
+      record_estimate_signature: {
+        Args: {
+          p_estimate_id: string;
+          p_signer_name: string;
+          p_signature_storage_path: string;
+          p_client_event_id: string;
+          p_signer_email?: string | null;
+          p_signed_pdf_path?: string | null;
+          p_method?: string | null;
+          p_signer_role?: string | null;
+        };
+        Returns: Json;
+      };
+      finalize_estimate_acceptance: {
+        Args: { p_estimate_id: string };
+        Returns: Json;
+      };
+      create_invoice_draw: {
+        Args: {
+          p_client_request_id: string;
+          p_estimate_id: string;
+          p_kind: string;
+          p_amount: number;
+          p_title?: string | null;
+          p_description?: string | null;
+          p_name?: string | null;
+          p_due_at?: string | null;
+          p_percent?: number | null;
+        };
+        Returns: Json;
+      };
+      convert_estimate_to_invoice: {
+        Args: {
+          p_client_request_id: string;
+          p_estimate_id: string;
+          p_lines?: Json | null;
+          p_name?: string | null;
+          p_notes?: string | null;
+          p_due_at?: string | null;
+          p_terms?: string | null;
+        };
+        Returns: Json;
+      };
+      allocate_invoice_number: {
+        Args: { p_company_id: string };
+        Returns: string;
+      };
+      next_invoice_sequence: {
+        Args: { p_company_id: string };
+        Returns: number;
+      };
+      next_expense_sequence: {
+        Args: { p_company_id: string };
+        Returns: number;
       };
       shared_pay_at_close_application: {
         Args: { p_token: string; p_zip?: string | null };

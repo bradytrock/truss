@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import {
+  conflictingSipTrunkId,
   isSipTrunkNumberConflict,
   pickDispatchRuleForTrunk,
   pickTrunkForNumber,
+  savedTrunkOwnsNumber,
   trunkListsNumber,
 } from "./trunks.ts";
 
@@ -45,3 +47,16 @@ const conflict = new Error(
 );
 assert.equal(isSipTrunkNumberConflict(conflict), true);
 assert.equal(isSipTrunkNumberConflict(new Error("Photon is not connected.")), false);
+assert.equal(conflictingSipTrunkId(conflict.message), "ST_YFepUmEBVc8D");
+assert.equal(conflictingSipTrunkId("something else"), "");
+assert.equal(savedTrunkOwnsNumber(existing, "+19453823773"), true);
+assert.equal(savedTrunkOwnsNumber(existing, "+19455550199"), false);
+assert.equal(savedTrunkOwnsNumber(null, "+19453823773"), false);
+
+const open = { sipTrunkId: "ST_open", numbers: ["+19453823773"], allowedNumbers: [] as string[] };
+const restricted = {
+  sipTrunkId: "ST_restricted",
+  numbers: ["+19453823773"],
+  allowedNumbers: ["+12145550100"],
+};
+assert.equal(pickTrunkForNumber([restricted, open], "+19453823773")?.sipTrunkId, "ST_open");

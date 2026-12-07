@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import {
   EAGLEVIEW_PRODUCTS,
+  EAGLEVIEW_REQUIRED_CREDENTIALS,
   eagleviewHostCredentials,
+  eagleviewMockAllowed,
+  eagleviewNotConfiguredMessage,
   isEagleviewProductId,
 } from "@/lib/eagleview";
 import {
@@ -37,6 +40,10 @@ export async function GET(request: Request) {
         configured: false,
         sql: missingEagleviewMessage(),
         hostConfigured: Boolean(host.clientId && host.clientSecret),
+        live: false,
+        mockAllowed: eagleviewMockAllowed(),
+        notConfiguredMessage: eagleviewNotConfiguredMessage(),
+        credentials: EAGLEVIEW_REQUIRED_CREDENTIALS,
         products: EAGLEVIEW_PRODUCTS,
         webhookUrl: `${requestOrigin(request)}/api/eagleview/webhook`,
       });
@@ -45,6 +52,7 @@ export async function GET(request: Request) {
   }
 
   const creds = resolveEagleviewCredentials(row);
+  const mockAllowed = eagleviewMockAllowed();
   return NextResponse.json({
     configured: Boolean(connection?.linked || creds.live),
     linked: Boolean(connection?.linked),
@@ -59,6 +67,9 @@ export async function GET(request: Request) {
       : `${requestOrigin(request)}/api/eagleview/webhook`,
     hostConfigured: Boolean(host.clientId && host.clientSecret),
     live: creds.live,
+    mockAllowed,
+    notConfiguredMessage: creds.live ? null : eagleviewNotConfiguredMessage(),
+    credentials: EAGLEVIEW_REQUIRED_CREDENTIALS,
     products: EAGLEVIEW_PRODUCTS,
     sql: null,
   });

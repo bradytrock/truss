@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { QboPanel } from "@/components/qbo-panel";
 import { QbwcPanel } from "@/components/qbwc-panel";
 import { Button } from "@/components/ui/button";
 import { accCard, accRed } from "@/components/accounting-chrome";
@@ -33,6 +34,16 @@ type ConnectorInfo = {
   lastError?: string;
 };
 
+type QboInfo = {
+  configured?: boolean;
+  linked?: boolean;
+  connection?: {
+    companyName?: string;
+    lastSyncAt?: string | null;
+    lastError?: string;
+  } | null;
+};
+
 export function AccountingQuickBooks({
   onReviewInvoice,
 }: {
@@ -41,18 +52,19 @@ export function AccountingQuickBooks({
   const crm = useCrm();
   const [kind, setKind] = useState<QueueKind>("invoices");
   const [info, setInfo] = useState<ConnectorInfo | null>(null);
+  const [qbo, setQbo] = useState<QboInfo | null>(null);
   const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void fetch("/api/qbwc/setup")
-      .then((response) => response.json())
-      .then((data: ConnectorInfo) => {
-        if (!cancelled) setInfo(data);
-      })
-      .catch(() => {
-        if (!cancelled) setInfo({ configured: false });
-      });
+    void Promise.all([
+      fetch("/api/qbwc/setup").then((response) => response.json()).catch(() => ({ configured: false })),
+      fetch("/api/qbo/setup").then((response) => response.json()).catch(() => ({ configured: false, linked: false })),
+    ]).then(([desktop, online]: [ConnectorInfo, QboInfo]) => {
+      if (cancelled) return;
+      setInfo(desktop);
+      setQbo(online);
+    });
     return () => {
       cancelled = true;
     };
@@ -105,6 +117,7 @@ export function AccountingQuickBooks({
     return invoiceReviewStatus(invoice, invoiceBlockedReason({ invoice, job, lines })) === "ready";
   }).length;
   const connected = Boolean(info?.lastConnectedAt);
+  const qboLinked = Boolean(qbo?.linked);
 
   function downloadQwc() {
     if (!info?.username || !info.ownerId || !info.fileId) {
@@ -130,6 +143,29 @@ export function AccountingQuickBooks({
   async function syncNow() {
     setSyncing(true);
     try {
+      if (qboLinked) {
+        const response = await fetch("/api/qbo/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "queued", limit: 15 }),
+        });
+        const data = (await response.json()) as {
+          error?: string;
+          posted?: number;
+          failed?: number;
+        };
+        if (!response.ok) {
+          toast.error(data.error || "QuickBooks Online sync failed.");
+          return;
+        }
+        toast.success(
+          `Online sync finished · ${data.posted ?? 0} posted${data.failed ? ` · ${data.failed} failed` : ""}.`,
+        );
+        await crm.reload();
+        const refreshed = await fetch("/api/qbo/setup").then((res) => res.json()).catch(() => null);
+        if (refreshed) setQbo(refreshed as QboInfo);
+        return;
+      }
       const response = await fetch("/api/qbwc/setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -150,19 +186,42 @@ export function AccountingQuickBooks({
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.7fr)]">
       <div className="space-y-4">
         <section className="flex flex-wrap items-center gap-6 rounded-2xl bg-[#161616] px-5 py-4 text-white">
-          <BarStat label="QuickBooks Desktop" value={connected ? "Connected" : info?.configured ? "Waiting" : "Not set up"} dot={connected} />
-          <BarStat label="Last poll" value={pollLabel(info?.lastConnectedAt)} warn={stale(info?.lastConnectedAt)} />
+          <BarStat
+            label={qboLinked ? "QuickBooks Online" : "QuickBooks Desktop"}
+            value={
+              qboLinked
+                ? qbo?.connection?.companyName || "Connected"
+                : connected
+                  ? "Connected"
+                  : info?.configured
+                    ? "Waiting"
+                    : "Not set up"
+            }
+            dot={qboLinked || connected}
+          />
+          <BarStat
+            label={qboLinked ? "Last sync" : "Last poll"}
+            value={pollLabel(qboLinked ? qbo?.connection?.lastSyncAt : info?.lastConnectedAt)}
+            warn={stale(qboLinked ? qbo?.connection?.lastSyncAt : info?.lastConnectedAt)}
+          />
           <BarStat label="Waiting to post" value={String(waiting)} />
           <BarStat label="Errors" value={String(errors)} warn={errors > 0} />
           <div className="ml-auto flex gap-2">
-            <Button type="button" variant="outline" className="h-10 rounded-xl border-white/20 bg-transparent text-white hover:bg-white/10" onClick={downloadQwc}>
-              Download .qwc
-            </Button>
+            {!qboLinked ? (
+              <Button type="button" variant="outline" className="h-10 rounded-xl border-white/20 bg-transparent text-white hover:bg-white/10" onClick={downloadQwc}>
+                Download .qwc
+              </Button>
+            ) : null}
             <Button type="button" className={cn("h-10 rounded-xl", accRed)} disabled={syncing} onClick={() => void syncNow()}>
-              Sync now
+              {qboLinked ? "Push to Online" : "Sync now"}
             </Button>
           </div>
         </section>
+        {qbo?.connection?.lastError ? (
+          <p className="rounded-xl border border-[#f5c6c0] bg-[#fde8e6] px-4 py-3 text-sm text-[#c43832]">
+            {qbo.connection.lastError}
+          </p>
+        ) : null}
 
         <section className={cn(accCard, "overflow-hidden")}>
           <div className="flex justify-end px-4 pt-3">
@@ -203,6 +262,7 @@ export function AccountingQuickBooks({
                       onFix={() => onReviewInvoice?.(row.invoice.id)}
                       kind="invoice"
                       id={row.invoice.id}
+                      online={qboLinked}
                     />
                   ))
                 : null}
@@ -219,6 +279,7 @@ export function AccountingQuickBooks({
                       reviewHref={`/accounting?tab=expenses&expense=${row.expense.id}`}
                       kind="expense"
                       id={row.expense.id}
+                      online={qboLinked}
                     />
                   ))
                 : null}
@@ -235,6 +296,7 @@ export function AccountingQuickBooks({
                       reviewHref={row.invoice ? `/accounting?tab=review&invoice=${row.invoice.id}` : "/accounting?tab=sync"}
                       kind="payment"
                       id={row.payment.id}
+                      online={qboLinked}
                     />
                   ))
                 : null}
@@ -245,6 +307,9 @@ export function AccountingQuickBooks({
           ) : null}
           <p className="border-t border-[#f3efe9] px-4 py-3 text-xs text-[#6f6a64]">
             Invoices enter this queue when approved on Invoice review.
+            {qboLinked
+              ? " Connected Online companies push with Push to Online."
+              : " Desktop companies wait for the next Web Connector poll."}
             {readyNotQueued > 0 ? (
               <>
                 {" "}
@@ -264,10 +329,13 @@ export function AccountingQuickBooks({
             <SyncLine label="Customers and jobs" value="CRM → QuickBooks" />
             <SyncLine label="Invoices" value="CRM → QuickBooks" />
             <SyncLine label="Vendor bills / expenses" value="CRM → QuickBooks" />
-            <SyncLine label="Payments received" value="Both ways" tone="green" />
-            <SyncLine label="Vendors" value="QuickBooks → CRM" tone="blue" />
+            <SyncLine label="Payments received" value={qboLinked ? "CRM → QuickBooks" : "Both ways"} tone="green" />
+            <SyncLine label="Vendors" value={qboLinked ? "Created on push" : "QuickBooks → CRM"} tone="blue" />
           </dl>
         </section>
+        <Suspense fallback={null}>
+          <QboPanel compact />
+        </Suspense>
         <QbwcPanel compact />
       </div>
     </div>
@@ -337,6 +405,7 @@ function QueueRow({
   onFix,
   kind,
   id,
+  online,
 }: {
   primary: string;
   secondary: string;
@@ -348,10 +417,11 @@ function QueueRow({
   onFix?: () => void;
   kind: "invoice" | "expense" | "payment";
   id: string;
+  online?: boolean;
 }) {
   const crm = useCrm();
   const [pending, setPending] = useState(false);
-  const pill = statusPill(status, blocked);
+  const pill = statusPill(status, blocked, online);
   const waiting = status === "queued";
 
   async function markEntered() {
@@ -363,9 +433,40 @@ function QueueRow({
     }
   }
 
+  async function pushOnline() {
+    if (blocked) {
+      toast.error(blocked);
+      return;
+    }
+    setPending(true);
+    try {
+      const queued = status === "queued" ? true : await crm.setQbStatus(kind, id, "queued");
+      if (!queued) return;
+      const response = await fetch("/api/qbo/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, id }),
+      });
+      const data = (await response.json()) as { error?: string; results?: Array<{ message?: string }> };
+      if (!response.ok) {
+        toast.error(data.error || data.results?.[0]?.message || "QuickBooks Online push failed.");
+        await crm.reload();
+        return;
+      }
+      toast.success(data.results?.[0]?.message || `${primary} posted to QuickBooks Online.`);
+      await crm.reload();
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function retry() {
     if (blocked) {
       toast.error(blocked);
+      return;
+    }
+    if (online) {
+      await pushOnline();
       return;
     }
     setPending(true);
@@ -408,9 +509,15 @@ function QueueRow({
               Retry
             </Button>
           ) : status === "queued" ? (
-            <Button size="sm" variant="ghost" disabled={pending} onClick={() => void markEntered()}>
-              Entered
-            </Button>
+            online ? (
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => void pushOnline()}>
+                Push
+              </Button>
+            ) : (
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => void markEntered()}>
+                Entered
+              </Button>
+            )
           ) : null}
         </div>
       </td>
@@ -418,8 +525,13 @@ function QueueRow({
   );
 }
 
-function statusPill(status: QbSyncStatus, blocked: string | null) {
-  if (status === "queued") return { label: "Waiting for poll", className: "bg-[#f3f1ec] text-[#5c5854]" };
+function statusPill(status: QbSyncStatus, blocked: string | null, online?: boolean) {
+  if (status === "queued") {
+    return {
+      label: online ? "Ready to push" : "Waiting for poll",
+      className: "bg-[#f3f1ec] text-[#5c5854]",
+    };
+  }
   if (status === "returned") return { label: "On hold", className: "bg-[#f8ead3] text-[#9a6230]" };
   if (status === "error") return { label: "Blocked · rejected", className: "bg-[#fde8e6] text-[#c43832]" };
   if (blocked && /line item/i.test(blocked)) return { label: "Blocked · no lines", className: "bg-[#fde8e6] text-[#c43832]" };
