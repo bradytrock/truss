@@ -273,6 +273,16 @@ export function setFacetPitch(drawing: RoofDrawing, facetId: string, pitchRise: 
   };
 }
 
+/** Set every facet to the same pitch (common after satellite auto-trace). */
+export function setAllFacetPitches(drawing: RoofDrawing, pitchRise: number): RoofDrawing {
+  const rise = PITCH_RISES.includes(pitchRise as (typeof PITCH_RISES)[number]) ? pitchRise : 6;
+  if (drawing.facets.every((facet) => facet.pitchRise === rise)) return drawing;
+  return {
+    ...drawing,
+    facets: drawing.facets.map((facet) => ({ ...facet, pitchRise: rise })),
+  };
+}
+
 export function setWastePercent(drawing: RoofDrawing, wastePercent: number): RoofDrawing {
   const waste = Number.isFinite(wastePercent) ? Math.min(80, Math.max(0, wastePercent)) : drawing.wastePercent;
   return { ...drawing, wastePercent: waste };

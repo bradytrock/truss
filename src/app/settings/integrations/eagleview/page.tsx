@@ -23,6 +23,9 @@ type SetupInfo = {
   webhookUrl?: string;
   hostConfigured?: boolean;
   live?: boolean;
+  mockAllowed?: boolean;
+  notConfiguredMessage?: string | null;
+  credentials?: Array<{ key: string; label: string; where: string }>;
   sql?: string | null;
   error?: string;
 };
@@ -107,8 +110,8 @@ function EagleviewSettingsForm() {
         <CardHeader>
           <CardTitle>API credentials</CardTitle>
           <CardDescription>
-            Company credentials from your EagleView developer account. Without them, Truss places
-            mock reports so you can try the flow. Host env{" "}
+            Company credentials from your EagleView developer account. Production needs these before
+            orders can be placed — Truss will not invent sample squares. Host env{" "}
             <code className="text-xs">EAGLEVIEW_CLIENT_ID</code> /{" "}
             <code className="text-xs">EAGLEVIEW_CLIENT_SECRET</code> also work
             {info?.hostConfigured ? " (detected on this host)." : "."}
@@ -193,8 +196,25 @@ function EagleviewSettingsForm() {
             Status:{" "}
             {info?.live
               ? "Live credentials available — orders go to EagleView."
-              : "Mock mode — orders complete instantly with sample squares."}
+              : info?.mockAllowed
+                ? "Not configured — local/dev mock reports are allowed. Production needs credentials."
+                : "Not configured — connect credentials before ordering. Trace in-house or upload a PDF meanwhile."}
           </p>
+          {!info?.live ? (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+              <p className="font-medium">Credentials needed</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
+                {(info?.credentials ?? [
+                  { key: "EAGLEVIEW_CLIENT_ID", label: "Client ID", where: "Settings or Railway" },
+                  { key: "EAGLEVIEW_CLIENT_SECRET", label: "Client secret", where: "Settings or Railway" },
+                ]).map((item) => (
+                  <li key={item.key}>
+                    <code className="text-xs">{item.key}</code> — {item.label} ({item.where})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

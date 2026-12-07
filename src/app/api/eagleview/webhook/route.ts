@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { syncEagleviewOrderReport } from "@/lib/eagleview-server";
 import { railwayClientOptions } from "@/lib/railway-rest";
 import { getSupabaseKey, getSupabaseUrl } from "@/lib/supabase/env";
 import type { Database } from "@/lib/supabase/database.types";
@@ -20,6 +21,38 @@ function asStatusId(value: unknown) {
   return null;
 }
 
+function serviceClient() {
+  return createClient<Database>(getSupabaseUrl(), getSupabaseKey(), railwayClientOptions());
+}
+
+/** After EagleView marks a report ready, pull measurements without blocking the webhook. */
+function pullReportInBackground(orderId: string, companyId: string) {
+  void (async () => {
+    try {
+      const supabase = serviceClient();
+      const { data: orderRow, error } = await supabase
+        .from("eagleview_orders")
+        .select("*")
+        .eq("id", orderId)
+        .eq("company_id", companyId)
+        .maybeSingle();
+      if (error || !orderRow || orderRow.mocked) return;
+      if (orderRow.status !== "ready") return;
+      if (orderRow.total_squares != null && orderRow.report_file_id) return;
+      await syncEagleviewOrderReport({
+        supabase,
+        companyId,
+        orderRow,
+        actorName: "EagleView webhook",
+        uploadedBy: null,
+        allowMock: false,
+      });
+    } catch (error) {
+      console.error("[eagleview/webhook] sync failed", error);
+    }
+  })();
+}
+
 async function ingest(params: {
   token: string;
   referenceId: string;
@@ -28,7 +61,7 @@ async function ingest(params: {
   statusId: number | null;
   statusDetail: string;
 }) {
-  const supabase = createClient<Database>(getSupabaseUrl(), getSupabaseKey(), railwayClientOptions());
+  const supabase = serviceClient();
   const { data, error } = await supabase.rpc("eagleview_ingest_webhook", {
     p_token: params.token,
     p_reference_id: params.referenceId,
@@ -55,6 +88,27 @@ async function ingest(params: {
       return NextResponse.json({ ok: true, skipped: true, reason: "order_not_found" });
     }
     return NextResponse.json({ error: err || "Webhook failed." }, { status: 400 });
+  }
+
+  const status = asString(row?.status);
+  const orderId = asString(row?.orderId) || asString(row?.id);
+  if (status === "ready" && orderId) {
+    // Look up company from the order so we do not depend on the RPC shape.
+    void (async () => {
+      try {
+        const supabase = serviceClient();
+        const { data: orderRow } = await supabase
+          .from("eagleview_orders")
+          .select("company_id")
+          .eq("id", orderId)
+          .maybeSingle();
+        if (orderRow?.company_id) {
+          pullReportInBackground(orderId, orderRow.company_id);
+        }
+      } catch (error) {
+        console.error("[eagleview/webhook] queue sync failed", error);
+      }
+    })();
   }
 
   return NextResponse.json(data ?? { ok: true });
