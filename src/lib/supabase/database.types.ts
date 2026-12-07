@@ -825,7 +825,8 @@ export type Database = {
         Insert: {
           id?: string;
           company_id: string;
-          number: string;
+          /** Omit on insert — assigned by `material_orders_assign_number` trigger. */
+          number?: string;
           job_id: string;
           estimate_id?: string | null;
           vendor?: string;
@@ -847,6 +848,18 @@ export type Database = {
           account_number?: string;
         };
         Update: Partial<Database["public"]["Tables"]["material_orders"]["Insert"]>;
+        Relationships: [];
+      };
+      material_order_counters: {
+        Row: {
+          company_id: string;
+          last_value: number;
+        };
+        Insert: {
+          company_id: string;
+          last_value?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["material_order_counters"]["Insert"]>;
         Relationships: [];
       };
       supplier_connections: {

@@ -1,3 +1,8 @@
+/**
+ * Client-side helpers for offline / pre-migration fallbacks.
+ * Live inserts omit `number` — Postgres trigger `material_orders_assign_number`
+ * assigns `MO-{job-slug}-{seq}` per company.
+ */
 export function materialOrderPropertySlug(address: string) {
   const slug = address
     .trim()

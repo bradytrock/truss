@@ -1805,11 +1805,15 @@ export function mapMaterialOrder(row: MaterialOrderRow): MaterialOrder {
   });
 }
 
-export function materialOrderInsert(order: MaterialOrder, companyId: string) {
-  return {
+/** Insert payload. Omit `number` when the DB trigger assigns it; pass `includeNumber` only for legacy schemas. */
+export function materialOrderInsert(
+  order: MaterialOrder,
+  companyId: string,
+  options?: { includeNumber?: boolean },
+) {
+  const row: Database["public"]["Tables"]["material_orders"]["Insert"] = {
     id: order.id,
     company_id: companyId,
-    number: order.number,
     job_id: order.jobId,
     estimate_id: order.estimateId,
     vendor: order.vendor,
@@ -1828,11 +1832,17 @@ export function materialOrderInsert(order: MaterialOrder, companyId: string) {
     branch: order.branch,
     account_number: order.accountNumber,
   };
+  if (options?.includeNumber) row.number = order.number;
+  return row;
 }
 
 /** Workflow insert without estimate / lifecycle timestamps (pre-20261207 schema). */
-export function materialOrderWorkflowInsert(order: MaterialOrder, companyId: string) {
-  const row = materialOrderInsert(order, companyId);
+export function materialOrderWorkflowInsert(
+  order: MaterialOrder,
+  companyId: string,
+  options?: { includeNumber?: boolean },
+) {
+  const row = materialOrderInsert(order, companyId, options);
   delete (row as { estimate_id?: string | null }).estimate_id;
   delete (row as { confirmed_at?: string | null }).confirmed_at;
   delete (row as { delivered_at?: string | null }).delivered_at;
@@ -1840,17 +1850,22 @@ export function materialOrderWorkflowInsert(order: MaterialOrder, companyId: str
   return row;
 }
 
-export function materialOrderLegacyInsert(order: MaterialOrder, companyId: string) {
-  return {
+export function materialOrderLegacyInsert(
+  order: MaterialOrder,
+  companyId: string,
+  options?: { includeNumber?: boolean },
+) {
+  const row: Database["public"]["Tables"]["material_orders"]["Insert"] = {
     id: order.id,
     company_id: companyId,
-    number: order.number,
     job_id: order.jobId,
     vendor: order.vendor,
     notes: order.notes,
     needed_by: order.neededBy,
     created_by: order.createdBy,
   };
+  if (options?.includeNumber !== false) row.number = order.number;
+  return row;
 }
 
 export function materialOrderPatch(patch: Partial<MaterialOrder>) {

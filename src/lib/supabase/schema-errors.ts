@@ -962,6 +962,39 @@ export function missingMaterialOrdersMessage() {
 
 export const MATERIAL_ORDER_WORKFLOW_SQL = "supabase/migrations/20261109180000_material_order_workflow.sql";
 export const MATERIAL_ORDER_LIFECYCLE_SQL = "supabase/migrations/20261207120000_material_order_lifecycle.sql";
+export const MATERIAL_ORDER_NUMBERS_SQL = "supabase/migrations/20261207140000_material_order_numbers.sql";
+
+export function isMissingMaterialOrderNumberTrigger(
+  error: { message?: string; code?: string } | null | undefined,
+) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  const code = (error.code ?? "").toLowerCase();
+  if (code === "23502" && message.includes("number")) return true;
+  if (message.includes("material_orders") && message.includes("number") && message.includes("null")) {
+    return true;
+  }
+  if (message.includes("assign_material_order_number") || message.includes("material_order_counters")) {
+    return message.includes("does not exist") || message.includes("schema cache") || message.includes("function");
+  }
+  return false;
+}
+
+export function missingMaterialOrderNumberTriggerMessage() {
+  return `Saved with a browser-built number. Run ${MATERIAL_ORDER_NUMBERS_SQL} in the SQL editor so material order numbers are assigned once for web and mobile.`;
+}
+
+export function isMaterialOrderIdConflict(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const code = (error.code ?? "").toLowerCase();
+  const message = (error.message ?? "").toLowerCase();
+  return (
+    code === "23505" &&
+    (message.includes("material_orders_pkey") ||
+      message.includes("(id)") ||
+      (message.includes("material_orders") && message.includes("id")))
+  );
+}
 
 export function isMissingMaterialOrderLifecycle(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
