@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/page-chrome";
+import { JobInsuranceScopeSection, SupplementLinesEditor } from "@/components/job-insurance-scope";
 import { cn } from "@/lib/utils";
 import { useCrm } from "@/lib/crm-store";
 import { formatCurrencyFull } from "@/lib/format";
@@ -33,6 +34,8 @@ import {
   SUPPLEMENT_STATUSES,
   claimTotals,
   emptyJobInsurance,
+  stampSupplementDates,
+  suggestClaimStatus,
   type CheckKind,
   type CheckPayee,
   type ClaimCheck,
@@ -84,10 +87,24 @@ function ClaimEditor({
   readOnly: boolean;
   onSave: (claim: JobInsurance) => Promise<JobInsurance | null>;
 }) {
-  const [draft, setDraft] = useState<JobInsurance | null>(saved ?? null);
+  const [draft, setDraft] = useState<JobInsurance | null>(() =>
+    saved
+      ? {
+          ...emptyJobInsurance(job.id, saved.id),
+          ...saved,
+          lineItems: saved.lineItems ?? [],
+          documents: saved.documents ?? [],
+          supplements: (saved.supplements ?? []).map((item) => ({
+            ...item,
+            lineIds: item.lineIds ?? [],
+          })),
+        }
+      : null,
+  );
   const [saving, setSaving] = useState(false);
 
   const totals = draft ? claimTotals(draft) : null;
+  const suggestedStatus = draft ? suggestClaimStatus(draft) : null;
 
   async function persist(next: JobInsurance) {
     if (readOnly) return;
@@ -95,10 +112,19 @@ function ClaimEditor({
     setDraft(next);
     const savedClaim = await onSave(next);
     if (!savedClaim) setSaving(false);
+    else setDraft(savedClaim);
+    setSaving(false);
   }
 
   function patch(partial: Partial<JobInsurance>) {
-    setDraft((current) => (current ? { ...current, ...partial } : current));
+    setDraft((current) => {
+      if (!current) return current;
+      const merged = { ...current, ...partial };
+      if (partial.supplements) {
+        merged.supplements = partial.supplements.map((item) => stampSupplementDates(item));
+      }
+      return merged;
+    });
   }
 
   if (!draft) {
@@ -126,7 +152,7 @@ function ClaimEditor({
   return (
     <div className="space-y-6">
       {totals ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
           <Metric label="RCV w/ supplements" value={formatCurrencyFull(totals.rcvWithSupplements)} />
           <Metric label="Net after deductible" value={formatCurrencyFull(totals.netClaim)} />
           <Metric
@@ -134,6 +160,27 @@ function ClaimEditor({
             value={totals.openCount ? `${totals.openCount} · ${formatCurrencyFull(totals.openRequested)}` : "None"}
           />
           <Metric label="Still to collect" value={formatCurrencyFull(totals.outstanding)} />
+          <Metric
+            label="Depreciation held"
+            value={
+              draft.recoverable
+                ? `${formatCurrencyFull(draft.depreciation || totals.lineDepreciation)} · ${formatCurrencyFull(totals.depreciationRemaining)} left`
+                : "Not recoverable"
+            }
+          />
+          <Metric label="Depreciation collected" value={formatCurrencyFull(totals.depreciationCollected)} />
+        </div>
+      ) : null}
+
+      {suggestedStatus && !readOnly ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
+          <p>
+            Suggested status: <span className="font-medium">{CLAIM_STATUS_LABELS[suggestedStatus]}</span>
+            <span className="text-sky-800"> — based on supplements, scope, and checks. Saving can apply this automatically.</span>
+          </p>
+          <Button type="button" size="sm" variant="outline" className="bg-card" onClick={() => patch({ status: suggestedStatus })}>
+            Use {CLAIM_STATUS_LABELS[suggestedStatus]}
+          </Button>
         </div>
       ) : null}
 
@@ -248,10 +295,14 @@ function ClaimEditor({
         </div>
       </section>
 
+      <JobInsuranceScopeSection draft={draft} readOnly={readOnly} patch={patch} />
+
       <section className="space-y-4 rounded-[12px] border bg-card p-4">
         <div>
           <h3 className="text-sm font-medium">Claim amounts</h3>
-          <p className="mt-0.5 text-sm text-muted-foreground">From the carrier&apos;s scope of loss.</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            From the carrier&apos;s scope of loss. Importing lines above fills RCV, ACV, and depreciation when those totals are present.
+          </p>
         </div>
         <div className="grid gap-4 md:grid-cols-4">
         <MoneyField label="RCV" value={draft.rcv} disabled={readOnly} onChange={(rcv) => patch({ rcv })} />
@@ -293,6 +344,7 @@ function ClaimEditor({
                       submittedAt: null,
                       decidedAt: null,
                       notes: "",
+                      lineIds: [],
                     },
                   ],
                 })
@@ -354,6 +406,9 @@ function ClaimEditor({
                       onClick={() =>
                         patch({
                           supplements: draft.supplements.filter((item) => item.id !== supplement.id),
+                          lineItems: draft.lineItems.map((line) =>
+                            line.supplementId === supplement.id ? { ...line, supplementId: null } : line,
+                          ),
                           checks: draft.checks.map((check) =>
                             check.supplementId === supplement.id ? { ...check, supplementId: null } : check,
                           ),
@@ -398,6 +453,7 @@ function ClaimEditor({
                     />
                   </Field>
                 </div>
+                <SupplementLinesEditor draft={draft} supplementId={supplement.id} readOnly={readOnly} patch={patch} />
                 <Textarea
                   value={supplement.notes}
                   disabled={readOnly}

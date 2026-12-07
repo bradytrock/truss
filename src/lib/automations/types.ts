@@ -14,6 +14,8 @@ export const AUTOMATION_TRIGGERS = [
   "estimate_lost",
   "invoice_sent",
   "invoice_paid",
+  "claim_status_changed",
+  "claim_supplement_updated",
   "event_in_days",
 ] as const;
 
@@ -33,6 +35,8 @@ export const AUTOMATION_TRIGGER_LABELS: Record<AutomationTriggerKind, string> = 
   estimate_lost: "A proposal is lost",
   invoice_sent: "An invoice is sent",
   invoice_paid: "An invoice is paid",
+  claim_status_changed: "A claim status changes",
+  claim_supplement_updated: "A claim supplement is decided or submitted",
   event_in_days: "X days before a calendar event",
 };
 
@@ -291,7 +295,9 @@ export type AutomationEventKind =
   | "invoice_paid"
   | "estimate_sent"
   | "estimate_won"
-  | "estimate_lost";
+  | "estimate_lost"
+  | "claim_status_changed"
+  | "claim_supplement_updated";
 
 export type AutomationEvent = {
   kind: AutomationEventKind;

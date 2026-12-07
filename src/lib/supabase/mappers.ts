@@ -40,6 +40,8 @@ import {
   isClaimPeril,
   isClaimStatus,
   parseChecks,
+  parseDocuments,
+  parseLineItems,
   parseSupplements,
   type JobInsurance,
 } from "@/lib/insurance";
@@ -1234,6 +1236,8 @@ export function mapJobInsurance(row: Database["public"]["Tables"]["job_insurance
     adjusterEmail: row.adjuster_email ?? "",
     adjusterPhone: storedPhone(row.adjuster_phone),
     notes: row.notes,
+    lineItems: parseLineItems(row.line_items),
+    documents: parseDocuments(row.documents),
     supplements: parseSupplements(row.supplements),
     checks: parseChecks(row.checks),
     updatedAt: row.updated_at,
