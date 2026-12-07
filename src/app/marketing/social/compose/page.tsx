@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCrm } from "@/lib/crm-store";
 import { useMarketing } from "@/lib/marketing/store";
 import type { MarketingSocialPost } from "@/lib/marketing/types";
+import type { SocialChannel } from "@/lib/marketing/social-server";
 
 const TEMPLATES = [
   { id: "before", label: "Before / after" },
@@ -23,10 +24,14 @@ function Compose() {
   const marketing = useMarketing();
   const params = useSearchParams();
   const jobs = crm.jobs.filter((job) => !job.deletedAt);
-  const existing = marketing.socialPosts.find((post) => post.id === params.get("post"));
+  const existingLocal = marketing.socialPosts.find((post) => post.id === params.get("post"));
+  const [existingServer, setExistingServer] = useState<MarketingSocialPost | null>(null);
+  const existing = existingServer || existingLocal;
   const [jobId, setJobId] = useState(jobs.find((job) => job.status === "complete")?.id || jobs[0]?.id || "");
-  const [template, setTemplate] = useState(existing ? "before" : "before");
-  const [channels, setChannels] = useState<Array<MarketingSocialPost["channel"]>>([existing?.channel || "instagram"]);
+  const [template, setTemplate] = useState("before");
+  const [channels, setChannels] = useState<SocialChannel[]>(["instagram", "facebook"]);
+  const [scheduledFor, setScheduledFor] = useState("");
+  const [saving, setSaving] = useState(false);
   const job = jobs.find((item) => item.id === jobId);
   const photos = crm.photos.filter((photo) => photo.jobId === jobId && !photo.deletedAt);
   const [caption, setCaption] = useState(existing?.body || "");
@@ -42,27 +47,101 @@ function Compose() {
             ? `${job.city || "Another roof"}. Start to finish.`
             : `${job.city || job.name}. Start to finish in one day.`;
 
-  function save(status: MarketingSocialPost["status"]) {
+  useEffect(() => {
+    const id = params.get("post");
+    if (!id) return;
+    void fetch("/api/marketing/social/posts")
+      .then((response) => response.json())
+      .then((payload: { posts?: Array<Record<string, unknown>> }) => {
+        const found = (payload.posts ?? []).find((post) => post.id === id);
+        if (!found) return;
+        const mapped: MarketingSocialPost = {
+          id: String(found.id),
+          title: String(found.title || ""),
+          channel: ((found.channels as string[] | undefined)?.[0] as MarketingSocialPost["channel"]) || "instagram",
+          channels: (found.channels as MarketingSocialPost["channels"]) || [],
+          body: String(found.body || ""),
+          materialId: found.materialId ? String(found.materialId) : null,
+          photoUrls: Array.isArray(found.photoUrls) ? (found.photoUrls as string[]) : [],
+          jobId: found.jobId ? String(found.jobId) : null,
+          scheduledFor: String(found.scheduledFor || ""),
+          status: (found.status as MarketingSocialPost["status"]) || "idea",
+          createdAt: String(found.createdAt || ""),
+        };
+        setExistingServer(mapped);
+        setCaption(mapped.body);
+        setChannels((mapped.channels?.filter((item): item is SocialChannel => item === "instagram" || item === "facebook" || item === "google") as SocialChannel[]) || ["instagram"]);
+        if (mapped.jobId) setJobId(mapped.jobId);
+        if (mapped.scheduledFor) setScheduledFor(mapped.scheduledFor.slice(0, 16));
+      })
+      .catch(() => undefined);
+  }, [params]);
+
+  async function save(status: MarketingSocialPost["status"], publishNow = false) {
+    setSaving(true);
+    const id = existing?.id || marketing.newId("social");
+    const photoUrls = photos.slice(0, 4).map((photo) => photo.imageUrl).filter((url) => /^https?:\/\//i.test(url));
+    const body = caption || `${headline}\n\n${crm.company.phone} · ${crm.company.website || crm.company.name}`;
+    const when =
+      status === "scheduled"
+        ? scheduledFor
+          ? new Date(scheduledFor).toISOString()
+          : new Date(new Date().getTime() + 15 * 60_000).toISOString()
+        : "";
     const post: MarketingSocialPost = {
-      id: existing?.id || marketing.newId("social"),
+      id,
       title: headline,
       channel: channels[0] || "instagram",
-      body: caption || `${headline}\n\n${crm.company.phone} · ${crm.company.website || crm.company.name}`,
+      channels,
+      body,
       materialId: null,
-      scheduledFor: status === "scheduled" ? new Date().toISOString() : "",
-      status,
+      photoUrls,
+      jobId: jobId || null,
+      scheduledFor: when,
+      status: status === "publishing" ? "scheduled" : status,
       createdAt: existing?.createdAt || new Date().toISOString(),
     };
     marketing.saveSocialPost(post);
-    toast.success(status === "scheduled" ? "Scheduled. It still needs a publish from the connected account." : "Draft saved");
-    if (status !== "idea") router.push("/marketing/social");
+
+    try {
+      const response = await fetch("/api/marketing/social/posts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: post.id,
+          title: post.title,
+          body: post.body,
+          channels,
+          photoUrls,
+          jobId: post.jobId,
+          status: post.status,
+          scheduledFor: when || undefined,
+          publishNow,
+        }),
+      });
+      const payload = (await response.json()) as { error?: string; publish?: { ok?: boolean; error?: string } };
+      if (!response.ok) throw new Error(payload.error || "Could not save the post.");
+      if (publishNow) {
+        toast.success(payload.publish?.ok ? "Published" : payload.publish?.error || "Publish finished");
+      } else {
+        toast.success(status === "scheduled" ? "Scheduled" : "Draft saved");
+      }
+      if (status !== "idea" || publishNow) router.push("/marketing/social");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const checks = [
     { ok: true, label: "Headline readable at phone size" },
     { ok: Boolean(crm.company.phone), label: "Phone number is on the company" },
     { ok: photos.length > 0, label: photos.length ? "Job has photos" : "This job has no photos yet" },
-    { ok: true, label: "No house numbers are added unless you type them" },
+    {
+      ok: !channels.includes("instagram") || photos.some((photo) => /^https?:\/\//i.test(photo.imageUrl)),
+      label: channels.includes("instagram") ? "Instagram needs a public image URL" : "Image optional for Facebook/Google text posts",
+    },
   ];
 
   return (
@@ -120,12 +199,13 @@ function Compose() {
         <SuiteChecks checks={checks} />
       </main>
       <aside className="overflow-y-auto border-l border-[#e4dfd8] bg-white p-4">
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => save("idea")}>Save draft</Button>
-          <Button type="button" size="sm" onClick={() => save("scheduled")}>Schedule</Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void save("idea")}>Save draft</Button>
+          <Button type="button" size="sm" disabled={saving} onClick={() => void save("scheduled")}>Schedule</Button>
+          <Button type="button" size="sm" disabled={saving} onClick={() => void save("scheduled", true)}>Publish now</Button>
         </div>
         <p className="mt-4 text-xs tracking-[0.12em] text-[#8a8680] uppercase">Post to</p>
-        {(["instagram", "facebook", "linkedin"] as const).map((channel) => (
+        {(["instagram", "facebook", "google"] as const).map((channel) => (
           <label key={channel} className="mt-2 flex items-center gap-2 text-sm capitalize">
             <input
               type="checkbox"
@@ -136,9 +216,18 @@ function Compose() {
                 )
               }
             />
-            {channel}
+            {channel === "google" ? "Google Business" : channel}
           </label>
         ))}
+        <label className="mt-4 block text-xs text-[#6f6a64]">
+          Schedule for
+          <input
+            type="datetime-local"
+            className="mt-1 h-9 w-full rounded-md border px-2 text-sm"
+            value={scheduledFor}
+            onChange={(event) => setScheduledFor(event.target.value)}
+          />
+        </label>
         <label className="mt-4 block text-xs text-[#6f6a64]">
           Caption
           <Textarea className="mt-1" rows={6} value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="Write the caption, or leave it and we'll use the headline." />
@@ -147,7 +236,9 @@ function Compose() {
           <Button type="button" size="sm" variant="outline" onClick={() => setCaption((current) => current.slice(0, 120))}>Shorter</Button>
           <Button type="button" size="sm" variant="outline" onClick={() => setCaption((current) => `${current}\n\nProud of this crew.`)}>Friendlier</Button>
         </div>
-        <p className="mt-4 text-xs text-[#6f6a64]">Posts stay drafts until a company admin publishes them on the connected account. This screen does not post to Instagram or Facebook by itself.</p>
+        <p className="mt-4 text-xs text-[#6f6a64]">
+          Publishing uses Meta Graph (Facebook/Instagram) and Google Business Profile local posts when those integrations are connected under Social.
+        </p>
       </aside>
     </div>
   );

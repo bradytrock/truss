@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 const EMAIL_LINKS = [
   { href: "/marketing/campaigns", label: "Campaigns" },
   { href: "/marketing/quick-send", label: "Quick send" },
+  { href: "/marketing/drips", label: "Drips" },
   { href: "/marketing/automations", label: "Automations" },
   { href: "/marketing/contacts", label: "Contacts & segments" },
   { href: "/marketing/reports", label: "Reports" },

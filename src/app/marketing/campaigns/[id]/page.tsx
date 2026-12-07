@@ -58,8 +58,8 @@ export default function CampaignReportPage() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Delivered" value={String(delivered)} hint={attempted ? `${Math.round((delivered / attempted) * 100)}% of attempted` : "No attempts"} />
         <StatCard label="Failed" value={String(campaign.failedCount)} hint="Provider rejected or bounced" />
-        <StatCard label="Skipped" value={String(campaign.skippedCount)} hint="Unsubscribed or over the send cap" />
-        <StatCard label="Opens" value="—" hint="Click tracking starts when a designed button is tied to a job" dark />
+        <StatCard label="Clicks" value={String(campaign.attributedClicks ?? 0)} hint="Tracked card / CTA redirects" />
+        <StatCard label="Attributed leads" value={String(campaign.attributedLeads ?? 0)} hint="Leads matched to this campaign" dark />
       </div>
       <SuiteCard className="p-4">
         <h2 className="font-medium">From inbox to delivered</h2>
@@ -76,6 +76,16 @@ export default function CampaignReportPage() {
       </SuiteCard>
       <SuiteCard className="p-4 text-sm text-[#6f6a64]">
         Subject: {campaign.subject}
+      </SuiteCard>
+      <SuiteCard className="space-y-2 p-4 text-sm text-[#6f6a64]">
+        <p>
+          Card links in this send were wrapped with attribution token{" "}
+          <code className="text-[#3f3c38]">{campaign.attributionToken || "—"}</code>.
+        </p>
+        <p>
+          Skipped: {campaign.skippedCount} (unsubscribed or over the send cap). To attribute a new lead that came from this list, POST{" "}
+          <code>/api/marketing/attribute</code> with the opportunity id (and contact id or email when known).
+        </p>
       </SuiteCard>
     </SuitePage>
   );

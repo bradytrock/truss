@@ -32,6 +32,7 @@ jobs:
           }
           call /api/cron/automations 120
           call /api/cron/schedule-reminders 60
+          call /api/cron/marketing 120
           call /api/cron/cassio-seed 60
           hour=$(date -u +%H)
           minute=$(date -u +%M)
