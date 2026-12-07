@@ -57,8 +57,14 @@ assert.equal(oauthReturnPath("/welcome?google=connected"), "/welcome");
 assert.equal(oauthReturnPath("//evil.test"), null);
 assert.equal(oauthReturnPath("https://evil.test"), null);
 assert.equal(oauthReturnPath("/settings"), null);
+assert.equal(oauthReturnPath("/settings/integrations/quickbooks"), "/settings/integrations/quickbooks");
+assert.equal(oauthReturnPath("/accounting"), "/accounting");
 assert.equal(oauthFinishUrl("https://app.truss.test", "/welcome", "/calendar").pathname, "/welcome");
 assert.equal(oauthFinishUrl("https://app.truss.test", "/settings", "/mail").pathname, "/mail");
+assert.equal(
+  oauthFinishUrl("https://app.truss.test", "/settings/integrations/quickbooks", "/mail").pathname,
+  "/settings/integrations/quickbooks",
+);
 
 const zones = timeZoneOptions("America/Denver");
 assert.equal(zones[0], "America/New_York");
