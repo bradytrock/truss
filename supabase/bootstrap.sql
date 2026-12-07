@@ -35701,3 +35701,2130 @@ revoke all on function public.upsert_qbo_entity_map(text, text, text, text, text
 grant execute on function public.upsert_qbo_entity_map(text, text, text, text, text) to authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ========== 20261207200000_record_estimate_signature.sql ==========
+-- Authenticated in-person (and other method) estimate signatures for mobile + web.
+-- Mirrors sign_shared_estimate's estimate fields, audit event, and win side effects,
+-- but authorizes by company membership + estimate id instead of a share token.
+-- Idempotent on p_client_event_id (used as estimate_signature_events.id).
+
+create or replace function public.finalize_estimate_acceptance(p_estimate_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  opp public.opportunities%rowtype;
+  v_job_id uuid;
+  v_total numeric(14, 2);
+  v_subtotal numeric(14, 2);
+  v_line_subtotal numeric(14, 2);
+  v_discount numeric(14, 2);
+  v_taxable numeric(14, 2);
+  v_code text;
+  v_needs_second boolean;
+  v_fully boolean;
+  v_was_accepted boolean;
+begin
+  select * into est from public.estimates where id = p_estimate_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  v_was_accepted := est.status = 'accepted';
+  v_needs_second := est.second_contact_id is not null;
+  v_fully := (coalesce(est.signature_image, '') <> '' or est.accepted_at is not null)
+    and (
+      not v_needs_second
+      or coalesce(est.second_signature_image, '') <> ''
+      or est.second_accepted_at is not null
+    );
+
+  if not v_fully then
+    return jsonb_build_object(
+      'ok', true,
+      'fully_signed', false,
+      'newly_accepted', false,
+      'status', est.status,
+      'estimate_id', est.id,
+      'job_id', est.job_id,
+      'opportunity_id', est.opportunity_id
+    );
+  end if;
+
+  if not v_was_accepted then
+    update public.estimates
+    set status = 'accepted'
+    where id = est.id
+    returning * into est;
+  end if;
+
+  select coalesce(sum(line.quantity * line.unit_cost), 0) into v_line_subtotal
+  from public.estimate_lines line
+  where line.estimate_id = est.id
+    and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+    and (
+      coalesce(est.package_mode, '') <> 'gbb'
+      or coalesce(line.package, '') = ''
+      or line.package = coalesce(est.selected_package, 'better')
+    );
+
+  if est.subtotal_override is not null then
+    v_subtotal := round(est.subtotal_override::numeric, 2);
+  else
+    v_subtotal := round(v_line_subtotal * (1 + greatest(coalesce(est.margin_percent, 0), 0) / 100.0), 2);
+  end if;
+
+  if coalesce(est.discount_kind, 'percent') = 'percent' then
+    v_discount := round(v_subtotal * coalesce(est.discount_value, 0) / 100, 2);
+  else
+    v_discount := least(v_subtotal, coalesce(est.discount_value, 0));
+  end if;
+  v_discount := coalesce(v_discount, 0);
+
+  select coalesce(sum(line.quantity * line.unit_cost), 0) into v_taxable
+  from public.estimate_lines line
+  where line.estimate_id = est.id
+    and coalesce(line.taxable, true) = true
+    and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+    and (
+      coalesce(est.package_mode, '') <> 'gbb'
+      or coalesce(line.package, '') = ''
+      or line.package = coalesce(est.selected_package, 'better')
+    );
+
+  if v_line_subtotal > 0 and (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) then
+    v_taxable := round(v_subtotal * (v_taxable / v_line_subtotal), 2);
+  elsif (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) and v_line_subtotal = 0 then
+    v_taxable := v_subtotal;
+  end if;
+
+  v_total := greatest(0, v_subtotal - v_discount);
+  if v_subtotal > 0 then
+    v_total := v_total + round(
+      greatest(0, v_taxable - v_discount * (v_taxable / v_subtotal)) * coalesce(est.tax_rate, 0) / 100,
+      2
+    );
+  end if;
+
+  if est.opportunity_id is null then
+    insert into public.opportunities (
+      company_id,
+      name,
+      client_id,
+      primary_contact_id,
+      stage,
+      value,
+      location,
+      project_type,
+      delivery_method,
+      estimator,
+      win_probability,
+      next_step,
+      code
+    ) values (
+      est.company_id,
+      est.name,
+      est.client_id,
+      est.contact_id,
+      'awarded',
+      v_total,
+      trim(both ', ' from concat_ws(', ', nullif(est.street, ''), nullif(est.city, ''))),
+      'restoration',
+      'fixed_price',
+      '',
+      100,
+      'Job sold. Start precon.',
+      est.number
+    )
+    returning * into opp;
+
+    update public.estimates
+    set opportunity_id = opp.id
+    where id = est.id
+    returning * into est;
+  else
+    update public.opportunities
+    set
+      stage = 'awarded',
+      win_probability = 100,
+      value = v_total,
+      next_step = 'Job sold. Start precon.'
+    where id = est.opportunity_id
+    returning * into opp;
+  end if;
+
+  select j.id into v_job_id
+  from public.jobs j
+  where j.opportunity_id = opp.id
+  limit 1;
+
+  if v_job_id is null then
+    v_code := coalesce(nullif(opp.code, ''), est.number);
+    insert into public.jobs (
+      company_id,
+      opportunity_id,
+      name,
+      client_id,
+      primary_contact_id,
+      status,
+      contract_value,
+      start_date,
+      location,
+      project_manager,
+      superintendent,
+      owner_staff_id,
+      code
+    ) values (
+      est.company_id,
+      opp.id,
+      opp.name,
+      opp.client_id,
+      opp.primary_contact_id,
+      'precon',
+      v_total,
+      current_date,
+      opp.location,
+      coalesce(opp.estimator, ''),
+      '',
+      opp.owner_staff_id,
+      v_code
+    )
+    returning id into v_job_id;
+  else
+    update public.jobs
+    set contract_value = v_total
+    where id = v_job_id;
+  end if;
+
+  if v_job_id is not null and est.job_id is distinct from v_job_id then
+    update public.estimates set job_id = v_job_id where id = est.id
+    returning * into est;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'fully_signed', true,
+    'newly_accepted', not v_was_accepted,
+    'status', est.status,
+    'estimate_id', est.id,
+    'job_id', coalesce(v_job_id, est.job_id),
+    'opportunity_id', est.opportunity_id,
+    'total', v_total
+  );
+end;
+$$;
+
+revoke all on function public.finalize_estimate_acceptance(uuid) from public;
+grant execute on function public.finalize_estimate_acceptance(uuid) to authenticated;
+
+create or replace function public.record_estimate_signature(
+  p_estimate_id uuid,
+  p_signer_name text,
+  p_signature_storage_path text,
+  p_client_event_id uuid,
+  p_signer_email text default null,
+  p_signed_pdf_path text default null,
+  p_method text default 'in_person',
+  p_signer_role text default 'primary'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  v_company uuid;
+  v_staff uuid;
+  v_name text;
+  v_image text;
+  v_method text;
+  v_role text;
+  v_needs_second boolean;
+  v_event public.estimate_signature_events%rowtype;
+  v_finalize jsonb;
+  v_snapshot jsonb;
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+  if p_client_event_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client event id is required.');
+  end if;
+
+  select * into v_event
+  from public.estimate_signature_events
+  where id = p_client_event_id;
+  if found then
+    if v_event.company_id is distinct from v_company or v_event.estimate_id is distinct from p_estimate_id then
+      return jsonb_build_object('ok', false, 'error', 'Client event id belongs to another signature.');
+    end if;
+    select * into est from public.estimates where id = p_estimate_id and company_id = v_company;
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'event_id', v_event.id,
+      'estimate_id', p_estimate_id,
+      'status', coalesce(est.status, 'accepted'),
+      'newly_accepted', false,
+      'job_id', est.job_id,
+      'opportunity_id', est.opportunity_id,
+      'signer_role', coalesce(nullif(v_event.signer_role, ''), 'primary'),
+      'method', coalesce(nullif(v_event.delivery_channel, ''), 'in_person')
+    );
+  end if;
+
+  v_name := trim(coalesce(p_signer_name, ''));
+  if length(v_name) < 2 then
+    return jsonb_build_object('ok', false, 'error', 'Signer name is required.');
+  end if;
+
+  v_image := trim(coalesce(p_signature_storage_path, ''));
+  if v_image = '' then
+    return jsonb_build_object('ok', false, 'error', 'Signature storage path is required.');
+  end if;
+  -- Accept either a PNG data URL (web pad) or an uploaded object key / URL (mobile).
+  if v_image like 'data:image/png;base64,%' then
+    if length(v_image) < 100 or length(v_image) > 200000 then
+      return jsonb_build_object('ok', false, 'error', 'A drawn signature is required.');
+    end if;
+  elsif length(v_image) < 3 or length(v_image) > 2000 then
+    return jsonb_build_object('ok', false, 'error', 'Signature storage path is invalid.');
+  end if;
+
+  v_method := lower(trim(coalesce(nullif(p_method, ''), 'in_person')));
+  if v_method not in ('in_person', 'remote', 'drawn', 'typed', 'upload', 'paper') then
+    v_method := 'in_person';
+  end if;
+
+  v_role := lower(trim(coalesce(nullif(p_signer_role, ''), 'primary')));
+  if v_role not in ('primary', 'second') then
+    v_role := 'primary';
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+  if est.status = 'declined' then
+    return jsonb_build_object('ok', false, 'error', 'This estimate was declined.');
+  end if;
+
+  v_needs_second := est.second_contact_id is not null;
+  if v_role = 'second' and not v_needs_second then
+    return jsonb_build_object('ok', false, 'error', 'This proposal does not need a second signature.');
+  end if;
+
+  -- Role already signed with a different client event id: mirror share-link
+  -- idempotency (return current state, write no second event).
+  if v_role = 'primary' and coalesce(est.signature_image, '') <> '' then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'event_id', p_client_event_id,
+      'estimate_id', est.id,
+      'status', est.status,
+      'newly_accepted', false,
+      'job_id', est.job_id,
+      'opportunity_id', est.opportunity_id,
+      'signer_role', 'primary',
+      'method', v_method
+    );
+  end if;
+
+  if v_role = 'second' and coalesce(est.second_signature_image, '') <> '' then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'event_id', p_client_event_id,
+      'estimate_id', est.id,
+      'status', est.status,
+      'newly_accepted', false,
+      'job_id', est.job_id,
+      'opportunity_id', est.opportunity_id,
+      'signer_role', 'second',
+      'method', v_method
+    );
+  end if;
+
+  if v_role = 'second' then
+    update public.estimates
+    set
+      second_accepted_at = coalesce(second_accepted_at, now()),
+      second_signature_name = v_name,
+      second_signature_image = v_image
+    where id = est.id
+    returning * into est;
+  else
+    update public.estimates
+    set
+      accepted_at = coalesce(accepted_at, now()),
+      signature_name = v_name,
+      signature_image = v_image
+    where id = est.id
+    returning * into est;
+  end if;
+
+  v_staff := public.current_staff_id();
+  v_snapshot := jsonb_build_object(
+    'estimateId', est.id,
+    'number', est.number,
+    'name', est.name,
+    'signedPdfPath', coalesce(p_signed_pdf_path, ''),
+    'signatureStoragePath', v_image,
+    'method', v_method,
+    'signerEmail', trim(coalesce(p_signer_email, ''))
+  );
+
+  insert into public.estimate_signature_events (
+    id,
+    company_id,
+    estimate_id,
+    kind,
+    signer_role,
+    contact_id,
+    signer_name,
+    delivery_channel,
+    delivery_to,
+    consent_text,
+    consent_version,
+    document_snapshot,
+    captured_in_office,
+    staff_id
+  ) values (
+    p_client_event_id,
+    v_company,
+    est.id,
+    'signed',
+    v_role,
+    case when v_role = 'second' then est.second_contact_id else est.contact_id end,
+    v_name,
+    v_method,
+    trim(coalesce(p_signer_email, '')),
+    'In-person signature recorded on device.',
+    'mobile-in-person',
+    v_snapshot,
+    true,
+    v_staff
+  )
+  on conflict (id) do nothing;
+
+  select * into v_event from public.estimate_signature_events where id = p_client_event_id;
+
+  v_finalize := public.finalize_estimate_acceptance(est.id);
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'event_id', coalesce(v_event.id, p_client_event_id),
+    'estimate_id', est.id,
+    'status', coalesce(v_finalize->>'status', est.status),
+    'newly_accepted', coalesce((v_finalize->>'newly_accepted')::boolean, false),
+    'fully_signed', coalesce((v_finalize->>'fully_signed')::boolean, false),
+    'job_id', nullif(v_finalize->>'job_id', '')::uuid,
+    'opportunity_id', nullif(v_finalize->>'opportunity_id', '')::uuid,
+    'signer_role', v_role,
+    'method', v_method,
+    'total', nullif(v_finalize->>'total', '')::numeric
+  );
+end;
+$$;
+
+revoke all on function public.record_estimate_signature(uuid, text, text, uuid, text, text, text, text) from public;
+grant execute on function public.record_estimate_signature(uuid, text, text, uuid, text, text, text, text) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261207201000_create_invoice_draw.sql ==========
+-- Server-assigned invoice numbers + draw indexes for deposit / progress / final
+-- draws from an estimate. Idempotent on client_request_id. Web Paper and mobile
+-- both call create_invoice_draw so INV- numbers cannot collide.
+
+alter table public.invoices
+  add column if not exists draw_kind text not null default '',
+  add column if not exists draw_index integer,
+  add column if not exists client_request_id uuid;
+
+alter table public.invoices drop constraint if exists invoices_draw_kind_check;
+alter table public.invoices
+  add constraint invoices_draw_kind_check
+  check (draw_kind in ('', 'deposit', 'progress', 'final'));
+
+-- One live deposit and one live final per estimate. Progress may repeat.
+create unique index if not exists invoices_estimate_deposit_uidx
+  on public.invoices (estimate_id)
+  where draw_kind = 'deposit'
+    and estimate_id is not null
+    and archived_at is null
+    and status <> 'void';
+
+create unique index if not exists invoices_estimate_final_uidx
+  on public.invoices (estimate_id)
+  where draw_kind = 'final'
+    and estimate_id is not null
+    and archived_at is null
+    and status <> 'void';
+
+create unique index if not exists invoices_client_request_uidx
+  on public.invoices (company_id, client_request_id)
+  where client_request_id is not null;
+
+create index if not exists invoices_estimate_draw_idx
+  on public.invoices (estimate_id, draw_kind, draw_index)
+  where estimate_id is not null and draw_kind <> '';
+
+create or replace function public.create_invoice_draw(
+  p_client_request_id uuid,
+  p_estimate_id uuid,
+  p_kind text,
+  p_amount numeric,
+  p_title text default null,
+  p_description text default null,
+  p_name text default null,
+  p_due_at date default null,
+  p_percent numeric default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  est public.estimates%rowtype;
+  job public.jobs%rowtype;
+  inv public.invoices%rowtype;
+  v_kind text;
+  v_amount numeric(14, 2);
+  v_title text;
+  v_description text;
+  v_name text;
+  v_due date;
+  v_seq integer;
+  v_number text;
+  v_try integer;
+  v_draw_index integer;
+  v_line_text text;
+  v_terms text;
+  v_share text;
+  v_job_name text;
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_client_request_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client request id is required.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+
+  select * into inv
+  from public.invoices
+  where company_id = v_company
+    and client_request_id = p_client_request_id
+  limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'invoice_id', inv.id,
+      'number', inv.number,
+      'draw_kind', inv.draw_kind,
+      'draw_index', inv.draw_index,
+      'estimate_id', inv.estimate_id,
+      'job_id', inv.job_id,
+      'status', inv.status,
+      'due_at', inv.due_at,
+      'name', inv.name
+    );
+  end if;
+
+  v_kind := lower(trim(coalesce(p_kind, '')));
+  if v_kind not in ('deposit', 'progress', 'final') then
+    return jsonb_build_object('ok', false, 'error', 'Draw kind must be deposit, progress, or final.');
+  end if;
+
+  v_amount := round(coalesce(p_amount, 0)::numeric, 2);
+  if v_amount <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'Amount must be greater than zero.');
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  if v_kind = 'deposit' and exists (
+    select 1 from public.invoices i
+    where i.estimate_id = est.id
+      and i.draw_kind = 'deposit'
+      and i.archived_at is null
+      and i.status <> 'void'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'A deposit draw already exists for this estimate.');
+  end if;
+
+  if v_kind = 'final' and exists (
+    select 1 from public.invoices i
+    where i.estimate_id = est.id
+      and i.draw_kind = 'final'
+      and i.archived_at is null
+      and i.status <> 'void'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'A final draw already exists for this estimate.');
+  end if;
+
+  if est.job_id is not null then
+    select * into job from public.jobs where id = est.job_id and company_id = v_company;
+  end if;
+  if not found and est.opportunity_id is not null then
+    select * into job
+    from public.jobs
+    where opportunity_id = est.opportunity_id
+      and company_id = v_company
+    limit 1;
+  end if;
+
+  v_job_name := coalesce(nullif(job.name, ''), nullif(est.name, ''), 'Job');
+
+  if v_kind = 'deposit' then
+    v_title := coalesce(nullif(trim(p_title), ''), 'Deposit');
+    v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Deposit');
+    v_due := coalesce(p_due_at, (current_date + 7));
+  elsif v_kind = 'final' then
+    v_title := coalesce(nullif(trim(p_title), ''), 'Final balance');
+    v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Final balance');
+    v_due := coalesce(p_due_at, (current_date + 30));
+  else
+    if p_percent is not null and p_percent > 0 then
+      v_title := coalesce(
+        nullif(trim(p_title), ''),
+        'Progress billing · ' || trim(to_char(p_percent, 'FM999990.###')) || '% complete'
+      );
+      v_name := coalesce(
+        nullif(trim(p_name), ''),
+        v_job_name || ' — Progress ' || trim(to_char(p_percent, 'FM999990.###')) || '%'
+      );
+    else
+      v_title := coalesce(nullif(trim(p_title), ''), 'Progress billing');
+      v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Progress');
+    end if;
+    v_due := coalesce(p_due_at, (current_date + 30));
+  end if;
+
+  v_description := trim(coalesce(p_description, ''));
+  if v_description <> '' and v_description is distinct from v_title then
+    v_line_text := v_title || E'\n\n' || v_description;
+  else
+    v_line_text := v_title;
+  end if;
+
+  select coalesce(c.default_invoice_terms, '') into v_terms
+  from public.companies c
+  where c.id = v_company;
+
+  select coalesce(max(i.draw_index), 0) + 1 into v_draw_index
+  from public.invoices i
+  where i.estimate_id = est.id
+    and i.draw_kind <> '';
+
+  select coalesce(max(substring(i.number from '(\d+)$')::integer), 1000)
+    into v_seq
+  from public.invoices i
+  where i.company_id = v_company
+    and i.number ~ '^INV-[0-9]+$';
+
+  v_share := encode(extensions.gen_random_bytes(16), 'hex');
+  v_try := 0;
+  loop
+    v_try := v_try + 1;
+    v_seq := v_seq + 1;
+    v_number := 'INV-' || v_seq::text;
+    begin
+      insert into public.invoices (
+        company_id,
+        number,
+        name,
+        client_id,
+        job_id,
+        estimate_id,
+        status,
+        issued_at,
+        due_at,
+        notes,
+        terms,
+        share_token,
+        qb_status,
+        draw_kind,
+        draw_index,
+        client_request_id
+      ) values (
+        v_company,
+        v_number,
+        v_name,
+        coalesce(est.client_id, job.client_id),
+        coalesce(job.id, est.job_id),
+        est.id,
+        'draft',
+        current_date,
+        v_due,
+        '',
+        coalesce(v_terms, ''),
+        v_share,
+        'not_in_qb',
+        v_kind,
+        v_draw_index,
+        p_client_request_id
+      )
+      returning * into inv;
+      exit;
+    exception
+      when unique_violation then
+        if v_try >= 25 then
+          return jsonb_build_object('ok', false, 'error', 'Could not allocate an invoice number.');
+        end if;
+        -- Retry only for INV- collisions; other unique violations (deposit/final/client id) surface.
+        if exists (
+          select 1 from public.invoices i
+          where i.company_id = v_company and i.number = v_number
+        ) then
+          continue;
+        end if;
+        if exists (
+          select 1 from public.invoices i
+          where i.company_id = v_company and i.client_request_id = p_client_request_id
+        ) then
+          select * into inv
+          from public.invoices
+          where company_id = v_company and client_request_id = p_client_request_id
+          limit 1;
+          return jsonb_build_object(
+            'ok', true,
+            'duplicate', true,
+            'invoice_id', inv.id,
+            'number', inv.number,
+            'draw_kind', inv.draw_kind,
+            'draw_index', inv.draw_index,
+            'estimate_id', inv.estimate_id,
+            'job_id', inv.job_id,
+            'status', inv.status,
+            'due_at', inv.due_at,
+            'name', inv.name
+          );
+        end if;
+        if v_kind in ('deposit', 'final') and exists (
+          select 1 from public.invoices i
+          where i.estimate_id = est.id
+            and i.draw_kind = v_kind
+            and i.archived_at is null
+            and i.status <> 'void'
+        ) then
+          return jsonb_build_object(
+            'ok', false,
+            'error', 'A ' || v_kind || ' draw already exists for this estimate.'
+          );
+        end if;
+        raise;
+    end;
+  end loop;
+
+  insert into public.invoice_lines (
+    company_id,
+    invoice_id,
+    description,
+    quantity,
+    unit,
+    unit_cost,
+    sort_order
+  ) values (
+    v_company,
+    inv.id,
+    v_line_text,
+    1,
+    'LS',
+    v_amount,
+    1
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'invoice_id', inv.id,
+    'number', inv.number,
+    'draw_kind', inv.draw_kind,
+    'draw_index', inv.draw_index,
+    'estimate_id', inv.estimate_id,
+    'job_id', inv.job_id,
+    'status', inv.status,
+    'due_at', inv.due_at,
+    'name', inv.name,
+    'amount', v_amount,
+    'share_token', inv.share_token
+  );
+end;
+$$;
+
+revoke all on function public.create_invoice_draw(uuid, uuid, text, numeric, text, text, text, date, numeric) from public;
+grant execute on function public.create_invoice_draw(uuid, uuid, text, numeric, text, text, text, date, numeric) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261207202000_copy_mobile_stranded_data.sql ==========
+-- Copy stranded mobile-only rows into truss web tables.
+-- Mobile tables may be absent on a fresh bootstrap — every block is guarded.
+-- Safe to re-run: upserts / ON CONFLICT / "where not already signed" checks.
+
+-- ---------------------------------------------------------------------------
+-- 1) insurance_claims (+ claim_supplements) → job_insurance
+-- ---------------------------------------------------------------------------
+do $migrate$
+declare
+  v_claim record;
+  v_job_id uuid;
+  v_status text;
+  v_supplements jsonb;
+  v_existing_id uuid;
+  v_existing_supplements jsonb;
+begin
+  if to_regclass('public.insurance_claims') is null then
+    raise notice 'insurance_claims absent; skip claim copy';
+    return;
+  end if;
+  if to_regclass('public.job_insurance') is null then
+    raise notice 'job_insurance absent; skip claim copy';
+    return;
+  end if;
+
+  for v_claim in
+    select c.*
+    from public.insurance_claims c
+    order by c.created_at asc nulls last, c.id asc
+  loop
+    select j.id into v_job_id
+    from public.jobs j
+    where j.opportunity_id = v_claim.opportunity_id
+    limit 1;
+
+    if v_job_id is null then
+      raise notice 'skip insurance_claims % — no job for opportunity %', v_claim.id, v_claim.opportunity_id;
+      continue;
+    end if;
+
+    v_status := case lower(coalesce(v_claim.status, ''))
+      when 'intake' then 'intake'
+      when 'inspected' then 'inspected'
+      when 'estimate_sent' then 'estimate_sent'
+      when 'supplementing' then 'supplementing'
+      when 'approved' then 'approved'
+      when 'depreciation' then 'depreciation'
+      when 'closed' then 'closed'
+      when 'denied' then 'denied'
+      when 'filed' then 'intake'
+      when 'requested' then 'intake'
+      else 'intake'
+    end;
+
+    v_supplements := '[]'::jsonb;
+    if to_regclass('public.claim_supplements') is not null then
+      select coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', s.id::text,
+            'title', coalesce(nullif(s.description, ''), 'Supplement'),
+            'status', case lower(coalesce(s.status, ''))
+              when 'draft' then 'draft'
+              when 'submitted' then 'submitted'
+              when 'approved' then 'approved'
+              when 'partial' then 'partial'
+              when 'denied' then 'denied'
+              when 'requested' then 'submitted'
+              else 'submitted'
+            end,
+            'requested', coalesce(s.amount, 0),
+            'approved', 0,
+            'submittedAt', case
+              when s.submitted_on is null then null
+              else (s.submitted_on::timestamptz)::text
+            end,
+            'decidedAt', null,
+            'notes', ''
+          )
+          order by s.created_at asc nulls last, s.id asc
+        ),
+        '[]'::jsonb
+      )
+      into v_supplements
+      from public.claim_supplements s
+      where s.claim_id = v_claim.id;
+    end if;
+
+    select ji.id, ji.supplements
+      into v_existing_id, v_existing_supplements
+    from public.job_insurance ji
+    where ji.job_id = v_job_id
+    limit 1;
+
+    if v_existing_id is null then
+      insert into public.job_insurance (
+        id,
+        company_id,
+        job_id,
+        carrier,
+        claim_number,
+        date_of_loss,
+        status,
+        deductible,
+        rcv,
+        acv,
+        adjuster_name,
+        adjuster_email,
+        adjuster_phone,
+        notes,
+        supplements,
+        updated_at
+      ) values (
+        v_claim.id,
+        v_claim.company_id,
+        v_job_id,
+        coalesce(v_claim.carrier, ''),
+        coalesce(v_claim.claim_number, ''),
+        v_claim.date_of_loss,
+        v_status,
+        coalesce(v_claim.deductible, 0),
+        coalesce(v_claim.rcv, 0),
+        coalesce(v_claim.acv, 0),
+        coalesce(v_claim.adjuster_name, ''),
+        coalesce(v_claim.adjuster_email, ''),
+        coalesce(v_claim.adjuster_phone, ''),
+        coalesce(v_claim.notes, ''),
+        coalesce(v_supplements, '[]'::jsonb),
+        coalesce(v_claim.updated_at, now())
+      );
+    else
+      -- Merge missing supplements by id; do not wipe web edits.
+      update public.job_insurance ji
+      set
+        carrier = case when coalesce(ji.carrier, '') = '' then coalesce(v_claim.carrier, '') else ji.carrier end,
+        claim_number = case when coalesce(ji.claim_number, '') = '' then coalesce(v_claim.claim_number, '') else ji.claim_number end,
+        date_of_loss = coalesce(ji.date_of_loss, v_claim.date_of_loss),
+        deductible = case when coalesce(ji.deductible, 0) = 0 then coalesce(v_claim.deductible, 0) else ji.deductible end,
+        rcv = case when coalesce(ji.rcv, 0) = 0 then coalesce(v_claim.rcv, 0) else ji.rcv end,
+        acv = case when coalesce(ji.acv, 0) = 0 then coalesce(v_claim.acv, 0) else ji.acv end,
+        adjuster_name = case when coalesce(ji.adjuster_name, '') = '' then coalesce(v_claim.adjuster_name, '') else ji.adjuster_name end,
+        adjuster_email = case when coalesce(ji.adjuster_email, '') = '' then coalesce(v_claim.adjuster_email, '') else ji.adjuster_email end,
+        adjuster_phone = case when coalesce(ji.adjuster_phone, '') = '' then coalesce(v_claim.adjuster_phone, '') else ji.adjuster_phone end,
+        notes = case when coalesce(ji.notes, '') = '' then coalesce(v_claim.notes, '') else ji.notes end,
+        supplements = (
+          select coalesce(jsonb_agg(elem), '[]'::jsonb)
+          from (
+            select distinct on (elem->>'id') elem
+            from jsonb_array_elements(
+              coalesce(v_existing_supplements, '[]'::jsonb) || coalesce(v_supplements, '[]'::jsonb)
+            ) as t(elem)
+            order by elem->>'id', 1
+          ) merged
+        ),
+        updated_at = greatest(coalesce(ji.updated_at, now()), coalesce(v_claim.updated_at, now()))
+      where ji.id = v_existing_id;
+    end if;
+  end loop;
+end;
+$migrate$;
+
+-- ---------------------------------------------------------------------------
+-- 2) contract_signoffs → estimate signature fields + estimate_signature_events
+-- ---------------------------------------------------------------------------
+do $migrate$
+declare
+  v_row record;
+  est public.estimates%rowtype;
+  v_image text;
+  v_role text;
+  v_needs_second boolean;
+begin
+  if to_regclass('public.contract_signoffs') is null then
+    raise notice 'contract_signoffs absent; skip signature copy';
+    return;
+  end if;
+  if to_regclass('public.estimate_signature_events') is null then
+    raise notice 'estimate_signature_events absent; skip signature copy';
+    return;
+  end if;
+
+  for v_row in
+    select s.*
+    from public.contract_signoffs s
+    where s.estimate_id is not null
+      and lower(coalesce(s.status, '')) in ('signed', 'completed', '')
+    order by coalesce(s.signed_at, s.created_at) asc nulls last, s.id asc
+  loop
+    select * into est from public.estimates where id = v_row.estimate_id;
+    if not found then
+      continue;
+    end if;
+
+    -- Skip when web already has a homeowner signature for this role.
+    v_role := lower(trim(coalesce(nullif(v_row.signer_role, ''), 'primary')));
+    if v_role not in ('primary', 'second') then
+      v_role := 'primary';
+    end if;
+    v_needs_second := est.second_contact_id is not null;
+    if v_role = 'second' and not v_needs_second then
+      v_role := 'primary';
+    end if;
+
+    if v_role = 'primary'
+       and (coalesce(est.signature_image, '') <> '' or est.accepted_at is not null) then
+      -- Still ensure an audit row exists for this mobile signoff id.
+      null;
+    elsif v_role = 'second'
+       and (coalesce(est.second_signature_image, '') <> '' or est.second_accepted_at is not null) then
+      null;
+    else
+      v_image := coalesce(
+        nullif(trim(v_row.signature_storage_path), ''),
+        nullif(trim(v_row.signature_url), ''),
+        nullif(trim(v_row.contract_storage_path), ''),
+        nullif(trim(v_row.contract_url), ''),
+        'mobile-signoff:' || v_row.id::text
+      );
+
+      if v_role = 'second' then
+        update public.estimates
+        set
+          second_accepted_at = coalesce(second_accepted_at, coalesce(v_row.signed_at, v_row.completed_at, v_row.created_at, now())),
+          second_signature_name = case
+            when coalesce(second_signature_name, '') = '' then coalesce(nullif(trim(v_row.signer_name), ''), 'Homeowner')
+            else second_signature_name
+          end,
+          second_signature_image = case
+            when coalesce(second_signature_image, '') = '' then v_image
+            else second_signature_image
+          end,
+          status = case
+            when status = 'declined' then status
+            when second_contact_id is null or coalesce(signature_image, '') <> '' or accepted_at is not null
+              then 'accepted'
+            else status
+          end
+        where id = est.id;
+      else
+        update public.estimates
+        set
+          accepted_at = coalesce(accepted_at, coalesce(v_row.signed_at, v_row.completed_at, v_row.created_at, now())),
+          signature_name = case
+            when coalesce(signature_name, '') = '' then coalesce(nullif(trim(v_row.signer_name), ''), 'Homeowner')
+            else signature_name
+          end,
+          signature_image = case
+            when coalesce(signature_image, '') = '' then v_image
+            else signature_image
+          end,
+          status = case
+            when status = 'declined' then status
+            when second_contact_id is null
+              or coalesce(second_signature_image, '') <> ''
+              or second_accepted_at is not null
+              then 'accepted'
+            else status
+          end
+        where id = est.id;
+      end if;
+
+      -- Apply win side effects when this copy completes the signature.
+      perform public.finalize_estimate_acceptance(est.id);
+    end if;
+
+    insert into public.estimate_signature_events (
+      id,
+      company_id,
+      estimate_id,
+      kind,
+      signer_role,
+      contact_id,
+      signer_name,
+      delivery_channel,
+      delivery_to,
+      consent_text,
+      consent_version,
+      document_snapshot,
+      captured_in_office,
+      staff_id,
+      created_at
+    ) values (
+      v_row.id,
+      v_row.company_id,
+      v_row.estimate_id,
+      'signed',
+      v_role,
+      v_row.contact_id,
+      coalesce(nullif(trim(v_row.signer_name), ''), 'Homeowner'),
+      coalesce(nullif(trim(v_row.method), ''), 'in_person'),
+      coalesce(v_row.signer_email, ''),
+      'Copied from mobile contract_signoffs.',
+      'mobile-migration',
+      jsonb_build_object(
+        'source', 'contract_signoffs',
+        'signedPdfPath', coalesce(v_row.contract_storage_path, ''),
+        'signatureStoragePath', coalesce(v_row.signature_storage_path, ''),
+        'contractUrl', coalesce(v_row.contract_url, ''),
+        'signatureUrl', coalesce(v_row.signature_url, '')
+      ),
+      true,
+      null,
+      coalesce(v_row.signed_at, v_row.completed_at, v_row.created_at, now())
+    )
+    on conflict (id) do nothing;
+  end loop;
+end;
+$migrate$;
+
+-- ---------------------------------------------------------------------------
+-- 3) crew_locations → staff_device_locations (profile → team_members.id)
+-- ---------------------------------------------------------------------------
+do $migrate$
+begin
+  if to_regclass('public.crew_locations') is null then
+    raise notice 'crew_locations absent; skip location copy';
+    return;
+  end if;
+  if to_regclass('public.staff_device_locations') is null then
+    raise notice 'staff_device_locations absent; skip location copy';
+    return;
+  end if;
+
+  insert into public.staff_device_locations (
+    company_id,
+    staff_id,
+    lat,
+    lng,
+    accuracy,
+    heading,
+    updated_at
+  )
+  select
+    cl.company_id,
+    p.staff_id,
+    cl.lat,
+    cl.lng,
+    cl.accuracy_m,
+    cl.heading,
+    cl.updated_at
+  from public.crew_locations cl
+  join public.profiles p
+    on p.id = cl.profile_id
+   and p.staff_id is not null
+  on conflict (company_id, staff_id) do update
+    set
+      lat = excluded.lat,
+      lng = excluded.lng,
+      accuracy = excluded.accuracy,
+      heading = excluded.heading,
+      updated_at = greatest(staff_device_locations.updated_at, excluded.updated_at)
+  where staff_device_locations.updated_at < excluded.updated_at
+     or staff_device_locations.updated_at is null;
+end;
+$migrate$;
+
+-- ---------------------------------------------------------------------------
+-- 4) job_expenses → expenses
+-- ---------------------------------------------------------------------------
+do $migrate$
+declare
+  v_row record;
+  v_job_id uuid;
+  v_number text;
+  v_seq integer;
+  v_method text;
+  v_account text;
+  v_created_by text;
+begin
+  if to_regclass('public.job_expenses') is null then
+    raise notice 'job_expenses absent; skip expense copy';
+    return;
+  end if;
+  if to_regclass('public.expenses') is null then
+    raise notice 'expenses absent; skip expense copy';
+    return;
+  end if;
+
+  for v_row in
+    select e.*
+    from public.job_expenses e
+    order by e.created_at asc nulls last, e.id asc
+  loop
+    if exists (select 1 from public.expenses x where x.id = v_row.id) then
+      continue;
+    end if;
+
+    v_job_id := v_row.job_id;
+    if v_job_id is null and v_row.opportunity_id is not null then
+      select j.id into v_job_id
+      from public.jobs j
+      where j.opportunity_id = v_row.opportunity_id
+      limit 1;
+    end if;
+
+    v_method := case lower(coalesce(v_row.payment_method, ''))
+      when 'credit_card' then 'credit_card'
+      when 'cash' then 'cash'
+      when 'check' then 'check'
+      when 'ach' then 'ach'
+      when 'other' then 'other'
+      else 'credit_card'
+    end;
+
+    v_account := coalesce(nullif(trim(v_row.account), ''), 'materials');
+
+    select coalesce(p.full_name, '') into v_created_by
+    from public.profiles p
+    where p.id = v_row.created_by;
+
+    select coalesce(max(substring(x.number from '(\d+)$')::integer), 1000)
+      into v_seq
+    from public.expenses x
+    where x.company_id = v_row.company_id
+      and x.number ~ '^EXP-[0-9]+$';
+
+    v_number := 'EXP-' || (v_seq + 1)::text;
+
+    begin
+      insert into public.expenses (
+        id,
+        company_id,
+        number,
+        invoice_number,
+        job_id,
+        vendor,
+        account,
+        amount,
+        incurred_at,
+        method,
+        memo,
+        receipt_url,
+        receipt_storage_path,
+        qb_status,
+        qb_txn_id,
+        created_at,
+        created_by
+      ) values (
+        v_row.id,
+        v_row.company_id,
+        v_number,
+        coalesce(v_row.ref_number, ''),
+        v_job_id,
+        coalesce(v_row.vendor_name, ''),
+        v_account,
+        coalesce(v_row.amount, 0) + coalesce(v_row.tax_amount, 0),
+        coalesce(v_row.txn_date, current_date),
+        v_method,
+        coalesce(v_row.memo, ''),
+        coalesce(nullif(v_row.receipt_url, ''), 'mobile-migrated'),
+        nullif(v_row.receipt_storage_path, ''),
+        case
+          when coalesce(v_row.qb_txn_id, '') <> '' then 'entered'
+          when lower(coalesce(v_row.accounting_status, '')) in ('in_qb', 'entered') then 'entered'
+          else 'not_in_qb'
+        end,
+        coalesce(v_row.qb_txn_id, ''),
+        coalesce(v_row.created_at, now()),
+        coalesce(v_created_by, '')
+      );
+    exception
+      when unique_violation then
+        -- Number collision: bump and retry once with a random suffix space.
+        v_number := 'EXP-' || (v_seq + 1 + floor(random() * 50)::int)::text;
+        insert into public.expenses (
+          id,
+          company_id,
+          number,
+          invoice_number,
+          job_id,
+          vendor,
+          account,
+          amount,
+          incurred_at,
+          method,
+          memo,
+          receipt_url,
+          receipt_storage_path,
+          qb_status,
+          qb_txn_id,
+          created_at,
+          created_by
+        ) values (
+          v_row.id,
+          v_row.company_id,
+          v_number,
+          coalesce(v_row.ref_number, ''),
+          v_job_id,
+          coalesce(v_row.vendor_name, ''),
+          v_account,
+          coalesce(v_row.amount, 0) + coalesce(v_row.tax_amount, 0),
+          coalesce(v_row.txn_date, current_date),
+          v_method,
+          coalesce(v_row.memo, ''),
+          coalesce(nullif(v_row.receipt_url, ''), 'mobile-migrated'),
+          nullif(v_row.receipt_storage_path, ''),
+          case
+            when coalesce(v_row.qb_txn_id, '') <> '' then 'entered'
+            when lower(coalesce(v_row.accounting_status, '')) in ('in_qb', 'entered') then 'entered'
+            else 'not_in_qb'
+          end,
+          coalesce(v_row.qb_txn_id, ''),
+          coalesce(v_row.created_at, now()),
+          coalesce(v_created_by, '')
+        )
+        on conflict (id) do nothing;
+    end;
+  end loop;
+end;
+$migrate$;
+
+-- ========== 20261207203000_convert_estimate_invoice_expense_numbers.sql ==========
+-- 1) convert_estimate_to_invoice: itemized estimate → invoice with server INV-
+-- 2) Shared INV allocator used by create_invoice_draw + convert
+-- 3) expenses.number server-assigned when omitted (EXP-{seq} per company)
+
+-- ---------------------------------------------------------------------------
+-- Shared invoice number allocator (INV-{n})
+-- ---------------------------------------------------------------------------
+create table if not exists public.invoice_counters (
+  company_id uuid primary key references public.companies (id) on delete cascade,
+  last_value bigint not null default 1000
+);
+
+alter table public.invoice_counters enable row level security;
+
+drop policy if exists "company isolation" on public.invoice_counters;
+create policy "company isolation" on public.invoice_counters
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select on table public.invoice_counters to authenticated;
+
+insert into public.invoice_counters (company_id, last_value)
+select
+  company_id,
+  greatest(
+    1000,
+    coalesce(
+      max(nullif(substring(number from '([0-9]+)$'), '')::bigint),
+      1000
+    )
+  )
+from public.invoices
+where number ~ '^INV-[0-9]+$'
+group by company_id
+on conflict (company_id) do update
+set last_value = greatest(public.invoice_counters.last_value, excluded.last_value);
+
+create or replace function public.next_invoice_sequence(p_company_id uuid)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  next_value bigint;
+begin
+  insert into public.invoice_counters (company_id, last_value)
+  values (p_company_id, 1001)
+  on conflict (company_id) do update
+    set last_value = public.invoice_counters.last_value + 1
+  returning last_value into next_value;
+  return next_value;
+end;
+$$;
+
+revoke all on function public.next_invoice_sequence(uuid) from public;
+grant execute on function public.next_invoice_sequence(uuid) to authenticated, service_role;
+
+create or replace function public.allocate_invoice_number(p_company_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+  v_number text;
+  v_try integer := 0;
+begin
+  loop
+    v_try := v_try + 1;
+    v_seq := public.next_invoice_sequence(p_company_id);
+    v_number := 'INV-' || v_seq::text;
+    exit when not exists (
+      select 1 from public.invoices i
+      where i.company_id = p_company_id and i.number = v_number
+    );
+    if v_try >= 25 then
+      raise exception 'Could not allocate an invoice number.';
+    end if;
+  end loop;
+  return v_number;
+end;
+$$;
+
+revoke all on function public.allocate_invoice_number(uuid) from public;
+grant execute on function public.allocate_invoice_number(uuid) to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- convert_estimate_to_invoice
+-- ---------------------------------------------------------------------------
+create or replace function public.convert_estimate_to_invoice(
+  p_client_request_id uuid,
+  p_estimate_id uuid,
+  p_lines jsonb default null,
+  p_name text default null,
+  p_notes text default null,
+  p_due_at date default null,
+  p_terms text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  est public.estimates%rowtype;
+  job public.jobs%rowtype;
+  inv public.invoices%rowtype;
+  v_number text;
+  v_share text;
+  v_terms text;
+  v_name text;
+  v_notes text;
+  v_due date;
+  v_lines jsonb;
+  v_line jsonb;
+  v_sort integer;
+  v_line_subtotal numeric(14, 2);
+  v_subtotal numeric(14, 2);
+  v_discount numeric(14, 2);
+  v_taxable numeric(14, 2);
+  v_tax numeric(14, 2);
+  v_desc text;
+  v_qty numeric(14, 4);
+  v_unit text;
+  v_cost numeric(14, 2);
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_client_request_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client request id is required.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+
+  select * into inv
+  from public.invoices
+  where company_id = v_company
+    and client_request_id = p_client_request_id
+  limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'invoice_id', inv.id,
+      'number', inv.number,
+      'draw_kind', inv.draw_kind,
+      'draw_index', inv.draw_index,
+      'estimate_id', inv.estimate_id,
+      'job_id', inv.job_id,
+      'status', inv.status,
+      'due_at', inv.due_at,
+      'name', inv.name,
+      'share_token', inv.share_token
+    );
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  if est.job_id is not null then
+    select * into job from public.jobs where id = est.job_id and company_id = v_company;
+  end if;
+  if not found and est.opportunity_id is not null then
+    select * into job
+    from public.jobs
+    where opportunity_id = est.opportunity_id
+      and company_id = v_company
+    limit 1;
+  end if;
+
+  if p_lines is not null and jsonb_typeof(p_lines) = 'array' and jsonb_array_length(p_lines) > 0 then
+    v_lines := p_lines;
+  else
+    -- Copy included estimate lines (package-aware). Lump-sum / discount / tax
+    -- match the web invoiceLinesFromEstimate shape when possible.
+    select coalesce(sum(line.quantity * line.unit_cost), 0) into v_line_subtotal
+    from public.estimate_lines line
+    where line.estimate_id = est.id
+      and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+      and (
+        coalesce(est.package_mode, '') <> 'gbb'
+        or coalesce(line.package, '') = ''
+        or line.package = coalesce(est.selected_package, 'better')
+      );
+
+    if v_line_subtotal <= 0 and est.subtotal_override is null then
+      return jsonb_build_object('ok', false, 'error', 'Add at least one included line before converting.');
+    end if;
+
+    if est.subtotal_override is not null or coalesce(est.hide_line_prices, false) then
+      if est.subtotal_override is not null then
+        v_subtotal := round(est.subtotal_override::numeric, 2);
+      else
+        v_subtotal := round(v_line_subtotal * (1 + greatest(coalesce(est.margin_percent, 0), 0) / 100.0), 2);
+      end if;
+      v_lines := jsonb_build_array(
+        jsonb_build_object(
+          'description', coalesce(nullif(trim(est.name), ''), 'Contract work'),
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', v_subtotal,
+          'sort_order', 0
+        )
+      );
+    else
+      select coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'description', case
+              when coalesce(nullif(trim(line.description), ''), '') <> ''
+                   and coalesce(nullif(trim(line.title), ''), '') <> ''
+                   and trim(line.description) is distinct from trim(line.title)
+                then trim(line.title) || E'\n\n' || trim(line.description)
+              else coalesce(nullif(trim(line.title), ''), nullif(trim(line.description), ''), 'Item')
+            end,
+            'quantity', line.quantity,
+            'unit', coalesce(line.unit, ''),
+            'unit_cost', line.unit_cost,
+            'sort_order', coalesce(line.sort_order, 0)
+          )
+          order by coalesce(line.sort_order, 0), line.id
+        ),
+        '[]'::jsonb
+      )
+      into v_lines
+      from public.estimate_lines line
+      where line.estimate_id = est.id
+        and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+        and (
+          coalesce(est.package_mode, '') <> 'gbb'
+          or coalesce(line.package, '') = ''
+          or line.package = coalesce(est.selected_package, 'better')
+        );
+
+      if est.subtotal_override is not null then
+        v_subtotal := round(est.subtotal_override::numeric, 2);
+      else
+        v_subtotal := round(v_line_subtotal * (1 + greatest(coalesce(est.margin_percent, 0), 0) / 100.0), 2);
+      end if;
+    end if;
+
+    if coalesce(est.discount_kind, 'percent') = 'percent' then
+      v_discount := round(v_subtotal * coalesce(est.discount_value, 0) / 100, 2);
+    else
+      v_discount := least(v_subtotal, coalesce(est.discount_value, 0));
+    end if;
+    v_discount := coalesce(v_discount, 0);
+
+    if v_discount > 0 then
+      v_lines := v_lines || jsonb_build_array(
+        jsonb_build_object(
+          'description', case
+            when coalesce(est.discount_kind, 'percent') = 'percent'
+              then 'Discount (' || trim(to_char(coalesce(est.discount_value, 0), 'FM999990.###')) || '%)'
+            else 'Discount'
+          end,
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', -v_discount,
+          'sort_order', jsonb_array_length(v_lines)
+        )
+      );
+    end if;
+
+    select coalesce(sum(line.quantity * line.unit_cost), 0) into v_taxable
+    from public.estimate_lines line
+    where line.estimate_id = est.id
+      and coalesce(line.taxable, true) = true
+      and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+      and (
+        coalesce(est.package_mode, '') <> 'gbb'
+        or coalesce(line.package, '') = ''
+        or line.package = coalesce(est.selected_package, 'better')
+      );
+
+    if v_line_subtotal > 0 and (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) then
+      v_taxable := round(v_subtotal * (v_taxable / v_line_subtotal), 2);
+    elsif (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) and v_line_subtotal = 0 then
+      v_taxable := v_subtotal;
+    end if;
+
+    v_tax := 0;
+    if v_subtotal > 0 then
+      v_tax := round(
+        greatest(0, v_taxable - v_discount * (v_taxable / v_subtotal)) * coalesce(est.tax_rate, 0) / 100,
+        2
+      );
+    end if;
+
+    if v_tax > 0 then
+      v_lines := v_lines || jsonb_build_array(
+        jsonb_build_object(
+          'description', 'Tax (' || trim(to_char(coalesce(est.tax_rate, 0), 'FM999990.###')) || '%)',
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', v_tax,
+          'sort_order', jsonb_array_length(v_lines)
+        )
+      );
+    end if;
+  end if;
+
+  if v_lines is null or jsonb_typeof(v_lines) <> 'array' or jsonb_array_length(v_lines) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'Add at least one included line before converting.');
+  end if;
+
+  v_name := coalesce(nullif(trim(p_name), ''), nullif(trim(est.name), ''), 'Invoice');
+  v_notes := coalesce(p_notes, est.notes, '');
+  v_due := coalesce(p_due_at, (current_date + 30));
+  if p_terms is not null then
+    v_terms := p_terms;
+  else
+    select coalesce(c.default_invoice_terms, '') into v_terms
+    from public.companies c
+    where c.id = v_company;
+  end if;
+
+  v_number := public.allocate_invoice_number(v_company);
+  v_share := encode(extensions.gen_random_bytes(16), 'hex');
+
+  begin
+    insert into public.invoices (
+      company_id,
+      number,
+      name,
+      client_id,
+      job_id,
+      estimate_id,
+      status,
+      issued_at,
+      due_at,
+      notes,
+      terms,
+      share_token,
+      qb_status,
+      draw_kind,
+      draw_index,
+      client_request_id
+    ) values (
+      v_company,
+      v_number,
+      v_name,
+      coalesce(est.client_id, job.client_id),
+      coalesce(job.id, est.job_id),
+      est.id,
+      'draft',
+      current_date,
+      v_due,
+      v_notes,
+      coalesce(v_terms, ''),
+      v_share,
+      'not_in_qb',
+      '',
+      null,
+      p_client_request_id
+    )
+    returning * into inv;
+  exception
+    when unique_violation then
+      select * into inv
+      from public.invoices
+      where company_id = v_company and client_request_id = p_client_request_id
+      limit 1;
+      if found then
+        return jsonb_build_object(
+          'ok', true,
+          'duplicate', true,
+          'invoice_id', inv.id,
+          'number', inv.number,
+          'draw_kind', inv.draw_kind,
+          'draw_index', inv.draw_index,
+          'estimate_id', inv.estimate_id,
+          'job_id', inv.job_id,
+          'status', inv.status,
+          'due_at', inv.due_at,
+          'name', inv.name,
+          'share_token', inv.share_token
+        );
+      end if;
+      raise;
+  end;
+
+  v_sort := 0;
+  for v_line in
+    select value from jsonb_array_elements(v_lines) as t(value)
+  loop
+    v_desc := coalesce(
+      nullif(trim(v_line->>'description'), ''),
+      nullif(trim(v_line->>'title'), ''),
+      'Item'
+    );
+    v_qty := coalesce((v_line->>'quantity')::numeric, 1);
+    v_unit := coalesce(v_line->>'unit', '');
+    v_cost := coalesce(
+      (v_line->>'unit_cost')::numeric,
+      (v_line->>'unitCost')::numeric,
+      0
+    );
+    v_sort := coalesce(
+      (v_line->>'sort_order')::integer,
+      (v_line->>'sortOrder')::integer,
+      v_sort
+    );
+
+    insert into public.invoice_lines (
+      company_id,
+      invoice_id,
+      description,
+      quantity,
+      unit,
+      unit_cost,
+      sort_order
+    ) values (
+      v_company,
+      inv.id,
+      v_desc,
+      v_qty,
+      v_unit,
+      round(v_cost, 2),
+      v_sort
+    );
+    v_sort := v_sort + 1;
+  end loop;
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'invoice_id', inv.id,
+    'number', inv.number,
+    'draw_kind', inv.draw_kind,
+    'draw_index', inv.draw_index,
+    'estimate_id', inv.estimate_id,
+    'job_id', inv.job_id,
+    'status', inv.status,
+    'due_at', inv.due_at,
+    'name', inv.name,
+    'share_token', inv.share_token,
+    'line_count', jsonb_array_length(v_lines)
+  );
+end;
+$$;
+
+revoke all on function public.convert_estimate_to_invoice(uuid, uuid, jsonb, text, text, date, text) from public;
+grant execute on function public.convert_estimate_to_invoice(uuid, uuid, jsonb, text, text, date, text) to authenticated;
+
+-- Point create_invoice_draw at the shared allocator so INV sequences stay one counter.
+create or replace function public.create_invoice_draw(
+  p_client_request_id uuid,
+  p_estimate_id uuid,
+  p_kind text,
+  p_amount numeric,
+  p_title text default null,
+  p_description text default null,
+  p_name text default null,
+  p_due_at date default null,
+  p_percent numeric default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  est public.estimates%rowtype;
+  job public.jobs%rowtype;
+  inv public.invoices%rowtype;
+  v_kind text;
+  v_amount numeric(14, 2);
+  v_title text;
+  v_description text;
+  v_name text;
+  v_due date;
+  v_number text;
+  v_draw_index integer;
+  v_line_text text;
+  v_terms text;
+  v_share text;
+  v_job_name text;
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_client_request_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client request id is required.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+
+  select * into inv
+  from public.invoices
+  where company_id = v_company
+    and client_request_id = p_client_request_id
+  limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'invoice_id', inv.id,
+      'number', inv.number,
+      'draw_kind', inv.draw_kind,
+      'draw_index', inv.draw_index,
+      'estimate_id', inv.estimate_id,
+      'job_id', inv.job_id,
+      'status', inv.status,
+      'due_at', inv.due_at,
+      'name', inv.name
+    );
+  end if;
+
+  v_kind := lower(trim(coalesce(p_kind, '')));
+  if v_kind not in ('deposit', 'progress', 'final') then
+    return jsonb_build_object('ok', false, 'error', 'Draw kind must be deposit, progress, or final.');
+  end if;
+
+  v_amount := round(coalesce(p_amount, 0)::numeric, 2);
+  if v_amount <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'Amount must be greater than zero.');
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  if v_kind = 'deposit' and exists (
+    select 1 from public.invoices i
+    where i.estimate_id = est.id
+      and i.draw_kind = 'deposit'
+      and i.archived_at is null
+      and i.status <> 'void'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'A deposit draw already exists for this estimate.');
+  end if;
+
+  if v_kind = 'final' and exists (
+    select 1 from public.invoices i
+    where i.estimate_id = est.id
+      and i.draw_kind = 'final'
+      and i.archived_at is null
+      and i.status <> 'void'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'A final draw already exists for this estimate.');
+  end if;
+
+  if est.job_id is not null then
+    select * into job from public.jobs where id = est.job_id and company_id = v_company;
+  end if;
+  if not found and est.opportunity_id is not null then
+    select * into job
+    from public.jobs
+    where opportunity_id = est.opportunity_id
+      and company_id = v_company
+    limit 1;
+  end if;
+
+  v_job_name := coalesce(nullif(job.name, ''), nullif(est.name, ''), 'Job');
+
+  if v_kind = 'deposit' then
+    v_title := coalesce(nullif(trim(p_title), ''), 'Deposit');
+    v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Deposit');
+    v_due := coalesce(p_due_at, (current_date + 7));
+  elsif v_kind = 'final' then
+    v_title := coalesce(nullif(trim(p_title), ''), 'Final balance');
+    v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Final balance');
+    v_due := coalesce(p_due_at, (current_date + 30));
+  else
+    if p_percent is not null and p_percent > 0 then
+      v_title := coalesce(
+        nullif(trim(p_title), ''),
+        'Progress billing · ' || trim(to_char(p_percent, 'FM999990.###')) || '% complete'
+      );
+      v_name := coalesce(
+        nullif(trim(p_name), ''),
+        v_job_name || ' — Progress ' || trim(to_char(p_percent, 'FM999990.###')) || '%'
+      );
+    else
+      v_title := coalesce(nullif(trim(p_title), ''), 'Progress billing');
+      v_name := coalesce(nullif(trim(p_name), ''), v_job_name || ' — Progress');
+    end if;
+    v_due := coalesce(p_due_at, (current_date + 30));
+  end if;
+
+  v_description := trim(coalesce(p_description, ''));
+  if v_description <> '' and v_description is distinct from v_title then
+    v_line_text := v_title || E'\n\n' || v_description;
+  else
+    v_line_text := v_title;
+  end if;
+
+  select coalesce(c.default_invoice_terms, '') into v_terms
+  from public.companies c
+  where c.id = v_company;
+
+  select coalesce(max(i.draw_index), 0) + 1 into v_draw_index
+  from public.invoices i
+  where i.estimate_id = est.id
+    and i.draw_kind <> '';
+
+  v_number := public.allocate_invoice_number(v_company);
+  v_share := encode(extensions.gen_random_bytes(16), 'hex');
+
+  begin
+    insert into public.invoices (
+      company_id,
+      number,
+      name,
+      client_id,
+      job_id,
+      estimate_id,
+      status,
+      issued_at,
+      due_at,
+      notes,
+      terms,
+      share_token,
+      qb_status,
+      draw_kind,
+      draw_index,
+      client_request_id
+    ) values (
+      v_company,
+      v_number,
+      v_name,
+      coalesce(est.client_id, job.client_id),
+      coalesce(job.id, est.job_id),
+      est.id,
+      'draft',
+      current_date,
+      v_due,
+      '',
+      coalesce(v_terms, ''),
+      v_share,
+      'not_in_qb',
+      v_kind,
+      v_draw_index,
+      p_client_request_id
+    )
+    returning * into inv;
+  exception
+    when unique_violation then
+      if exists (
+        select 1 from public.invoices i
+        where i.company_id = v_company and i.client_request_id = p_client_request_id
+      ) then
+        select * into inv
+        from public.invoices
+        where company_id = v_company and client_request_id = p_client_request_id
+        limit 1;
+        return jsonb_build_object(
+          'ok', true,
+          'duplicate', true,
+          'invoice_id', inv.id,
+          'number', inv.number,
+          'draw_kind', inv.draw_kind,
+          'draw_index', inv.draw_index,
+          'estimate_id', inv.estimate_id,
+          'job_id', inv.job_id,
+          'status', inv.status,
+          'due_at', inv.due_at,
+          'name', inv.name
+        );
+      end if;
+      if v_kind in ('deposit', 'final') and exists (
+        select 1 from public.invoices i
+        where i.estimate_id = est.id
+          and i.draw_kind = v_kind
+          and i.archived_at is null
+          and i.status <> 'void'
+      ) then
+        return jsonb_build_object(
+          'ok', false,
+          'error', 'A ' || v_kind || ' draw already exists for this estimate.'
+        );
+      end if;
+      raise;
+  end;
+
+  insert into public.invoice_lines (
+    company_id,
+    invoice_id,
+    description,
+    quantity,
+    unit,
+    unit_cost,
+    sort_order
+  ) values (
+    v_company,
+    inv.id,
+    v_line_text,
+    1,
+    'LS',
+    v_amount,
+    1
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'invoice_id', inv.id,
+    'number', inv.number,
+    'draw_kind', inv.draw_kind,
+    'draw_index', inv.draw_index,
+    'estimate_id', inv.estimate_id,
+    'job_id', inv.job_id,
+    'status', inv.status,
+    'due_at', inv.due_at,
+    'name', inv.name,
+    'amount', v_amount,
+    'share_token', inv.share_token
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- expenses.number — server-assigned when omitted (keep existing numbers)
+-- ---------------------------------------------------------------------------
+create table if not exists public.expense_counters (
+  company_id uuid primary key references public.companies (id) on delete cascade,
+  last_value bigint not null default 1000
+);
+
+alter table public.expense_counters enable row level security;
+
+drop policy if exists "company isolation" on public.expense_counters;
+create policy "company isolation" on public.expense_counters
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select on table public.expense_counters to authenticated;
+
+insert into public.expense_counters (company_id, last_value)
+select
+  company_id,
+  greatest(
+    1000,
+    coalesce(
+      max(nullif(substring(number from '([0-9]+)$'), '')::bigint),
+      1000
+    )
+  )
+from public.expenses
+where number ~ '^EXP-[0-9]+$'
+group by company_id
+on conflict (company_id) do update
+set last_value = greatest(public.expense_counters.last_value, excluded.last_value);
+
+alter table public.expenses
+  alter column number set default '';
+
+create or replace function public.next_expense_sequence(p_company_id uuid)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  next_value bigint;
+begin
+  insert into public.expense_counters (company_id, last_value)
+  values (p_company_id, 1001)
+  on conflict (company_id) do update
+    set last_value = public.expense_counters.last_value + 1
+  returning last_value into next_value;
+  return next_value;
+end;
+$$;
+
+create or replace function public.assign_expense_number()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  seq bigint;
+  candidate text;
+  v_try integer := 0;
+begin
+  -- Only fill when the client omitted number; keep explicit / existing values.
+  if new.number is not null and trim(new.number) <> '' then
+    return new;
+  end if;
+  loop
+    v_try := v_try + 1;
+    seq := public.next_expense_sequence(new.company_id);
+    candidate := 'EXP-' || seq::text;
+    exit when not exists (
+      select 1 from public.expenses e
+      where e.company_id = new.company_id and e.number = candidate
+    );
+    if v_try >= 25 then
+      raise exception 'Could not allocate an expense number.';
+    end if;
+  end loop;
+  new.number := candidate;
+  return new;
+end;
+$$;
+
+drop trigger if exists expenses_assign_number on public.expenses;
+create trigger expenses_assign_number
+  before insert on public.expenses
+  for each row execute function public.assign_expense_number();
+
+revoke all on function public.next_expense_sequence(uuid) from public;
+grant execute on function public.next_expense_sequence(uuid) to authenticated, service_role;
+
+notify pgrst, 'reload schema';

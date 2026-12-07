@@ -1172,6 +1172,9 @@ export type Database = {
           qb_status: string;
           qb_txn_id: string;
           archived_at: string | null;
+          draw_kind: string;
+          draw_index: number | null;
+          client_request_id: string | null;
         };
         Insert: {
           id?: string;
@@ -1190,6 +1193,9 @@ export type Database = {
           qb_status?: string;
           qb_txn_id?: string;
           archived_at?: string | null;
+          draw_kind?: string;
+          draw_index?: number | null;
+          client_request_id?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["invoices"]["Insert"]>;
         Relationships: [];
@@ -1292,7 +1298,8 @@ export type Database = {
         Insert: {
           id?: string;
           company_id: string;
-          number: string;
+          /** Omit to let assign_expense_number fill EXP-{seq}. */
+          number?: string;
           invoice_number?: string;
           job_id?: string | null;
           vendor?: string;
@@ -4618,6 +4625,61 @@ export type Database = {
       sign_shared_estimate: {
         Args: { p_token: string; p_signer_name: string; p_signature: string };
         Returns: Json;
+      };
+      record_estimate_signature: {
+        Args: {
+          p_estimate_id: string;
+          p_signer_name: string;
+          p_signature_storage_path: string;
+          p_client_event_id: string;
+          p_signer_email?: string | null;
+          p_signed_pdf_path?: string | null;
+          p_method?: string | null;
+          p_signer_role?: string | null;
+        };
+        Returns: Json;
+      };
+      finalize_estimate_acceptance: {
+        Args: { p_estimate_id: string };
+        Returns: Json;
+      };
+      create_invoice_draw: {
+        Args: {
+          p_client_request_id: string;
+          p_estimate_id: string;
+          p_kind: string;
+          p_amount: number;
+          p_title?: string | null;
+          p_description?: string | null;
+          p_name?: string | null;
+          p_due_at?: string | null;
+          p_percent?: number | null;
+        };
+        Returns: Json;
+      };
+      convert_estimate_to_invoice: {
+        Args: {
+          p_client_request_id: string;
+          p_estimate_id: string;
+          p_lines?: Json | null;
+          p_name?: string | null;
+          p_notes?: string | null;
+          p_due_at?: string | null;
+          p_terms?: string | null;
+        };
+        Returns: Json;
+      };
+      allocate_invoice_number: {
+        Args: { p_company_id: string };
+        Returns: string;
+      };
+      next_invoice_sequence: {
+        Args: { p_company_id: string };
+        Returns: number;
+      };
+      next_expense_sequence: {
+        Args: { p_company_id: string };
+        Returns: number;
       };
       shared_pay_at_close_application: {
         Args: { p_token: string; p_zip?: string | null };

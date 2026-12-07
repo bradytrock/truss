@@ -104,6 +104,15 @@ import {
   fillCatalogItem,
 } from "@/lib/catalog-margin";
 import { invoiceLineDescription } from "@/lib/line-format";
+import {
+  dueDatePlusDays,
+  invoiceDrawDefaults,
+  invoiceLinesPayloadForConvert,
+  parseConvertEstimateToInvoiceResult,
+  parseCreateInvoiceDrawResult,
+  type InvoiceDrawKind,
+} from "@/lib/invoice-draw";
+import { nextExpenseNumber } from "@/lib/expense-number";
 import { nextLineSortOrders, selectedCatalogItems } from "@/lib/catalog-pick";
 import {
   catalogForList,
@@ -1435,6 +1444,17 @@ type CrmContextValue = CrmState & {
   removeEstimateLine: (id: string) => Promise<void>;
   reorderEstimateLine: (id: string, direction: "up" | "down") => Promise<void>;
   convertEstimateToInvoice: (estimateId: string) => Promise<Invoice>;
+  createInvoiceDraw: (input: {
+    estimateId: string;
+    kind: "deposit" | "progress" | "final";
+    amount: number;
+    title?: string;
+    description?: string;
+    name?: string;
+    dueAt?: string | null;
+    percent?: number | null;
+    clientRequestId?: string;
+  }) => Promise<Invoice>;
   addInvoice: (input: {
     name: string;
     clientId: string | null;
@@ -9025,15 +9045,18 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.error("Add at least one included line before converting.");
         throw new Error("No included lines.");
       }
-      const number = nextNumber("INV", state.invoices.map((invoice) => invoice.number));
-      const issuedAt = new Date().toISOString().slice(0, 10);
       const due = new Date();
       due.setDate(due.getDate() + 30);
       const dueAt = due.toISOString().slice(0, 10);
       const notes = estimate.notes.trim();
       const terms = resolveInvoiceTerms({ companyDefault: companySettings.defaultInvoiceTerms });
+      const clientRequestId = crypto.randomUUID();
       const supabase = maybeClient();
       if (!supabase) {
+        const number = nextNumber(
+          "INV",
+          state.invoices.map((invoice) => invoice.number),
+        );
         const invoice = {
           id: crypto.randomUUID(),
           number,
@@ -9042,12 +9065,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           jobId: estimate.jobId,
           estimateId: estimate.id,
           status: "draft" as const,
-          issuedAt,
+          issuedAt: new Date().toISOString().slice(0, 10),
           dueAt,
           notes,
           terms,
           shareToken: newShareToken(),
           qbStatus: "not_in_qb" as const,
+          clientRequestId,
         };
         const mappedLines = billed.map((line) => ({
           id: crypto.randomUUID(),
@@ -9065,56 +9089,51 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         }));
         return invoice;
       }
-      const payload = {
-        company_id: user.companyId,
-        number,
-        name: estimate.name,
-        client_id: estimate.clientId,
-        job_id: estimate.jobId,
-        estimate_id: estimate.id,
-        status: "draft" as const,
-        issued_at: issuedAt,
-        due_at: dueAt,
-        notes,
-        terms,
-        share_token: newShareToken(),
-        qb_status: "not_in_qb",
-      };
-      const { data, error } = await insertInvoiceRow(supabase, payload);
-      if (error || !data) {
-        toast.error(error?.message ?? "Could not convert the estimate.");
-        throw error ?? new Error("Could not convert the estimate.");
+
+      const { data, error } = await supabase.rpc("convert_estimate_to_invoice", {
+        p_client_request_id: clientRequestId,
+        p_estimate_id: estimate.id,
+        p_lines: invoiceLinesPayloadForConvert(billed),
+        p_name: estimate.name,
+        p_notes: notes,
+        p_due_at: dueAt,
+        p_terms: terms,
+      });
+      const parsed = parseConvertEstimateToInvoiceResult(data);
+      if (error || !parsed.ok || !parsed.invoice_id) {
+        const message = error?.message || parsed.error || "Could not convert the estimate.";
+        toast.error(message);
+        throw error ?? new Error(message);
       }
-      const { error: lineError } = await supabase.from("invoice_lines").insert(
-        billed.map((line) => ({
-          company_id: user.companyId,
-          invoice_id: data.id,
-          description: line.description,
-          quantity: line.quantity,
-          unit: line.unit,
-          unit_cost: line.unitCost,
-          sort_order: line.sortOrder,
-        }))
-      );
+
+      const { data: invoiceRow, error: invoiceError } = await supabase
+        .from("invoices")
+        .select("*")
+        .eq("id", parsed.invoice_id)
+        .maybeSingle();
+      if (invoiceError || !invoiceRow) {
+        toast.error(invoiceError?.message ?? "Could not load the new invoice.");
+        throw invoiceError ?? new Error("Could not load the new invoice.");
+      }
+      const { data: lineRows, error: lineError } = await supabase
+        .from("invoice_lines")
+        .select("*")
+        .eq("invoice_id", parsed.invoice_id);
       if (lineError) {
         toast.error(lineError.message);
         throw lineError;
       }
-      const invoice = mapInvoice(data);
-      if (!Object.prototype.hasOwnProperty.call(data, "terms")) invoice.terms = terms;
-      const mappedLines = billed.map((line) => ({
-        id: crypto.randomUUID(),
-        invoiceId: invoice.id,
-        description: line.description,
-        quantity: line.quantity,
-        unit: line.unit,
-        unitCost: line.unitCost,
-        sortOrder: line.sortOrder,
-      }));
+
+      const invoice = mapInvoice(invoiceRow);
+      if (!Object.prototype.hasOwnProperty.call(invoiceRow, "terms")) invoice.terms = terms;
+      const mappedLines = (lineRows ?? []).map(mapInvoiceLine);
       setState((prev) => ({
         ...prev,
-        invoices: [invoice, ...prev.invoices],
-        invoiceLines: [...prev.invoiceLines, ...mappedLines],
+        invoices: [invoice, ...prev.invoices.filter((item) => item.id !== invoice.id)],
+        invoiceLines: [
+          ...prev.invoiceLines.filter((line) => line.invoiceId !== invoice.id),
+          ...mappedLines,
+        ],
       }));
       void recordCompanyAudit({
         entityType: "invoice",
@@ -9129,7 +9148,160 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       await load();
       return invoice;
     },
-    [companySettings.defaultInvoiceTerms, load, recordCompanyAudit, state.estimateLines, state.estimates, state.invoices, user.companyId]
+    [
+      companySettings.defaultInvoiceTerms,
+      load,
+      recordCompanyAudit,
+      state.estimateLines,
+      state.estimates,
+      state.invoices,
+      state.jobs,
+      state.opportunities,
+    ],
+  );
+
+  const createInvoiceDraw = useCallback(
+    async (input: {
+      estimateId: string;
+      kind: InvoiceDrawKind;
+      amount: number;
+      title?: string;
+      description?: string;
+      name?: string;
+      dueAt?: string | null;
+      percent?: number | null;
+      clientRequestId?: string;
+    }) => {
+      const estimate = state.estimates.find((item) => item.id === input.estimateId);
+      if (!estimate) throw new Error("Estimate not found.");
+      if (!(input.amount > 0)) {
+        toast.error("There is nothing left to bill on this estimate.");
+        throw new Error("Amount must be greater than zero.");
+      }
+      const job = estimate.jobId ? state.jobs.find((item) => item.id === estimate.jobId) : undefined;
+      const defaults = invoiceDrawDefaults(input.kind, {
+        jobName: job?.name || estimate.name,
+        percent: input.percent,
+      });
+      const dueAt = input.dueAt ?? dueDatePlusDays(defaults.dueInDays);
+      const title = input.title?.trim() || defaults.title;
+      const description = input.description?.trim() || "";
+      const name = input.name?.trim() || defaults.name;
+      const clientRequestId = input.clientRequestId || crypto.randomUUID();
+      const supabase = maybeClient();
+
+      if (!supabase) {
+        const number = nextNumber(
+          "INV",
+          state.invoices.map((invoice) => invoice.number),
+        );
+        const drawIndex =
+          Math.max(
+            0,
+            ...state.invoices
+              .filter((invoice) => invoice.estimateId === estimate.id && invoice.drawKind)
+              .map((invoice) => invoice.drawIndex ?? 0),
+          ) + 1;
+        const invoice: Invoice = {
+          id: crypto.randomUUID(),
+          number,
+          name,
+          clientId: estimate.clientId,
+          jobId: estimate.jobId,
+          estimateId: estimate.id,
+          status: "draft",
+          issuedAt: new Date().toISOString().slice(0, 10),
+          dueAt,
+          notes: "",
+          terms: resolveInvoiceTerms({ companyDefault: companySettings.defaultInvoiceTerms }),
+          shareToken: newShareToken(),
+          qbStatus: "not_in_qb",
+          drawKind: input.kind,
+          drawIndex,
+          clientRequestId,
+        };
+        const line: InvoiceLine = {
+          id: crypto.randomUUID(),
+          invoiceId: invoice.id,
+          description: invoiceLineDescription({ title, description }),
+          quantity: 1,
+          unit: "LS",
+          unitCost: input.amount,
+          sortOrder: 1,
+        };
+        setState((prev) => ({
+          ...prev,
+          invoices: [invoice, ...prev.invoices],
+          invoiceLines: [...prev.invoiceLines, line],
+        }));
+        return invoice;
+      }
+
+      const { data, error } = await supabase.rpc("create_invoice_draw", {
+        p_client_request_id: clientRequestId,
+        p_estimate_id: estimate.id,
+        p_kind: input.kind,
+        p_amount: input.amount,
+        p_title: title,
+        p_description: description,
+        p_name: name,
+        p_due_at: dueAt,
+        p_percent: input.percent ?? null,
+      });
+      const parsed = parseCreateInvoiceDrawResult(data);
+      if (error || !parsed.ok || !parsed.invoice_id) {
+        const message = error?.message || parsed.error || "Could not create the invoice draw.";
+        toast.error(message);
+        throw error ?? new Error(message);
+      }
+
+      const { data: invoiceRow, error: invoiceError } = await supabase
+        .from("invoices")
+        .select("*")
+        .eq("id", parsed.invoice_id)
+        .maybeSingle();
+      if (invoiceError || !invoiceRow) {
+        toast.error(invoiceError?.message ?? "Could not load the new invoice.");
+        throw invoiceError ?? new Error("Could not load the new invoice.");
+      }
+      const { data: lineRows, error: lineError } = await supabase
+        .from("invoice_lines")
+        .select("*")
+        .eq("invoice_id", parsed.invoice_id);
+      if (lineError) {
+        toast.error(lineError.message);
+        throw lineError;
+      }
+
+      const invoice = mapInvoice(invoiceRow);
+      const mappedLines = (lineRows ?? []).map(mapInvoiceLine);
+      setState((prev) => ({
+        ...prev,
+        invoices: [invoice, ...prev.invoices.filter((item) => item.id !== invoice.id)],
+        invoiceLines: [
+          ...prev.invoiceLines.filter((line) => line.invoiceId !== invoice.id),
+          ...mappedLines,
+        ],
+      }));
+      void recordCompanyAudit({
+        entityType: "invoice",
+        entityId: invoice.id,
+        action: "created",
+        after: invoice,
+        label: invoice.number || invoice.name,
+        detail: `${input.kind} draw on estimate ${estimate.number}`,
+        relatedJobId: invoice.jobId,
+        relatedOpportunityId: estimate.opportunityId,
+      });
+      return invoice;
+    },
+    [
+      companySettings.defaultInvoiceTerms,
+      recordCompanyAudit,
+      state.estimates,
+      state.invoices,
+      state.jobs,
+    ],
   );
 
   const addInvoice = useCallback(
@@ -9773,9 +9945,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.error("Photograph the receipt. Every expense keeps the image.");
         return null;
       }
+      const offlineNumber = nextExpenseNumber(state.expenses.map((item) => item.number));
       const expense: Expense = {
         id: crypto.randomUUID(),
-        number: nextNumber("EXP", state.expenses.map((item) => item.number)),
+        number: offlineNumber,
         invoiceNumber: input.invoiceNumber?.trim() ?? "",
         jobId: input.jobId,
         vendor: input.vendor.trim(),
@@ -9804,10 +9977,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.success(`${expense.number} saved with the receipt.`);
         return expense;
       }
+      // Omit number — Postgres trigger assign_expense_number fills EXP-{seq}.
       const expensePayload = {
         id: expense.id,
         company_id: user.companyId,
-        number: expense.number,
         invoice_number: expense.invoiceNumber,
         job_id: expense.jobId,
         vendor: expense.vendor,
@@ -17177,6 +17350,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       removeTemplateLine,
       reorderTemplateLine,
       convertEstimateToInvoice,
+      createInvoiceDraw,
       addInvoice,
       updateInvoice,
       sendInvoice,
@@ -17405,6 +17579,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       removeTemplateLine,
       reorderTemplateLine,
       convertEstimateToInvoice,
+      createInvoiceDraw,
       addInvoice,
       updateInvoice,
       sendInvoice,
