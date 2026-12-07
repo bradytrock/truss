@@ -68,11 +68,14 @@ export async function POST(request: Request) {
     jobId?: string | null;
     scheduleEventId?: string | null;
     notes?: string;
+    /** Client-generated UUID for clock-in retries (upsert on primary key). */
     entryId?: string;
+    id?: string;
   } | null;
 
   const action = body?.action;
   const staffId = body?.staffId?.trim() || "";
+  const clientId = (body?.id || body?.entryId || "").trim();
   if (!action || !staffId) {
     return NextResponse.json({ error: "action and staffId are required." }, { status: 400 });
   }
@@ -90,7 +93,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         local: true,
         entry: {
-          id: crypto.randomUUID(),
+          id: clientId || crypto.randomUUID(),
           ...draft,
           createdAt: new Date().toISOString(),
         },
@@ -99,7 +102,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       local: true,
       entry: {
-        id: body?.entryId || crypto.randomUUID(),
+        id: clientId || crypto.randomUUID(),
         staffId,
         jobId: body?.jobId ?? null,
         scheduleEventId: body?.scheduleEventId ?? null,
@@ -133,7 +136,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: missingScheduleDispatchMessage() }, { status: 400 });
     }
     if (openError) return NextResponse.json({ error: openError.message }, { status: 400 });
-    if ((openRows ?? []).length > 0) {
+    const openId = openRows?.[0]?.id as string | undefined;
+    if (openId && (!clientId || openId !== clientId)) {
       return NextResponse.json({ error: "Already clocked in. Clock out first." }, { status: 409 });
     }
     const draft = clockInDraft({
@@ -142,21 +146,28 @@ export async function POST(request: Request) {
       scheduleEventId: body?.scheduleEventId ?? null,
       notes: body?.notes,
     });
+    const row = {
+      ...(clientId ? { id: clientId } : {}),
+      company_id: ctx.companyId,
+      staff_id: draft.staffId,
+      job_id: draft.jobId,
+      schedule_event_id: draft.scheduleEventId,
+      clock_in_at: draft.clockInAt,
+      clock_out_at: null as string | null,
+      notes: draft.notes,
+    };
+    // Client UUID + onConflict id: retries upsert instead of duplicating.
     const { data, error } = await ctx.supabase
       .from("timesheet_entries")
-      .insert({
-        company_id: ctx.companyId,
-        staff_id: draft.staffId,
-        job_id: draft.jobId,
-        schedule_event_id: draft.scheduleEventId,
-        clock_in_at: draft.clockInAt,
-        notes: draft.notes,
-      })
+      .upsert(row, { onConflict: "id" })
       .select("*")
       .single();
     if (error) {
       if (isMissingScheduleDispatch(error)) {
         return NextResponse.json({ error: missingScheduleDispatchMessage() }, { status: 400 });
+      }
+      if ((error.message ?? "").toLowerCase().includes("timesheet_entries_one_open_per_staff")) {
+        return NextResponse.json({ error: "Already clocked in. Clock out first." }, { status: 409 });
       }
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

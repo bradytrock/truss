@@ -42,7 +42,9 @@ export async function postTimesheet(body: {
   jobId?: string | null;
   scheduleEventId?: string | null;
   notes?: string;
+  /** Client UUID for clock-in retries / clock-out target. */
   entryId?: string;
+  id?: string;
 }) {
   const response = await fetch("/api/schedule/timesheets", {
     method: "POST",

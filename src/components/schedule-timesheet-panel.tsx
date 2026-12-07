@@ -104,6 +104,7 @@ export function ScheduleTimesheetPanel() {
       const result = await postTimesheet({
         action: "clock_in",
         staffId,
+        id: crypto.randomUUID(),
         jobId: linkedJobId || null,
         scheduleEventId: suggestion?.id ?? null,
       });

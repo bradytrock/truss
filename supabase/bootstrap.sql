@@ -35392,23 +35392,79 @@ create table if not exists public.timesheet_entries (
   )
 );
 
+comment on table public.timesheet_entries is
+  'Crew clock-in/out punches. Mobile may supply id (UUID) and upsert on conflict so retries do not duplicate.';
+comment on column public.timesheet_entries.id is
+  'Client-generated UUID is allowed. Default gen_random_uuid() only when omitted.';
+comment on column public.timesheet_entries.staff_id is
+  'Seat that is on the clock. Must match current_staff_id() for non-leader writes.';
+comment on column public.timesheet_entries.clock_in_at is
+  'When the punch started.';
+comment on column public.timesheet_entries.clock_out_at is
+  'Null while open. At most one open row per (company_id, staff_id).';
+
 create index if not exists timesheet_entries_company_staff_idx
   on public.timesheet_entries (company_id, staff_id, clock_in_at desc);
 
 create index if not exists timesheet_entries_company_job_idx
   on public.timesheet_entries (company_id, job_id, clock_in_at desc);
 
-create index if not exists timesheet_entries_open_idx
+-- One open punch per seat. Closed rows are unrestricted.
+drop index if exists public.timesheet_entries_open_idx;
+create unique index if not exists timesheet_entries_one_open_per_staff_idx
   on public.timesheet_entries (company_id, staff_id)
   where clock_out_at is null;
 
 alter table public.timesheet_entries enable row level security;
 
+-- Company can read punches (dispatch / office). Writes are own-seat unless leader.
 drop policy if exists "company isolation" on public.timesheet_entries;
-create policy "company isolation" on public.timesheet_entries
-  for all to authenticated
-  using (company_id = public.current_company_id())
-  with check (company_id = public.current_company_id());
+drop policy if exists "read company timesheets" on public.timesheet_entries;
+create policy "read company timesheets" on public.timesheet_entries
+  for select to authenticated
+  using (company_id = public.current_company_id());
+
+drop policy if exists "insert own timesheets" on public.timesheet_entries;
+create policy "insert own timesheets" on public.timesheet_entries
+  for insert to authenticated
+  with check (
+    company_id = public.current_company_id()
+    and (
+      staff_id = public.current_staff_id()
+      or public.current_is_company_leader()
+    )
+  );
+
+drop policy if exists "update own timesheets" on public.timesheet_entries;
+create policy "update own timesheets" on public.timesheet_entries
+  for update to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      staff_id = public.current_staff_id()
+      or public.current_is_company_leader()
+    )
+  )
+  with check (
+    company_id = public.current_company_id()
+    and (
+      staff_id = public.current_staff_id()
+      or public.current_is_company_leader()
+    )
+  );
+
+drop policy if exists "delete own timesheets" on public.timesheet_entries;
+create policy "delete own timesheets" on public.timesheet_entries
+  for delete to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      staff_id = public.current_staff_id()
+      or public.current_is_company_leader()
+    )
+  );
+
+grant select, insert, update, delete on public.timesheet_entries to authenticated;
 
 do $$
 begin
