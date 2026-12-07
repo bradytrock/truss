@@ -26157,7 +26157,7 @@ grant execute on function public.resolve_card_alias(text, text) to anon, authent
 
 notify pgrst, 'reload schema';
 
--- ========== 20261207120000_job_insurance_scope.sql ==========
+-- ========== 20261207210000_job_insurance_scope.sql ==========
 -- Claim scope: carrier estimate line items and claim-linked documents.
 -- Supplements and checks stay in jsonb; lines and docs follow the same shape.
 

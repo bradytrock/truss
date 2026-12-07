@@ -273,7 +273,7 @@ export function missingProjectedMarginMessage() {
 
 export const JOB_INSURANCE_SQL = "supabase/migrations/20260929180000_job_insurance.sql";
 export const JOB_INSURANCE_ADJUSTER_SQL = "supabase/migrations/20260929182000_job_insurance_adjuster.sql";
-export const JOB_INSURANCE_SCOPE_SQL = "supabase/migrations/20261207120000_job_insurance_scope.sql";
+export const JOB_INSURANCE_SCOPE_SQL = "supabase/migrations/20261207210000_job_insurance_scope.sql";
 
 export function isMissingJobInsurance(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
