@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { FileText, PenLine, Ruler, Upload } from "lucide-react";
 import { OrderEagleviewDialog } from "@/components/order-eagleview-dialog";
@@ -222,6 +223,7 @@ export function RoofMeasurementsCard({
   className?: string;
 }) {
   const crm = useCrm();
+  const router = useRouter();
   const uploadRef = useRef<HTMLInputElement>(null);
   const job = crm.jobs.find((item) => item.id === jobId);
   const orders = useMemo(
@@ -323,6 +325,78 @@ export function RoofMeasurementsCard({
     }
   }
 
+  async function applyRoofReport() {
+    if (!targetEstimate) {
+      toast.error("Create an estimate on this job first.");
+      return;
+    }
+    setPending(true);
+    try {
+      const response = await fetch("/api/roof-measure/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId,
+          estimateId: targetEstimate.id,
+          includeWaste,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        error?: string;
+        quantity?: number;
+        updatedLineIds?: string[];
+      } | null;
+      if (!response.ok) {
+        toast.error(data?.error || "Could not apply the roof trace.");
+        return;
+      }
+      const lineCount = data?.updatedLineIds?.length ?? 0;
+      toast.success(
+        lineCount > 1
+          ? `Applied roof measurements to ${lineCount} estimate lines.`
+          : `Applied ${data?.quantity ?? "—"} squares to the estimate.`,
+      );
+      await crm.reload();
+    } catch {
+      toast.error("Could not apply the roof trace.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function seedMaterialOrder(source: "roof_report" | "eagleview") {
+    setPending(true);
+    try {
+      const measured = orders.find(orderIsMeasured);
+      const response = await fetch("/api/roof-measure/material-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId,
+          source,
+          eagleviewOrderId: source === "eagleview" ? measured?.id : undefined,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        error?: string;
+        materialOrderId?: string;
+        lineCount?: number;
+      } | null;
+      if (!response.ok || !data?.materialOrderId) {
+        toast.error(data?.error || "Could not create a material order from measurements.");
+        return;
+      }
+      toast.success(
+        `Material order ready with ${data.lineCount ?? 0} line${(data.lineCount ?? 0) === 1 ? "" : "s"}.`,
+      );
+      router.push(`/material-orders/${data.materialOrderId}`);
+    } catch {
+      toast.error("Could not create a material order from measurements.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   if (!job) return null;
 
   return (
@@ -372,6 +446,44 @@ export function RoofMeasurementsCard({
           disabled={disabled || pending}
         />
       </div>
+
+      {report?.status === "ready" || orders.some(orderIsMeasured) ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {report?.status === "ready" && targetEstimate ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled || pending}
+              onClick={() => void applyRoofReport()}
+            >
+              Apply trace to estimate
+            </Button>
+          ) : null}
+          {report?.status === "ready" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled || pending}
+              onClick={() => void seedMaterialOrder("roof_report")}
+            >
+              Material order from trace
+            </Button>
+          ) : null}
+          {orders.some(orderIsMeasured) ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled || pending}
+              onClick={() => void seedMaterialOrder("eagleview")}
+            >
+              Material order from EagleView
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {showManual ? (
         <div className="mt-3 rounded-[10px] border border-dashed p-3">
