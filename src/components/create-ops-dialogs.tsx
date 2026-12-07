@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { CalendarDays, ClipboardCheck, Flag, Home, MapPin, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -38,8 +38,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { EventLocationField } from "@/components/event-location-field";
 import { guestInviteHint, parseGuestEmails, partitionGuestEmails } from "@/lib/calendar-invite";
 import { useCrm } from "@/lib/crm-store";
+import { eventLocationPlaces, resolveTypedEventLink } from "@/lib/event-location";
 import { localYmd } from "@/lib/format";
 import { LogPaymentDialog } from "@/components/log-financial-dialogs";
 import {
@@ -216,6 +218,7 @@ export function CreateEventDialog({
 }) {
   const {
     jobs,
+    clients,
     opportunities,
     teamMembers,
     user,
@@ -225,6 +228,10 @@ export function CreateEventDialog({
     staff,
     contacts,
   } = useCrm();
+  const locationPlaces = useMemo(
+    () => eventLocationPlaces({ jobs, clients, contacts }),
+    [jobs, clients, contacts],
+  );
   const people = teamMembers.length > 0 ? teamMembers : [user.name].filter(Boolean);
   const defaultAssignee = user.name || people[0] || "";
   const [title, setTitle] = useState("");
@@ -308,7 +315,16 @@ export function CreateEventDialog({
     }
     const committedGuests = commitGuestDraft(guestDraft);
     if (!committedGuests) return;
-    const job = jobs.find((item) => item.id === jobId);
+    let nextLocation = location.trim();
+    let nextJobId = jobId;
+    if (!nextJobId && nextLocation) {
+      const linked = resolveTypedEventLink(nextLocation, locationPlaces);
+      if (linked) {
+        nextJobId = linked.jobId;
+        if (linked.location) nextLocation = linked.location;
+      }
+    }
+    const job = jobs.find((item) => item.id === nextJobId);
     const opportunity = opportunities.find((item) => item.id === opportunityId);
     const assigneeMember = staff.find((member) => member.name === assignee);
     const payload = {
@@ -316,12 +332,12 @@ export function CreateEventDialog({
       kind,
       startsAt: new Date(`${date}T${startTime}:00`).toISOString(),
       endsAt: new Date(`${date}T${endTime}:00`).toISOString(),
-      location,
+      location: nextLocation,
       assignee,
       assigneeStaffId: assigneeMember?.id ?? null,
       teamId: assigneeMember?.teamId ?? null,
       opportunityId: opportunityId || null,
-      jobId: jobId || null,
+      jobId: nextJobId || null,
       clientId: job?.clientId ?? opportunity?.clientId ?? null,
       notes,
       guestEmails: committedGuests,
@@ -424,16 +440,15 @@ export function CreateEventDialog({
           {span ? <p className="-mt-2 text-xs text-muted-foreground">{span}</p> : null}
           <div>
             <QuickLabel htmlFor="evt-loc">Location</QuickLabel>
-            <div className="relative">
-              <MapPin className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                id="evt-loc"
-                className={`${quickFieldClass} pl-9`}
-                value={location}
-                onChange={(formEvent) => setLocation(formEvent.target.value)}
-                placeholder="Jobsite address, trailer or Teams link"
-              />
-            </div>
+            <EventLocationField
+              key={open ? `${event?.id ?? "new"}:${defaultDay ?? ""}:${defaultStart ?? ""}` : "closed"}
+              id="evt-loc"
+              value={location}
+              jobId={jobId}
+              places={locationPlaces}
+              onValueChange={setLocation}
+              onJobIdChange={setJobId}
+            />
           </div>
           <div>
             <QuickLabel>Assignee</QuickLabel>
