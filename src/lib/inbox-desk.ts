@@ -80,7 +80,13 @@ function sameName(left: string | null | undefined, right: string | null | undefi
 export function threadIsMine(
   thread: {
     contact?: { ownerStaffId?: string } | null;
-    job?: { ownerStaffId?: string; salesRep?: string; projectManager?: string; superintendent?: string } | null;
+    job?: {
+      ownerStaffId?: string;
+      salesRep?: string;
+      projectManager?: string;
+      superintendent?: string;
+      assigned?: string[];
+    } | null;
     opportunity?: { ownerStaffId?: string; estimator?: string; assignedTo?: string } | null;
   },
   viewer: { staffId?: string; name?: string },
@@ -93,6 +99,7 @@ export function threadIsMine(
     sameName(thread.job?.salesRep, name) ||
     sameName(thread.job?.projectManager, name) ||
     sameName(thread.job?.superintendent, name) ||
+    (thread.job?.assigned ?? []).some((person) => sameName(person, name)) ||
     sameName(thread.opportunity?.estimator, name) ||
     sameName(thread.opportunity?.assignedTo, name)
   );
