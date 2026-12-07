@@ -11,7 +11,11 @@ export function useStartMaterialOrder() {
   const inflight = useRef(false);
 
   const start = useCallback(
-    async (jobId: string, templateId?: string | null) => {
+    async (
+      jobId: string,
+      templateId?: string | null,
+      estimateId?: string | null,
+    ) => {
       if (inflight.current) return;
       if (!jobId) return;
       inflight.current = true;
@@ -20,6 +24,7 @@ export function useStartMaterialOrder() {
         const order = await crm.addMaterialOrder({
           jobId,
           templateId: templateId || undefined,
+          estimateId: estimateId || undefined,
         });
         router.push(`/material-orders/${order.id}`);
       } catch {

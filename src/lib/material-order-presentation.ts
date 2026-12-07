@@ -85,6 +85,7 @@ export function materialOrderStatusLabel(status: MaterialOrder["status"]) {
   if (status === "sent") return "Sent";
   if (status === "confirmed") return "Confirmed";
   if (status === "delivered") return "Delivered";
+  if (status === "returned") return "Returned";
   return "Draft";
 }
 

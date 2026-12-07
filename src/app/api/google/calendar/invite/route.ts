@@ -98,7 +98,8 @@ export async function POST(request: Request) {
 
   const partition = partitionGuestEmails(guestEmails, roster);
   const outside = partition.outside;
-  const shouldCancel = Boolean(body?.cancel) || outside.length === 0;
+  // Client decides cancel. Empty guest lists still sync field events to Google.
+  const shouldCancel = Boolean(body?.cancel);
 
   if (shouldCancel && !googleEventId) {
     return inviteResponse({

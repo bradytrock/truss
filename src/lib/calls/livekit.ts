@@ -1,7 +1,14 @@
 import { AccessToken, LiveKitAPI, type SipDispatchRuleIndividual } from "livekit-server-sdk";
 import { SIPMediaEncryption, SIPTransport } from "@livekit/protocol";
 import { toE164 } from "../phone.ts";
-import { isSipTrunkNumberConflict, pickDispatchRuleForTrunk, pickTrunkForNumber } from "./trunks.ts";
+import {
+  conflictingSipTrunkId,
+  isSipTrunkNumberConflict,
+  pickDispatchRuleForTrunk,
+  pickTrunkForNumber,
+  savedTrunkOwnsNumber,
+  trunkErrorText,
+} from "./trunks.ts";
 
 export const PHOTON_SIP_HOST = "sip.spectrum.photon.codes";
 export const PHOTON_SIP_TLS_PORT = 5061;
@@ -93,7 +100,8 @@ export async function ensurePhotonOutboundTrunk(options: {
     const trunks = await api.sip.listSipOutboundTrunk({
       trunkIds: [options.existingTrunkId],
     });
-    if (trunks[0]) return trunks[0];
+    const current = trunks.find((trunk) => trunk?.sipTrunkId === options.existingTrunkId);
+    if (current && savedTrunkOwnsNumber(current, number)) return current;
   }
 
   const listed = await api.sip.listSipOutboundTrunk();
@@ -115,6 +123,12 @@ export async function ensurePhotonOutboundTrunk(options: {
     );
   } catch (error) {
     if (!isSipTrunkNumberConflict(error)) throw error;
+    const conflictId = conflictingSipTrunkId(trunkErrorText(error));
+    if (conflictId) {
+      const byId = await api.sip.listSipOutboundTrunk({ trunkIds: [conflictId] });
+      const owned = pickTrunkForNumber(byId, number);
+      if (owned) return owned;
+    }
     const again = await api.sip.listSipOutboundTrunk();
     const recovered = pickTrunkForNumber(again, number, options.existingTrunkId);
     if (recovered) return recovered;
@@ -135,7 +149,8 @@ export async function ensurePhotonInboundTrunk(options: {
     const trunks = await api.sip.listSipInboundTrunk({
       trunkIds: [options.existingTrunkId],
     });
-    if (trunks[0]) return trunks[0];
+    const current = trunks.find((trunk) => trunk?.sipTrunkId === options.existingTrunkId);
+    if (current && savedTrunkOwnsNumber(current, number)) return current;
   }
 
   const listed = await api.sip.listSipInboundTrunk();
@@ -150,6 +165,12 @@ export async function ensurePhotonInboundTrunk(options: {
     });
   } catch (error) {
     if (!isSipTrunkNumberConflict(error)) throw error;
+    const conflictId = conflictingSipTrunkId(trunkErrorText(error));
+    if (conflictId) {
+      const byId = await api.sip.listSipInboundTrunk({ trunkIds: [conflictId] });
+      const owned = pickTrunkForNumber(byId, number);
+      if (owned) return owned;
+    }
     const again = await api.sip.listSipInboundTrunk();
     const recovered = pickTrunkForNumber(again, number, options.existingTrunkId);
     if (recovered) return recovered;

@@ -29,7 +29,9 @@ import type { HomeDeskModel } from "@/lib/home-desk";
 import {
   cassioBrief,
   chaseSummary,
+  crewScheduleModel,
   hotSignals,
+  inspectionsDue,
   proposalsToChase,
   unscheduledJobs,
   type HomeContact,
@@ -53,6 +55,7 @@ import type {
   Opportunity,
   ScheduleEvent,
   StaffMember,
+  Team,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -69,6 +72,8 @@ export type HomeWidgetData = {
   jobs: Job[];
   opportunities: Opportunity[];
   events: ScheduleEvent[];
+  teams: Team[];
+  staff: StaffMember[];
   estimates: Estimate[];
   lines: EstimateLine[];
   signatureEvents: EstimateSignatureEvent[];
@@ -146,8 +151,8 @@ export const WIDGET_HREF: Partial<Record<HomeWidgetId, { label: string; href: st
   thisWeek: { label: "Open calendar", href: "/calendar" },
   todayAgenda: { label: "Open calendar", href: "/calendar" },
   unscheduled: { label: "Open jobs", href: "/jobs" },
-  crewSchedule: { label: "Open calendar", href: "/calendar" },
-  inspectionsDue: { label: "Open calendar", href: "/calendar" },
+  crewSchedule: { label: "Open schedule", href: "/schedule" },
+  inspectionsDue: { label: "Open schedule", href: "/schedule" },
   needsYou: { label: "All tasks", href: "/tasks" },
   monthPacing: { label: "Open reports", href: "/reports" },
   proposalsToChase: { label: "Open proposals", href: "/estimates" },
@@ -199,6 +204,10 @@ export function HomeWidget({
       );
     case "unscheduled":
       return <UnscheduledWidget data={data} size={size} menu={menu} />;
+    case "crewSchedule":
+      return <CrewScheduleWidget data={data} size={size} menu={menu} />;
+    case "inspectionsDue":
+      return <InspectionsDueWidget data={data} size={size} menu={menu} />;
     case "needsYou":
       return (
         <WidgetFrame title="Needs you today" meta={`${data.desk.counts.all} item${data.desk.counts.all === 1 ? "" : "s"}`} menu={menu}>
@@ -399,6 +408,100 @@ function WeekChip({ chip }: { chip: HomeWeekChip }) {
         {[chip.title, chip.who].filter(Boolean).join(" · ")}
       </span>
     </Link>
+  );
+}
+
+/* ---------- Crew schedule ---------- */
+
+function CrewScheduleWidget({ data, size, menu }: { data: HomeWidgetData; size: HomeWidgetSize; menu?: ReactNode }) {
+  const model = useMemo(
+    () =>
+      crewScheduleModel({
+        teams: data.teams,
+        staff: data.staff,
+        events: data.events,
+        now: data.now,
+      }),
+    [data.events, data.now, data.staff, data.teams],
+  );
+  const listed = size === "S" ? model.rows.slice(0, 3) : model.rows.slice(0, 8);
+  return (
+    <WidgetFrame
+      title="Crew schedule"
+      meta={model.rows.length ? `${model.rows.length} crew${model.rows.length === 1 ? "" : "s"}` : undefined}
+      controls={<HeaderLink href="/schedule">Schedule</HeaderLink>}
+      menu={menu}
+    >
+      <div className="px-5 pb-4">
+        <p className="text-[13px] leading-relaxed text-muted-foreground">{model.summary}</p>
+      </div>
+      {listed.length > 0 ? (
+        <ul className="border-t border-black/5">
+          {listed.map((row) => (
+            <li key={row.key} className="flex items-center gap-3 border-t border-black/5 px-5 py-2.5 first:border-t-0">
+              <div className="min-w-0 flex-1">
+                <Link href={row.href} className="block truncate text-[13.5px] font-semibold text-foreground hover:underline">
+                  {row.label}
+                </Link>
+                <p className="truncate text-[12px] text-muted-foreground">
+                  {row.scheduledHours}h / {row.capacityHours}h
+                  {row.overloadedDays
+                    ? ` · ${row.overloadedDays} overloaded day${row.overloadedDays === 1 ? "" : "s"}`
+                    : ` · ${row.openSlots} open`}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </WidgetFrame>
+  );
+}
+
+/* ---------- Inspections due ---------- */
+
+function InspectionsDueWidget({ data, size, menu }: { data: HomeWidgetData; size: HomeWidgetSize; menu?: ReactNode }) {
+  const model = useMemo(
+    () =>
+      inspectionsDue({
+        now: data.now,
+        jobs: data.jobs,
+        events: data.events,
+        customerName: data.customerName,
+      }),
+    [data.customerName, data.events, data.jobs, data.now],
+  );
+  const listed = size === "S" ? model.jobs.slice(0, 4) : model.jobs.slice(0, 8);
+  return (
+    <WidgetFrame
+      title="Inspections due"
+      meta={model.jobs.length ? `${model.jobs.length}` : undefined}
+      controls={<HeaderLink href="/schedule">Schedule</HeaderLink>}
+      menu={menu}
+    >
+      <div className="px-5 pb-4">
+        <p className="text-[13px] leading-relaxed text-muted-foreground">{model.summary}</p>
+      </div>
+      {listed.length > 0 ? (
+        <ul className="border-t border-black/5">
+          {listed.map((job) => (
+            <li key={job.id} className="flex items-center gap-3 border-t border-black/5 px-5 py-2.5 first:border-t-0">
+              <div className="min-w-0 flex-1">
+                <Link href={job.href} className="block truncate text-[13.5px] font-semibold text-foreground hover:underline">
+                  {job.title}
+                </Link>
+                <p className="truncate text-[12px] text-muted-foreground">
+                  {[job.code, job.place].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <Link href="/schedule" className={ghostButton}>
+                Book
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </WidgetFrame>
   );
 }
 

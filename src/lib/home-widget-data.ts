@@ -4,7 +4,8 @@ import type { HomeDeskModel } from "@/lib/home-desk";
 import { dedupeJobsByOpportunity, isDeletedJob, jobAddress, jobRecordHref } from "@/lib/job-record";
 import { messagesHref } from "@/lib/job-messages";
 import { marketForEstimate } from "@/lib/market";
-import type { Estimate, EstimateLine, EstimateSignatureEvent, Job, Opportunity, ScheduleEvent } from "@/lib/types";
+import { buildCrewWeekSummary } from "@/lib/schedule-dispatch";
+import type { Estimate, EstimateLine, EstimateSignatureEvent, Job, Opportunity, ScheduleEvent, StaffMember, Team } from "@/lib/types";
 
 export type HomeContact = { id: string; name: string; phone: string };
 
@@ -227,6 +228,94 @@ export function unscheduledJobs(input: {
       href: jobRecordHref(job.id),
     })),
   };
+}
+
+/* ---------- Crew schedule ---------- */
+
+export type CrewScheduleRow = {
+  key: string;
+  label: string;
+  scheduledHours: number;
+  capacityHours: number;
+  overloadedDays: number;
+  openSlots: number;
+  href: string;
+};
+
+export function crewScheduleModel(input: {
+  teams: Team[];
+  staff: StaffMember[];
+  events: ScheduleEvent[];
+  now?: Date;
+}): { summary: string; rows: CrewScheduleRow[] } {
+  const rows = buildCrewWeekSummary({
+    teams: input.teams,
+    staff: input.staff,
+    events: input.events,
+    anchor: input.now ?? new Date(),
+  })
+    .filter((row) => row.lane.key !== "unassigned" || row.scheduledHours > 0)
+    .map((row) => ({
+      key: row.lane.key,
+      label: row.lane.label,
+      scheduledHours: row.scheduledHours,
+      capacityHours: row.capacityHours,
+      overloadedDays: row.overloadedDays,
+      openSlots: row.openSlots,
+      href: "/schedule",
+    }));
+  const overloaded = rows.filter((row) => row.overloadedDays > 0).length;
+  const open = rows.reduce((sum, row) => sum + row.openSlots, 0);
+  const summary =
+    rows.length === 0
+      ? "Add crews in Settings to see capacity on the dispatch board."
+      : overloaded > 0
+        ? `${overloaded} crew${overloaded === 1 ? "" : "s"} over capacity this week · ${open} open day slot${open === 1 ? "" : "s"}.`
+        : `${open} open crew-day slot${open === 1 ? "" : "s"} this week.`;
+  return { summary, rows };
+}
+
+/* ---------- Inspections due ---------- */
+
+export type InspectionDueRow = {
+  id: string;
+  title: string;
+  code: string;
+  place: string;
+  href: string;
+};
+
+export function inspectionsDue(input: {
+  now?: Date;
+  jobs: Job[];
+  events: ScheduleEvent[];
+  customerName: (job: Job) => string;
+}): { summary: string; jobs: InspectionDueRow[] } {
+  const now = input.now ?? new Date();
+  const since = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const booked = new Set<string>();
+  for (const event of input.events) {
+    if (!event.jobId || event.kind !== "inspection") continue;
+    const start = Date.parse(event.startsAt);
+    if (Number.isFinite(start) && start >= since) booked.add(event.jobId);
+  }
+  const jobs = dedupeJobsByOpportunity(input.jobs)
+    .filter((job) => !isDeletedJob(job))
+    .filter((job) => job.status === "precon" || job.status === "in_progress" || job.status === "punch")
+    .filter((job) => !booked.has(job.id))
+    .slice(0, 12)
+    .map((job) => ({
+      id: job.id,
+      title: input.customerName(job) || job.name || job.code,
+      code: job.code,
+      place: jobAddress(job) || job.location,
+      href: jobRecordHref(job.id),
+    }));
+  const summary =
+    jobs.length === 0
+      ? "Every active job already has an inspection booked from today on."
+      : `${jobs.length} job${jobs.length === 1 ? "" : "s"} still need an inspection on the calendar.`;
+  return { summary, jobs };
 }
 
 /* ---------- Cassio brief ---------- */

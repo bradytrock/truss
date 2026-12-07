@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { formatPropertyAddress, parseAttomProperty, samplePropertyRecord } from "./property-records-server.ts";
+import {
+  formatPropertyAddress,
+  parseAttomProperty,
+  propertyRecordsMode,
+  propertyRecordsSampleAllowed,
+  samplePropertyRecord,
+} from "./property-records-server.ts";
 
 const address = { street: "1420 Elm St", city: "Denver", state: "CO", postalCode: "80205" };
 assert.equal(formatPropertyAddress(address), "1420 Elm St, Denver, CO 80205");
@@ -82,5 +88,11 @@ const trust = parseAttomProperty(
   address,
 );
 assert.equal(trust?.vesting, "Trust");
+
+// Production default: no silent sample fallback.
+assert.equal(propertyRecordsSampleAllowed(), Boolean(process.env.PAY_AT_CLOSE_ALLOW_SAMPLE?.trim()));
+if (!process.env.ATTOM_API_KEY?.trim() && !process.env.PAY_AT_CLOSE_ALLOW_SAMPLE?.trim()) {
+  assert.equal(propertyRecordsMode(), "unavailable");
+}
 
 console.log("property-records.test.ts ok");

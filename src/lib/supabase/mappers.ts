@@ -40,6 +40,8 @@ import {
   isClaimPeril,
   isClaimStatus,
   parseChecks,
+  parseDocuments,
+  parseLineItems,
   parseSupplements,
   type JobInsurance,
 } from "@/lib/insurance";
@@ -968,6 +970,16 @@ export function estimateLinePatch(patch: Partial<EstimateLine>) {
 }
 
 export function mapInvoice(row: InvoiceRow): Invoice {
+  const drawKind =
+    "draw_kind" in row && typeof (row as { draw_kind?: unknown }).draw_kind === "string"
+      ? ((row as { draw_kind: string }).draw_kind ?? "")
+      : "";
+  const drawIndexRaw =
+    "draw_index" in row ? (row as { draw_index?: number | null }).draw_index : null;
+  const clientRequestId =
+    "client_request_id" in row
+      ? ((row as { client_request_id?: string | null }).client_request_id ?? null)
+      : null;
   return {
     id: row.id,
     number: row.number,
@@ -983,6 +995,9 @@ export function mapInvoice(row: InvoiceRow): Invoice {
     shareToken: row.share_token?.trim() || "",
     qbStatus: parseQbStatus(row.qb_status),
     archivedAt: "archived_at" in row ? ((row.archived_at as string | null | undefined) ?? null) : null,
+    drawKind,
+    drawIndex: drawIndexRaw == null ? null : Number(drawIndexRaw),
+    clientRequestId,
   };
 }
 
@@ -1234,6 +1249,8 @@ export function mapJobInsurance(row: Database["public"]["Tables"]["job_insurance
     adjusterEmail: row.adjuster_email ?? "",
     adjusterPhone: storedPhone(row.adjuster_phone),
     notes: row.notes,
+    lineItems: parseLineItems(row.line_items),
+    documents: parseDocuments(row.documents),
     supplements: parseSupplements(row.supplements),
     checks: parseChecks(row.checks),
     updatedAt: row.updated_at,
@@ -1450,6 +1467,8 @@ export function mapScheduleEvent(row: EventRow): ScheduleEvent {
     endsAt: row.ends_at,
     location: row.location,
     assignee: row.assignee,
+    assigneeStaffId: "assignee_staff_id" in row ? (row.assignee_staff_id ?? null) : null,
+    teamId: "team_id" in row ? (row.team_id ?? null) : null,
     opportunityId: row.opportunity_id,
     jobId: row.job_id,
     clientId: row.client_id,
@@ -1459,6 +1478,28 @@ export function mapScheduleEvent(row: EventRow): ScheduleEvent {
       : [],
     googleEventId: row.google_event_id ?? "",
     googleOrganizerStaffId: row.google_organizer_staff_id ?? null,
+    reminderHoursBefore:
+      "reminder_hours_before" in row && typeof row.reminder_hours_before === "number"
+        ? row.reminder_hours_before
+        : 24,
+    customerRemindedAt:
+      "customer_reminded_at" in row ? (row.customer_reminded_at ?? null) : null,
+    syncToGoogle: "sync_to_google" in row ? Boolean(row.sync_to_google) : false,
+  };
+}
+
+type TimesheetRow = Database["public"]["Tables"]["timesheet_entries"]["Row"];
+
+export function mapTimesheetEntry(row: TimesheetRow) {
+  return {
+    id: row.id,
+    staffId: row.staff_id,
+    jobId: row.job_id,
+    scheduleEventId: row.schedule_event_id,
+    clockInAt: row.clock_in_at,
+    clockOutAt: row.clock_out_at,
+    notes: row.notes ?? "",
+    createdAt: row.created_at,
   };
 }
 
@@ -1773,6 +1814,10 @@ export function mapMaterialOrder(row: MaterialOrderRow): MaterialOrder {
     on_calendar?: boolean;
     quick_notes?: string;
     sent_at?: string | null;
+    estimate_id?: string | null;
+    confirmed_at?: string | null;
+    delivered_at?: string | null;
+    returned_at?: string | null;
     branch?: string;
     account_number?: string;
   };
@@ -1780,6 +1825,7 @@ export function mapMaterialOrder(row: MaterialOrderRow): MaterialOrder {
     id: row.id,
     number: row.number,
     jobId: row.job_id,
+    estimateId: extra.estimate_id ?? null,
     vendor: row.vendor,
     notes: row.notes,
     neededBy: row.needed_by,
@@ -1792,17 +1838,25 @@ export function mapMaterialOrder(row: MaterialOrderRow): MaterialOrder {
     onCalendar: extra.on_calendar !== false,
     quickNotes: parseQuickNotes(extra.quick_notes),
     sentAt: extra.sent_at ?? null,
+    confirmedAt: extra.confirmed_at ?? null,
+    deliveredAt: extra.delivered_at ?? null,
+    returnedAt: extra.returned_at ?? null,
     branch: extra.branch ?? "",
     accountNumber: extra.account_number ?? "",
   });
 }
 
-export function materialOrderInsert(order: MaterialOrder, companyId: string) {
-  return {
+/** Insert payload. Omit `number` when the DB trigger assigns it; pass `includeNumber` only for legacy schemas. */
+export function materialOrderInsert(
+  order: MaterialOrder,
+  companyId: string,
+  options?: { includeNumber?: boolean },
+) {
+  const row: Database["public"]["Tables"]["material_orders"]["Insert"] = {
     id: order.id,
     company_id: companyId,
-    number: order.number,
     job_id: order.jobId,
+    estimate_id: order.estimateId,
     vendor: order.vendor,
     notes: order.notes,
     needed_by: order.neededBy,
@@ -1813,22 +1867,46 @@ export function materialOrderInsert(order: MaterialOrder, companyId: string) {
     on_calendar: order.onCalendar,
     quick_notes: serializeQuickNotes(order.quickNotes),
     sent_at: order.sentAt,
+    confirmed_at: order.confirmedAt,
+    delivered_at: order.deliveredAt,
+    returned_at: order.returnedAt,
     branch: order.branch,
     account_number: order.accountNumber,
   };
+  if (options?.includeNumber) row.number = order.number;
+  return row;
 }
 
-export function materialOrderLegacyInsert(order: MaterialOrder, companyId: string) {
-  return {
+/** Workflow insert without estimate / lifecycle timestamps (pre-20261207 schema). */
+export function materialOrderWorkflowInsert(
+  order: MaterialOrder,
+  companyId: string,
+  options?: { includeNumber?: boolean },
+) {
+  const row = materialOrderInsert(order, companyId, options);
+  delete (row as { estimate_id?: string | null }).estimate_id;
+  delete (row as { confirmed_at?: string | null }).confirmed_at;
+  delete (row as { delivered_at?: string | null }).delivered_at;
+  delete (row as { returned_at?: string | null }).returned_at;
+  return row;
+}
+
+export function materialOrderLegacyInsert(
+  order: MaterialOrder,
+  companyId: string,
+  options?: { includeNumber?: boolean },
+) {
+  const row: Database["public"]["Tables"]["material_orders"]["Insert"] = {
     id: order.id,
     company_id: companyId,
-    number: order.number,
     job_id: order.jobId,
     vendor: order.vendor,
     notes: order.notes,
     needed_by: order.neededBy,
     created_by: order.createdBy,
   };
+  if (options?.includeNumber !== false) row.number = order.number;
+  return row;
 }
 
 export function materialOrderPatch(patch: Partial<MaterialOrder>) {
@@ -1837,16 +1915,27 @@ export function materialOrderPatch(patch: Partial<MaterialOrder>) {
   if (patch.notes !== undefined) row.notes = patch.notes;
   if (patch.neededBy !== undefined) row.needed_by = patch.neededBy;
   if (patch.archivedAt !== undefined) row.archived_at = patch.archivedAt;
+  if (patch.estimateId !== undefined) row.estimate_id = patch.estimateId;
   if (patch.status !== undefined) row.status = patch.status;
   if (patch.fulfillment !== undefined) row.fulfillment = patch.fulfillment;
   if (patch.window !== undefined) row.delivery_window = patch.window;
   if (patch.onCalendar !== undefined) row.on_calendar = patch.onCalendar;
   if (patch.quickNotes !== undefined) row.quick_notes = serializeQuickNotes(patch.quickNotes);
   if (patch.sentAt !== undefined) row.sent_at = patch.sentAt;
+  if (patch.confirmedAt !== undefined) row.confirmed_at = patch.confirmedAt;
+  if (patch.deliveredAt !== undefined) row.delivered_at = patch.deliveredAt;
+  if (patch.returnedAt !== undefined) row.returned_at = patch.returnedAt;
   if (patch.branch !== undefined) row.branch = patch.branch;
   if (patch.accountNumber !== undefined) row.account_number = patch.accountNumber;
   return row;
 }
+
+const MATERIAL_ORDER_LIFECYCLE_COLUMNS = [
+  "estimate_id",
+  "confirmed_at",
+  "delivered_at",
+  "returned_at",
+] as const;
 
 const MATERIAL_ORDER_WORKFLOW_COLUMNS = [
   "status",
@@ -1857,7 +1946,14 @@ const MATERIAL_ORDER_WORKFLOW_COLUMNS = [
   "sent_at",
   "branch",
   "account_number",
+  ...MATERIAL_ORDER_LIFECYCLE_COLUMNS,
 ] as const;
+
+export function materialOrderWorkflowPatch(patch: Partial<MaterialOrder>) {
+  const row = materialOrderPatch(patch);
+  for (const column of MATERIAL_ORDER_LIFECYCLE_COLUMNS) delete row[column];
+  return row;
+}
 
 export function materialOrderLegacyPatch(patch: Partial<MaterialOrder>) {
   const row = materialOrderPatch(patch);

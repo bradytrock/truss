@@ -273,6 +273,7 @@ export function missingProjectedMarginMessage() {
 
 export const JOB_INSURANCE_SQL = "supabase/migrations/20260929180000_job_insurance.sql";
 export const JOB_INSURANCE_ADJUSTER_SQL = "supabase/migrations/20260929182000_job_insurance_adjuster.sql";
+export const JOB_INSURANCE_SCOPE_SQL = "supabase/migrations/20261207210000_job_insurance_scope.sql";
 
 export function isMissingJobInsurance(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
@@ -282,12 +283,14 @@ export function isMissingJobInsurance(error: { message?: string; code?: string }
     error.code === "PGRST205" ||
     message.includes("schema cache") ||
     message.includes("Could not find the") ||
-    message.includes("job_insurance")
+    message.includes("job_insurance") ||
+    message.includes("line_items") ||
+    message.includes("documents")
   );
 }
 
 export function missingJobInsuranceMessage() {
-  return `Saved in this browser. Run ${JOB_INSURANCE_SQL}, then ${JOB_INSURANCE_ADJUSTER_SQL}, in the SQL editor so the claim and its adjuster stay on the job.`;
+  return `Saved in this browser. Run ${JOB_INSURANCE_SQL}, then ${JOB_INSURANCE_ADJUSTER_SQL}, then ${JOB_INSURANCE_SCOPE_SQL}, in the SQL editor so the claim, adjuster, scope lines, and documents stay on the job.`;
 }
 
 export const JOB_PAY_AT_CLOSE_SQL = "supabase/migrations/20261122120000_job_pay_at_close.sql";
@@ -940,6 +943,35 @@ export function missingQbwcMessage() {
   return `Run ${QBWC_SQL} in the SQL editor (or a fresh bootstrap) so the Web Connector can sign in and post invoices. Expenses and payments also need ${QBWC_EXPENSES_SQL}. Job expenses posting onto Customer:Job need ${QBWC_EXPENSE_JOB_SQL}. Bills on the numbered chart accounts (not a stray expense account) need ${QBWC_JOB_BILL_SQL}. If a job parent is already a vendor, run ${QBWC_CUSTOMER_ALIAS_SQL} so the connector can create a customer and hang the job under it. Expense vendor dropdowns need ${QBWC_VENDORS_SQL} so the connector can pull the vendor list from QuickBooks.`;
 }
 
+export const QBO_SQL = "supabase/migrations/20261207120000_qbo_online.sql";
+
+export function isMissingQbo(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  const code = (error.code ?? "").toLowerCase();
+  const mentions =
+    message.includes("qbo_connections") ||
+    message.includes("qbo_tokens") ||
+    message.includes("qbo_entity_maps") ||
+    message.includes("save_qbo_tokens") ||
+    message.includes("qbo_credentials") ||
+    message.includes("disconnect_qbo") ||
+    message.includes("upsert_qbo_entity_map");
+  return (
+    mentions &&
+    (code === "pgrst202" ||
+      code === "pgrst205" ||
+      code === "42p01" ||
+      message.includes("schema cache") ||
+      message.includes("could not find the") ||
+      message.includes("does not exist"))
+  );
+}
+
+export function missingQboMessage() {
+  return `Run ${QBO_SQL} in the SQL editor (or a fresh bootstrap) so QuickBooks Online can store OAuth tokens and entity maps. Host still needs INTUIT_CLIENT_ID and INTUIT_CLIENT_SECRET.`;
+}
+
 export const MATERIAL_ORDERS_SQL = "supabase/migrations/20260828120000_material_orders.sql";
 
 export function isMissingMaterialOrders(error: { message?: string; code?: string } | null | undefined) {
@@ -961,6 +993,52 @@ export function missingMaterialOrdersMessage() {
 }
 
 export const MATERIAL_ORDER_WORKFLOW_SQL = "supabase/migrations/20261109180000_material_order_workflow.sql";
+export const MATERIAL_ORDER_LIFECYCLE_SQL = "supabase/migrations/20261207213000_material_order_lifecycle.sql";
+export const MATERIAL_ORDER_NUMBERS_SQL = "supabase/migrations/20261207215000_material_order_numbers.sql";
+
+export function isMissingMaterialOrderNumberTrigger(
+  error: { message?: string; code?: string } | null | undefined,
+) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  const code = (error.code ?? "").toLowerCase();
+  if (code === "23502" && message.includes("number")) return true;
+  if (message.includes("material_orders") && message.includes("number") && message.includes("null")) {
+    return true;
+  }
+  if (message.includes("assign_material_order_number") || message.includes("material_order_counters")) {
+    return message.includes("does not exist") || message.includes("schema cache") || message.includes("function");
+  }
+  return false;
+}
+
+export function missingMaterialOrderNumberTriggerMessage() {
+  return `Saved with a browser-built number. Run ${MATERIAL_ORDER_NUMBERS_SQL} in the SQL editor so material order numbers are assigned once for web and mobile.`;
+}
+
+export function isMaterialOrderIdConflict(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const code = (error.code ?? "").toLowerCase();
+  const message = (error.message ?? "").toLowerCase();
+  return (
+    code === "23505" &&
+    (message.includes("material_orders_pkey") ||
+      message.includes("(id)") ||
+      (message.includes("material_orders") && message.includes("id")))
+  );
+}
+
+export function isMissingMaterialOrderLifecycle(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  const specific = ["estimate_id", "confirmed_at", "delivered_at", "returned_at"];
+  if (!specific.some((column) => message.includes(column))) return false;
+  return message.includes("schema cache") || message.includes("column") || message.includes("material_orders");
+}
+
+export function missingMaterialOrderLifecycleMessage() {
+  return `Saved in this browser. Run ${MATERIAL_ORDER_LIFECYCLE_SQL} in the SQL editor so material orders keep estimate links and confirmed / delivered / returned times.`;
+}
 
 export function isMissingMaterialOrderWorkflow(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
@@ -1535,7 +1613,29 @@ export function missingScheduleGuestInvitesMessage() {
   return `Saved in this browser. Run ${SCHEDULE_GUEST_INVITES_SQL} in the SQL editor so guest emails and Google Calendar invites persist.`;
 }
 
+export const SCHEDULE_DISPATCH_SQL = "supabase/migrations/20261207010000_schedule_dispatch.sql";
+
+export function isMissingScheduleDispatch(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  return (
+    message.includes("assignee_staff_id") ||
+    message.includes("team_id") ||
+    message.includes("reminder_hours_before") ||
+    message.includes("customer_reminded_at") ||
+    message.includes("sync_to_google") ||
+    message.includes("timesheet_entries") ||
+    (message.includes("event_kind") && message.includes("repair"))
+  );
+}
+
+export function missingScheduleDispatchMessage() {
+  return `Saved in this browser. Run ${SCHEDULE_DISPATCH_SQL} in the SQL editor for crew dispatch, reminders, timesheets, and Google sync fields.`;
+}
+
 export const CALLING_SQL = "supabase/migrations/20261001180000_calling.sql";
+export const CALLING_COMPLIANCE_SQL =
+  "supabase/migrations/20261207211000_calling_compliance_recordings.sql";
 
 export function isMissingCalling(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
@@ -1549,6 +1649,7 @@ export function isMissingCalling(error: { message?: string; code?: string } | nu
     message.includes("call_sessions") ||
     message.includes("call_legs") ||
     message.includes("calling_company_") ||
+    message.includes("calling_cancel_leg") ||
     message.includes("calling_");
   return (
     (code === "pgrst205" && mentions) ||
@@ -1561,7 +1662,7 @@ export function isMissingCalling(error: { message?: string; code?: string } | nu
 }
 
 export function missingCallingMessage() {
-  return `Run ${CALLING_SQL} in the SQL editor so Photon + LiveKit calling tables and RPCs exist.`;
+  return `Run ${CALLING_SQL} (and ${CALLING_COMPLIANCE_SQL} for consent/recording fields) in the SQL editor so Photon + LiveKit calling tables and RPCs exist.`;
 }
 
 export const CASSIO_LINE_SQL = "supabase/migrations/20261117170000_cassio_zerosettle_lines.sql";

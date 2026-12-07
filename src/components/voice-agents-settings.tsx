@@ -163,10 +163,17 @@ export function VoiceAgentsSettings({ staff }: { staff: StaffMember[] }) {
           <CardTitle>Voice agents</CardTitle>
           <CardDescription>
             One ElevenLabs agent per project manager. Missed calls on their number log on the matching
-            job or open a phone-seed lead. The agent never texts homeowners — only the owning PM.
+            job or open a phone-seed lead. The agent never texts homeowners — only the owning PM. Queue
+            no-answer fallback under Calling can forward here as the office voicemail / intake path.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
+          <p className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
+            Needed from Brady / ops: an ElevenLabs agent id per PM, that agent&apos;s inbound phone
+            number, and webhook tools pointed at the URLs below with{" "}
+            <code className="font-mono text-xs">Authorization: Bearer &lt;token&gt;</code>. Staff SMS
+            uses Settings → Photon; no extra ElevenLabs API key is stored in Truss.
+          </p>
           {loading ? <p className="text-sm text-muted-foreground">Loading voice agents…</p> : null}
           {people.map((member) => {
             const agent = byStaff.get(member.id);

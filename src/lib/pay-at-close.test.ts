@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   assumedRateForYear,
   buildPayAtCloseReport,
+  canApprovePayAtCloseRecord,
   decidePayAtClose,
   effectiveLiens,
   emptyJobPayAtClose,
@@ -19,6 +20,7 @@ import {
   parsePropertyRecord,
   parseReport,
   payAtCloseActivityNote,
+  payAtCloseApprovalBlockers,
   payAtCloseAwaitingApproval,
   payAtCloseExposure,
   payAtCloseStatusChoices,
@@ -52,7 +54,8 @@ import {
   type PropertyRecord,
 } from "./pay-at-close.ts";
 import { emptyHomeownerAnswers, homeownerAnswersFromRecord, homeownerSubmission, normalizeZip } from "./pay-at-close-homeowner.ts";
-import { displayShareLink, isApplicationToken, messageCarriesLink, newApplicationToken, sharePath, shareUrlAllowed } from "./share-link.ts";
+import { APPLICATION_TOKEN_LENGTH, displayShareLink, isApplicationToken, messageCarriesLink, newApplicationToken, sharePath, shareUrlAllowed } from "./share-link.ts";
+import { rateLimit, resetRateLimits } from "./share-rate-limit.ts";
 
 const today = new Date("2026-11-22T12:00:00Z");
 
@@ -226,11 +229,11 @@ const bk = { ...property, distress: { ...property.distress, bankruptcy: true } }
 const bkFlags = riskFlags({ record, property: bk, waterfall, state: "CO", today });
 assert.equal(recommend(waterfall, bkFlags), "decline");
 
-// Notice of default is high severity and sends the deal to review, not auto-decline.
+// Notice of default is a hard decline — lender arrears sit ahead of us.
 const nod = { ...property, distress: { ...property.distress, noticeOfDefault: true, preForeclosureDate: "2026-09-01" } };
 const nodFlags = riskFlags({ record, property: nod, waterfall, state: "CO", today });
 assert.equal(nodFlags[0]?.code, "notice_of_default");
-assert.equal(recommend(waterfall, nodFlags), "review");
+assert.equal(recommend(waterfall, nodFlags), "decline");
 
 // Timing flags.
 const lateFlags = riskFlags({ record: { ...record, expectedCloseDate: "2026-10-01" }, property, waterfall, state: "CO", today });
@@ -331,16 +334,35 @@ assert.equal(payAtCloseActivityNote(undefined, request), "Requested pay at close
 // Before a decision the plain status menu offers neither approve/decline nor work statuses.
 assert.deepEqual(payAtCloseStatusChoices(request), ["screening", "fell_through"]);
 
-const approved = decidePayAtClose(request, "approved", admin, "  Collect a $2,000 deposit. ", today);
+// Approve requires a live (non-sample) property review and a finished interview.
+assert.ok(payAtCloseApprovalBlockers(request).length > 0);
+assert.equal(canApprovePayAtCloseRecord(request), false);
+assert.throws(() => decidePayAtClose(request, "approved", admin, "", today), /property review|interview|sample|live/i);
+
+const readyToApprove: JobPayAtClose = {
+  ...record,
+  id: request.id,
+  jobId: request.jobId,
+  status: "screening",
+  contractValue: 22_000,
+  property,
+  report,
+  requestedBy: request.requestedBy,
+  requestedByName: request.requestedByName,
+  requestedAt: request.requestedAt,
+};
+assert.equal(canApprovePayAtCloseRecord(readyToApprove), true);
+const approved = decidePayAtClose(readyToApprove, "approved", admin, "  Collect a $2,000 deposit. ", today);
 assert.equal(approved.status, "approved");
 assert.equal(approved.decidedBy, "staff_admin");
 assert.equal(approved.decidedByName, "Brady Admin");
 assert.equal(approved.decidedAt, today.toISOString());
 assert.equal(approved.decisionNote, "Collect a $2,000 deposit.");
 assert.ok(!payAtCloseAwaitingApproval(approved));
-assert.equal(payAtCloseActivityNote(request, approved), "Pay at close approved by Brady Admin. Collect a $2,000 deposit.");
+assert.ok(payAtCloseActivityNote(request, approved)?.includes("Pay at close approved by Brady Admin. Collect a $2,000 deposit."));
 assert.deepEqual(payAtCloseStatusChoices(approved), ["screening", "approved", "in_progress", "awaiting_close", "paid", "fell_through"]);
 
+// Decline is always allowed, even without a finished review.
 const declined = decidePayAtClose(request, "declined", admin, "", today);
 assert.equal(payAtCloseActivityNote(request, declined), "Pay at close declined by Brady Admin.");
 assert.deepEqual(payAtCloseStatusChoices(declined), ["screening", "declined", "fell_through"]);
@@ -449,7 +471,8 @@ assert.equal(interviewProgress(record).total, REP_INTERVIEW_STEPS.filter(() => t
 
 // The link: short code, root path, shown without a scheme.
 const code = newApplicationToken();
-assert.equal(code.length, 8);
+assert.equal(code.length, APPLICATION_TOKEN_LENGTH);
+assert.equal(APPLICATION_TOKEN_LENGTH, 12);
 assert.ok(isApplicationToken(code) && !isApplicationToken("ab") && !isApplicationToken("has space"));
 assert.equal(sharePath("q", code), `/q/${code}`);
 assert.equal(sharePath("e", "tok"), "/share/e/tok");
@@ -552,5 +575,36 @@ assert.equal(jobPayAtClosePayload(sent, "co_1").application_ask_only_open, true)
 assert.equal(isSamplePropertyRecord({ sourceName: SAMPLE_PROPERTY_SOURCE }), true);
 assert.equal(isSamplePropertyRecord({ sourceName: "ATTOM public records for 1 Main St" }), false);
 assert.equal(isSamplePropertyRecord(null), false);
+
+// Sample property data hard-declines and blocks approval.
+const sample: PropertyRecord = { ...property, sourceName: SAMPLE_PROPERTY_SOURCE };
+assert.equal(isSamplePropertyRecord(sample), true);
+const sampleFlags = riskFlags({ record, property: sample, waterfall, state: "CO", today });
+assert.ok(sampleFlags.some((flag) => flag.code === "sample_records"));
+assert.equal(recommend(waterfall, sampleFlags), "decline");
+assert.ok(
+  payAtCloseApprovalBlockers({
+    ...readyToApprove,
+    property: sample,
+    report: buildPayAtCloseReport({ record, property: sample, state: "CO", today }),
+  }).length > 0,
+);
+
+const unavailableFlags = riskFlags({
+  record: { ...record, contractPrice: 0, listPrice: 0 },
+  property: null,
+  waterfall: emptyFall,
+  state: "CO",
+  today,
+  recordsUnavailable: true,
+});
+assert.ok(unavailableFlags.some((flag) => flag.code === "records_not_configured"));
+assert.equal(recommend(emptyFall, unavailableFlags), "decline");
+
+// Public share routes share a small in-memory rate limiter.
+resetRateLimits();
+assert.equal(rateLimit("pac:test", 2, 60_000).ok, true);
+assert.equal(rateLimit("pac:test", 2, 60_000).ok, true);
+assert.equal(rateLimit("pac:test", 2, 60_000).ok, false);
 
 console.log("pay-at-close.test.ts ok");
