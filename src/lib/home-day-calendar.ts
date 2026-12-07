@@ -57,6 +57,7 @@ export const HOME_EVENT_COLORS: Record<EventKind, string> = {
   pre_bid: "#e8a317",
   inspection: "#2e844a",
   production: "#2d2d2d",
+  repair: "#b45309",
   meeting: "#737373",
   punch: "#7c3aed",
 };

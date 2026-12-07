@@ -1567,6 +1567,26 @@ export function missingScheduleGuestInvitesMessage() {
   return `Saved in this browser. Run ${SCHEDULE_GUEST_INVITES_SQL} in the SQL editor so guest emails and Google Calendar invites persist.`;
 }
 
+export const SCHEDULE_DISPATCH_SQL = "supabase/migrations/20261207010000_schedule_dispatch.sql";
+
+export function isMissingScheduleDispatch(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  return (
+    message.includes("assignee_staff_id") ||
+    message.includes("team_id") ||
+    message.includes("reminder_hours_before") ||
+    message.includes("customer_reminded_at") ||
+    message.includes("sync_to_google") ||
+    message.includes("timesheet_entries") ||
+    (message.includes("event_kind") && message.includes("repair"))
+  );
+}
+
+export function missingScheduleDispatchMessage() {
+  return `Saved in this browser. Run ${SCHEDULE_DISPATCH_SQL} in the SQL editor for crew dispatch, reminders, timesheets, and Google sync fields.`;
+}
+
 export const CALLING_SQL = "supabase/migrations/20261001180000_calling.sql";
 export const CALLING_COMPLIANCE_SQL =
   "supabase/migrations/20261207211000_calling_compliance_recordings.sql";

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { CalendarDays, ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarWeekGrid } from "@/components/calendar-week-grid";
@@ -144,10 +145,32 @@ export default function CalendarPage() {
     ).then((groups) => {
       if (!cancelled) setRemoteGoogle(groups.flat());
     });
+    // Pull Google edits for Truss-owned events back into schedule_events.
+    void Promise.all(
+      googleStaff.map((person) =>
+        fetch("/api/google/calendar/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            staffId: person.id,
+            timeMin: rangeStart.toISOString(),
+            timeMax: rangeEnd.toISOString(),
+          }),
+        })
+          .then(async (response) => {
+            if (!response.ok) return { updated: [] as string[] };
+            return (await response.json()) as { updated?: string[] };
+          })
+          .catch(() => ({ updated: [] as string[] })),
+      ),
+    ).then((results) => {
+      const updated = results.some((result) => (result.updated?.length ?? 0) > 0);
+      if (updated && !cancelled) void crm.reload();
+    });
     return () => {
       cancelled = true;
     };
-  }, [crm.calendarAccounts, rangeEnd, rangeStart, selected, visiblePeople]);
+  }, [crm.calendarAccounts, crm.reload, rangeEnd, rangeStart, selected, visiblePeople]);
 
   const overlayEvents = useMemo(() => {
     const demo = showDemoGoogle
@@ -232,10 +255,18 @@ export default function CalendarPage() {
         endsAt: input.endsAt,
         location: "",
         assignee: crm.user.name || viewer?.name || "",
+        assigneeStaffId: viewer?.id ?? crm.user.staffId ?? null,
+        teamId: viewer?.teamId ?? null,
         opportunityId: null,
         jobId: null,
         clientId: null,
         notes: "",
+        reminderHoursBefore: 24,
+        syncToGoogle:
+          input.kind === "inspection" ||
+          input.kind === "production" ||
+          input.kind === "repair" ||
+          input.kind === "punch",
       });
       toast.success("Event added.");
     } catch {
@@ -284,6 +315,9 @@ export default function CalendarPage() {
         description="Click an empty slot to schedule. Drag events to move them, or pull the bottom edge to resize."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button nativeButton={false} variant="outline" size="sm" render={<Link href="/schedule" />}>
+              Dispatch board
+            </Button>
             <Tabs value={view} onValueChange={(value) => setView(value as ViewMode)}>
               <TabsList>
                 <TabsTrigger value="day">Day</TabsTrigger>
