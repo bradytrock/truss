@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { WebhookReceiver } from "livekit-server-sdk";
 import { handleInboundRoom } from "@/lib/calls/server";
 import { liveKitEnv } from "@/lib/calls/livekit";
+import { inboundNumbersFromWebhook, isSipParticipant } from "@/lib/calls/webhook-events";
 import { createAnonClient } from "@/lib/supabase/anon";
-import { toE164 } from "@/lib/phone";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,11 +11,6 @@ export const dynamic = "force-dynamic";
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
-}
-
-function attribute(attrs: Record<string, string> | undefined, key: string) {
-  if (!attrs) return "";
-  return attrs[key] || attrs[`sip.${key}`] || "";
 }
 
 export async function POST(
@@ -76,28 +71,24 @@ export async function POST(
   if (eventName === "participant_joined") {
     const identity = event.participant?.identity || "";
     const attrs = event.participant?.attributes || {};
-    const isSip =
-      identity.startsWith("sip_") ||
-      Boolean(attribute(attrs, "callID") || attribute(attrs, "phoneNumber") || attrs["sip.callID"]);
-    if (!isSip) return NextResponse.json({ ok: true, ignored: true });
+    if (!isSipParticipant({ identity, attributes: attrs })) {
+      return NextResponse.json({ ok: true, ignored: true });
+    }
 
-    const fromNumber =
-      toE164(attribute(attrs, "phoneNumber") || attribute(attrs, "trunkPhoneNumber") || event.participant?.name || "") ||
-      attribute(attrs, "phoneNumber") ||
-      "";
-    const toNumber =
-      toE164(typeof company.officeLine === "string" ? company.officeLine : "") ||
-      toE164(attribute(attrs, "trunkPhoneNumber")) ||
-      "";
+    const numbers = inboundNumbersFromWebhook({
+      attributes: attrs,
+      participantName: event.participant?.name,
+      officeLine: typeof company.officeLine === "string" ? company.officeLine : "",
+    });
 
     try {
       const result = await handleInboundRoom({
         companyId: company.companyId,
         roomName,
-        fromNumber,
-        toNumber,
+        fromNumber: numbers.fromNumber,
+        toNumber: numbers.toNumber,
         callerParticipantIdentity: identity,
-        livekitSipCallId: attribute(attrs, "callID"),
+        livekitSipCallId: numbers.livekitSipCallId,
       });
       return NextResponse.json({ ok: true, ...result });
     } catch (err) {

@@ -88,7 +88,9 @@ Linking does not publish the calendar to the company.
 
 Check the person on in **Calendars you can see**. Events are loaded for the visible week from Google’s primary calendar.
 
-Truss field events (site walks, production, and the rest) stay on the Truss calendar. Connecting Google does not copy the whole week back to Google.
+Install, repair, inspection, and punch events (and any event with outside guests) push onto the organizer’s linked Google Calendar when that seat is connected. Calendar week load also pulls Google edits for Truss-owned events (`google_event_id`) back into Truss via `/api/google/calendar/sync`. Personal Google events that are not owned by Truss still appear as a read-only overlay only.
+
+Crew dispatch lives at **`/schedule`**. Run [`supabase/migrations/20261207010000_schedule_dispatch.sql`](../supabase/migrations/20261207010000_schedule_dispatch.sql) for team lanes, reminders, timesheets, and sync flags.
 
 ## Inviting someone outside the company
 

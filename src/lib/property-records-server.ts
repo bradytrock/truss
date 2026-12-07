@@ -4,8 +4,8 @@ import { SAMPLE_PROPERTY_SOURCE, type DistressSignals, type LienRecord, type Mor
  * Public property records for Pay at Close underwriting.
  *
  * Providers return a normalized `PropertyRecord`. ATTOM is the first live
- * adapter; a deterministic sample adapter answers when no key is set so the
- * panel and PDF can be exercised before a records vendor is chosen.
+ * adapter. Sample records are opt-in via `PAY_AT_CLOSE_ALLOW_SAMPLE=1` so
+ * production never silently underwrites against demo data.
  */
 
 export interface PropertyAddress {
@@ -323,18 +323,55 @@ function sampleProvider(): PropertyRecordsProvider {
 /* Dispatcher                                                            */
 /* ------------------------------------------------------------------ */
 
-export function propertyRecordsProvider(): PropertyRecordsProvider {
-  const attomKey = process.env.ATTOM_API_KEY?.trim();
-  if (attomKey) return attomProvider(attomKey);
-  return sampleProvider();
-}
-
+/** Live ATTOM pulls require this host env var. */
 export function propertyRecordsConfigured() {
   return Boolean(process.env.ATTOM_API_KEY?.trim());
 }
 
+/**
+ * Demo-only sample records. Production must leave this unset so a missing
+ * ATTOM key surfaces as "not configured" instead of fake equity math.
+ */
+export function propertyRecordsSampleAllowed() {
+  const raw = process.env.PAY_AT_CLOSE_ALLOW_SAMPLE?.trim().toLowerCase() ?? "";
+  return raw === "1" || raw === "true" || raw === "yes";
+}
+
+export type PropertyRecordsMode = "live" | "sample" | "unavailable";
+
+export function propertyRecordsMode(): PropertyRecordsMode {
+  if (propertyRecordsConfigured()) return "live";
+  if (propertyRecordsSampleAllowed()) return "sample";
+  return "unavailable";
+}
+
+function unavailableProvider(): PropertyRecordsProvider {
+  return {
+    name: "Not configured",
+    live: false,
+    async lookup() {
+      return null;
+    },
+  };
+}
+
+export function propertyRecordsProvider(): PropertyRecordsProvider {
+  const attomKey = process.env.ATTOM_API_KEY?.trim();
+  if (attomKey) return attomProvider(attomKey);
+  if (propertyRecordsSampleAllowed()) return sampleProvider();
+  return unavailableProvider();
+}
+
+export function propertyRecordsUnavailableMessage() {
+  return "Property records are not configured. Set ATTOM_API_KEY on the host for live public records, or PAY_AT_CLOSE_ALLOW_SAMPLE=1 for demo sample data.";
+}
+
 export async function lookupPropertyRecord(address: PropertyAddress) {
+  const mode = propertyRecordsMode();
   const provider = propertyRecordsProvider();
+  if (mode === "unavailable") {
+    return { provider: provider.name, live: false, record: null as PropertyRecord | null, mode, configured: false };
+  }
   const record = await provider.lookup(address);
-  return { provider: provider.name, live: provider.live, record };
+  return { provider: provider.name, live: provider.live, record, mode, configured: mode === "live" };
 }

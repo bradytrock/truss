@@ -21,16 +21,29 @@ export function shareUrl(kind: ShareKind, token: string, origin = "") {
 }
 
 const APPLICATION_TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-export const APPLICATION_TOKEN_LENGTH = 8;
+/** Twelve characters (~70 bits) keeps the link readable while resisting guessing. */
+export const APPLICATION_TOKEN_LENGTH = 12;
 
 /**
- * Short code for the homeowner link, e.g. `8Fk2Qx7m`. No 0/O/1/l/I so it can be read off a
+ * Short code for the homeowner link, e.g. `8Fk2Qx7mA3bC`. No 0/O/1/l/I so it can be read off a
  * phone; the application also sits behind the property ZIP, so the code does not stand alone.
  */
 export function newApplicationToken() {
-  const bytes = new Uint8Array(APPLICATION_TOKEN_LENGTH);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => APPLICATION_TOKEN_ALPHABET[byte % APPLICATION_TOKEN_ALPHABET.length]).join("");
+  const alphabet = APPLICATION_TOKEN_ALPHABET;
+  const size = alphabet.length;
+  // Rejection sampling avoids modulo bias from `byte % alphabet.length`.
+  const limit = Math.floor(256 / size) * size;
+  let out = "";
+  while (out.length < APPLICATION_TOKEN_LENGTH) {
+    const bytes = new Uint8Array(APPLICATION_TOKEN_LENGTH * 2);
+    crypto.getRandomValues(bytes);
+    for (const byte of bytes) {
+      if (byte >= limit) continue;
+      out += alphabet[byte % size];
+      if (out.length >= APPLICATION_TOKEN_LENGTH) break;
+    }
+  }
+  return out;
 }
 
 export function isApplicationToken(value: string) {

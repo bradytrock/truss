@@ -219,6 +219,8 @@ export default function HomePage() {
     jobs: crm.jobs,
     opportunities: crm.opportunities,
     events: crm.events,
+    teams: crm.book.teams,
+    staff: crm.book.staff,
     estimates: crm.estimates,
     lines: crm.estimateLines,
     signatureEvents: crm.estimateSignatureEvents,

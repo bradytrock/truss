@@ -40,6 +40,8 @@ import {
   isClaimPeril,
   isClaimStatus,
   parseChecks,
+  parseDocuments,
+  parseLineItems,
   parseSupplements,
   type JobInsurance,
 } from "@/lib/insurance";
@@ -968,6 +970,16 @@ export function estimateLinePatch(patch: Partial<EstimateLine>) {
 }
 
 export function mapInvoice(row: InvoiceRow): Invoice {
+  const drawKind =
+    "draw_kind" in row && typeof (row as { draw_kind?: unknown }).draw_kind === "string"
+      ? ((row as { draw_kind: string }).draw_kind ?? "")
+      : "";
+  const drawIndexRaw =
+    "draw_index" in row ? (row as { draw_index?: number | null }).draw_index : null;
+  const clientRequestId =
+    "client_request_id" in row
+      ? ((row as { client_request_id?: string | null }).client_request_id ?? null)
+      : null;
   return {
     id: row.id,
     number: row.number,
@@ -983,6 +995,9 @@ export function mapInvoice(row: InvoiceRow): Invoice {
     shareToken: row.share_token?.trim() || "",
     qbStatus: parseQbStatus(row.qb_status),
     archivedAt: "archived_at" in row ? ((row.archived_at as string | null | undefined) ?? null) : null,
+    drawKind,
+    drawIndex: drawIndexRaw == null ? null : Number(drawIndexRaw),
+    clientRequestId,
   };
 }
 
@@ -1234,6 +1249,8 @@ export function mapJobInsurance(row: Database["public"]["Tables"]["job_insurance
     adjusterEmail: row.adjuster_email ?? "",
     adjusterPhone: storedPhone(row.adjuster_phone),
     notes: row.notes,
+    lineItems: parseLineItems(row.line_items),
+    documents: parseDocuments(row.documents),
     supplements: parseSupplements(row.supplements),
     checks: parseChecks(row.checks),
     updatedAt: row.updated_at,
@@ -1450,6 +1467,8 @@ export function mapScheduleEvent(row: EventRow): ScheduleEvent {
     endsAt: row.ends_at,
     location: row.location,
     assignee: row.assignee,
+    assigneeStaffId: "assignee_staff_id" in row ? (row.assignee_staff_id ?? null) : null,
+    teamId: "team_id" in row ? (row.team_id ?? null) : null,
     opportunityId: row.opportunity_id,
     jobId: row.job_id,
     clientId: row.client_id,
@@ -1459,6 +1478,28 @@ export function mapScheduleEvent(row: EventRow): ScheduleEvent {
       : [],
     googleEventId: row.google_event_id ?? "",
     googleOrganizerStaffId: row.google_organizer_staff_id ?? null,
+    reminderHoursBefore:
+      "reminder_hours_before" in row && typeof row.reminder_hours_before === "number"
+        ? row.reminder_hours_before
+        : 24,
+    customerRemindedAt:
+      "customer_reminded_at" in row ? (row.customer_reminded_at ?? null) : null,
+    syncToGoogle: "sync_to_google" in row ? Boolean(row.sync_to_google) : false,
+  };
+}
+
+type TimesheetRow = Database["public"]["Tables"]["timesheet_entries"]["Row"];
+
+export function mapTimesheetEntry(row: TimesheetRow) {
+  return {
+    id: row.id,
+    staffId: row.staff_id,
+    jobId: row.job_id,
+    scheduleEventId: row.schedule_event_id,
+    clockInAt: row.clock_in_at,
+    clockOutAt: row.clock_out_at,
+    notes: row.notes ?? "",
+    createdAt: row.created_at,
   };
 }
 

@@ -565,6 +565,7 @@ export const EVENT_KINDS = [
   "pre_bid",
   "inspection",
   "production",
+  "repair",
   "meeting",
   "punch",
 ] as const;
@@ -822,6 +823,12 @@ export interface Invoice {
   qbStatus: QbSyncStatus;
   /** Set when this invoice is archived off the job Paper list. */
   archivedAt?: string | null;
+  /** deposit | progress | final when created via create_invoice_draw; empty otherwise. */
+  drawKind?: string;
+  /** Server-assigned sequence among draws on the estimate. */
+  drawIndex?: number | null;
+  /** Client UUID used for idempotent draw creation. */
+  clientRequestId?: string | null;
 }
 
 export interface InvoiceLine {
@@ -1079,6 +1086,10 @@ export interface ScheduleEvent {
   endsAt: string;
   location: string;
   assignee: string;
+  /** Seat assigned to the visit when known (preferred over free-text assignee). */
+  assigneeStaffId?: string | null;
+  /** Crew / team lane for the dispatch board. */
+  teamId?: string | null;
   opportunityId: string | null;
   jobId: string | null;
   clientId: string | null;
@@ -1089,6 +1100,12 @@ export interface ScheduleEvent {
   googleEventId?: string;
   /** Seat whose linked Google Calendar owns that invite. */
   googleOrganizerStaffId?: string | null;
+  /** Hours before start to text/email the customer. 0 disables. */
+  reminderHoursBefore?: number;
+  /** When the customer reminder actually went out. */
+  customerRemindedAt?: string | null;
+  /** Push this Truss event onto the organizer's linked Google Calendar. */
+  syncToGoogle?: boolean;
 }
 
 export interface CalendarAccount {
@@ -1742,7 +1759,8 @@ export const EVENT_KIND_LABELS: Record<EventKind, string> = {
   site_walk: "Site walk",
   pre_bid: "Pre-bid",
   inspection: "Inspection",
-  production: "Production",
+  production: "Install",
+  repair: "Repair",
   meeting: "Meeting",
   punch: "Punch",
 };

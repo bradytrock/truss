@@ -149,7 +149,9 @@ export function CallingRoutingSettings({ staff }: { staff: StaffMember[] }) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="missed_log">Log missed call</SelectItem>
-                  <SelectItem value="voice_agent">Forward to ElevenLabs voice agent</SelectItem>
+                  <SelectItem value="voice_agent">
+                    Forward to voice agent (voicemail / intake)
+                  </SelectItem>
                   <SelectItem value="none">Do nothing</SelectItem>
                 </SelectContent>
               </Select>

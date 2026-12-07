@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { siteFieldsFromRecord } from "@/lib/contacts";
 import { useCrm } from "@/lib/crm-store";
@@ -8,6 +8,13 @@ import type { EagleviewOrder } from "@/lib/eagleview";
 import { formatJobSite } from "@/lib/leads";
 import { workMarket } from "@/lib/market";
 import { estimateNeedsJob } from "@/lib/estimate-job-gate";
+import {
+  loadRemoteRoofReport,
+  preferRoofReport,
+  readLocalRoofReport,
+  type StoredRoofReport,
+} from "@/lib/roof-measure-store";
+import { roofReportIsReadyToApply } from "@/lib/roof-measure-apply";
 import { canCreateEstimates } from "@/lib/visibility";
 
 export type StartEstimateInput = {
@@ -60,7 +67,7 @@ function readyMeasurementOrder(
   );
 }
 
-async function applyMeasurementsToEstimate(orderId: string, estimateId: string) {
+async function applyEagleviewToEstimate(orderId: string, estimateId: string) {
   const response = await fetch("/api/eagleview/apply", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -77,18 +84,76 @@ async function applyMeasurementsToEstimate(orderId: string, estimateId: string) 
   return data;
 }
 
+async function applyRoofReportToEstimate(jobId: string, estimateId: string) {
+  const response = await fetch("/api/roof-measure/apply", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jobId, estimateId, includeWaste: true }),
+  });
+  const data = (await response.json().catch(() => null)) as {
+    error?: string;
+    quantity?: number;
+    updatedLineIds?: string[];
+  } | null;
+  if (!response.ok) {
+    throw new Error(data?.error || "Could not apply roof measurements.");
+  }
+  return data;
+}
+
+function readyRoofReport(report: StoredRoofReport | null) {
+  if (!report || report.status !== "ready") return null;
+  return roofReportIsReadyToApply({
+    status: report.status,
+    drawing: report.drawing,
+    imagePath: report.imagePath,
+  })
+    ? report
+    : null;
+}
+
 export function useStartEstimate() {
   const crm = useCrm();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<StartEstimateInput>({});
   const [pending, setPending] = useState(false);
+  const [roofReport, setRoofReport] = useState<StoredRoofReport | null>(null);
   const inflight = useRef(false);
   const allowed = canCreateEstimates(crm.effectiveStaff?.role ?? crm.viewer?.role);
 
+  const jobId = asUuid(draft.jobId);
   const measurementOrder = useMemo(
-    () => readyMeasurementOrder(crm.eagleviewOrders, asUuid(draft.jobId)),
-    [crm.eagleviewOrders, draft.jobId],
+    () => readyMeasurementOrder(crm.eagleviewOrders, jobId),
+    [crm.eagleviewOrders, jobId],
   );
+  const readyTrace = useMemo(() => readyRoofReport(roofReport), [roofReport]);
+  const hasMeasurements = Boolean(measurementOrder || readyTrace);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!jobId || !open) return;
+    void (async () => {
+      const local = readLocalRoofReport(jobId);
+      if (cancelled) return;
+      setRoofReport(local);
+      try {
+        const remote = await loadRemoteRoofReport(jobId);
+        if (cancelled || !remote.ok) return;
+        setRoofReport(preferRoofReport(local, remote.report));
+      } catch {
+        // Browser copy is enough when remote is unavailable.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId, open]);
+
+  useEffect(() => {
+    if (open && jobId) return;
+    if (roofReport == null) return;
+    queueMicrotask(() => setRoofReport(null));
+  }, [open, jobId, roofReport]);
 
   const prompt = useCallback((input: StartEstimateInput = {}) => {
     if (!allowed || inflight.current) return;
@@ -109,15 +174,15 @@ export function useStartEstimate() {
   const confirm = useCallback(
     async (choices: StartEstimateChoices) => {
       if (!allowed || inflight.current) return;
-      const jobId = asUuid(choices.jobId) ?? asUuid(draft.jobId);
-      if (estimateNeedsJob(jobId)) {
+      const nextJobId = asUuid(choices.jobId) ?? asUuid(draft.jobId);
+      if (estimateNeedsJob(nextJobId)) {
         toast.error("Pick a job or create a seed before writing an estimate.");
         return;
       }
       inflight.current = true;
       setPending(true);
       try {
-        const job = crm.jobs.find((item) => item.id === jobId);
+        const job = crm.jobs.find((item) => item.id === nextJobId);
         const opportunityId =
           asUuid(choices.opportunityId) ?? asUuid(draft.opportunityId) ?? asUuid(job?.opportunityId);
         const opportunity = opportunityId
@@ -138,7 +203,7 @@ export function useStartEstimate() {
             asUuid(job?.clientId) ??
             asUuid(opportunity?.clientId),
           opportunityId,
-          jobId,
+          jobId: nextJobId,
           contactId:
             asUuid(choices.contactId) ??
             asUuid(draft.contactId) ??
@@ -154,18 +219,23 @@ export function useStartEstimate() {
           notes: template?.notes ?? "",
         });
 
-        const order = choices.useMeasurements
-          ? readyMeasurementOrder(crm.eagleviewOrders, jobId ?? estimate.jobId)
-          : null;
-        if (order) {
+        if (choices.useMeasurements) {
+          const order = readyMeasurementOrder(crm.eagleviewOrders, nextJobId ?? estimate.jobId);
+          const trace = readyRoofReport(roofReport);
           try {
-            const applied = await applyMeasurementsToEstimate(order.id, estimate.id);
-            const lineCount = applied?.updatedLineIds?.length ?? 0;
-            toast.success(
-              lineCount > 1
-                ? `Created ${estimate.number} and applied measurements to ${lineCount} lines.`
-                : `Created ${estimate.number} and applied ${applied?.quantity ?? order.totalSquares} squares.`,
-            );
+            const applied = order
+              ? await applyEagleviewToEstimate(order.id, estimate.id)
+              : trace && nextJobId
+                ? await applyRoofReportToEstimate(nextJobId, estimate.id)
+                : null;
+            if (applied) {
+              const lineCount = applied.updatedLineIds?.length ?? 0;
+              toast.success(
+                lineCount > 1
+                  ? `Created ${estimate.number} and applied measurements to ${lineCount} lines.`
+                  : `Created ${estimate.number} and applied ${applied.quantity ?? "—"} squares.`,
+              );
+            }
           } catch (error) {
             toast.message(
               error instanceof Error
@@ -184,7 +254,7 @@ export function useStartEstimate() {
       }
       // Keep pending true on success — full navigation unloads this page.
     },
-    [allowed, crm, draft],
+    [allowed, crm, draft, roofReport],
   );
 
   return {
@@ -200,5 +270,7 @@ export function useStartEstimate() {
     setOpen,
     draft,
     measurementOrder,
+    readyRoofReport: readyTrace,
+    hasMeasurements,
   };
 }

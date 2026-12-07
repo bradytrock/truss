@@ -9,6 +9,8 @@ export type PayAtCloseReviewResult = {
   reused: boolean;
   /** The host has a records provider key. */
   recordsConfigured: boolean;
+  /** live | sample | unavailable */
+  recordsMode: "live" | "sample" | "unavailable" | "";
   lookupError: string | null;
 };
 
@@ -21,6 +23,7 @@ export type PayAtCloseReviewResponse = {
   live?: boolean;
   reused?: boolean;
   recordsConfigured?: boolean;
+  recordsMode?: "live" | "sample" | "unavailable";
   lookupError?: string | null;
 };
 
@@ -51,19 +54,23 @@ export async function requestPayAtCloseReview(input: {
   if (!response.ok || !body?.ok || !body.report) {
     throw new Error(body?.error ?? "The property review did not run.");
   }
-  const property = (body.property ?? record.property) as PropertyRecord | null;
+  const property = (body.property ?? null) as PropertyRecord | null;
   return {
     record: { ...record, property, report: body.report },
     ...reviewOutcome(body),
   };
 }
 
-export function reviewOutcome(body: Pick<PayAtCloseReviewResponse, "live" | "provider" | "reused" | "recordsConfigured" | "lookupError">) {
+export function reviewOutcome(
+  body: Pick<PayAtCloseReviewResponse, "live" | "provider" | "reused" | "recordsConfigured" | "recordsMode" | "lookupError">,
+): Omit<PayAtCloseReviewResult, "record"> {
+  const mode = body.recordsMode;
   return {
     live: Boolean(body.live),
     provider: body.provider ?? "",
     reused: Boolean(body.reused),
     recordsConfigured: Boolean(body.recordsConfigured),
+    recordsMode: mode === "live" || mode === "sample" || mode === "unavailable" ? mode : "",
     lookupError: body.lookupError ?? null,
   };
 }
@@ -71,16 +78,24 @@ export function reviewOutcome(body: Pick<PayAtCloseReviewResponse, "live" | "pro
 /** One line on where the property data came from, for toasts and the assistant. */
 export function recordsSourceLabel(result: ReturnType<typeof reviewOutcome>) {
   if (result.live) return result.provider;
+  if (result.recordsMode === "unavailable" || (!result.recordsConfigured && result.recordsMode !== "sample")) {
+    return "Not configured (set ATTOM_API_KEY)";
+  }
   if (result.reused) return "Saved record";
-  if (!result.recordsConfigured) return "Sample records (no ATTOM_API_KEY on the host)";
+  if (result.recordsMode === "sample" || (!result.recordsConfigured && result.provider === "Sample")) {
+    return "Sample records (PAY_AT_CLOSE_ALLOW_SAMPLE)";
+  }
   return `${result.provider || "The records provider"} returned no live record`;
 }
 
 export function reviewRanToast(result: ReturnType<typeof reviewOutcome>) {
   if (result.live) return `Property review ran against ${result.provider}.`;
+  if (result.recordsMode === "unavailable" || result.lookupError?.includes("not configured")) {
+    return "Property records are not configured. Set ATTOM_API_KEY on the host for live public records.";
+  }
   if (result.reused) return "Re-scored from the saved property record.";
-  if (!result.recordsConfigured) {
-    return "Property review ran with sample records. Set ATTOM_API_KEY on the host for live public records.";
+  if (result.recordsMode === "sample" || result.provider === "Sample") {
+    return "Property review ran with sample records (demo mode). Set ATTOM_API_KEY for live public records.";
   }
   return `Property review ran, but ${result.provider || "the records provider"} did not return live records.`;
 }

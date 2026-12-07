@@ -800,6 +800,35 @@ export function newPayAtCloseRequest(input: {
   return record;
 }
 
+/**
+ * Why a company admin cannot approve yet. Empty means approve is allowed from
+ * underwriting's point of view (role checks still apply separately).
+ */
+export function payAtCloseApprovalBlockers(record: Pick<JobPayAtClose, "property" | "report" | "interview" | "status">): string[] {
+  const blockers: string[] = [];
+  if (!record.report) {
+    blockers.push("Run the property review before approving so equity math is on the file.");
+  }
+  if (isSamplePropertyRecord(record.property)) {
+    blockers.push("This file still uses sample property data. Set ATTOM_API_KEY and re-run the property review.");
+  }
+  if (!record.property && record.report) {
+    blockers.push("No live property record is on the file. Pull public records or enter verified liens before approving.");
+  }
+  const progress = interviewProgress(record as JobPayAtClose);
+  if (!progress.complete) {
+    blockers.push(`Finish the qualification interview (${progress.requiredMissing.length} required still open).`);
+  }
+  if (record.report?.flags.some((flag) => flag.code === "sample_records" || flag.code === "records_not_configured")) {
+    blockers.push("Property records are sample or not configured. Approve only after a live pull.");
+  }
+  return blockers;
+}
+
+export function canApprovePayAtCloseRecord(record: Pick<JobPayAtClose, "property" | "report" | "interview" | "status">) {
+  return payAtCloseApprovalBlockers(record).length === 0;
+}
+
 /** Record a company admin's decision. Callers check `canDecidePayAtClose` first; the database checks again. */
 export function decidePayAtClose(
   record: JobPayAtClose,
@@ -808,6 +837,12 @@ export function decidePayAtClose(
   note = "",
   now = new Date(),
 ): JobPayAtClose {
+  if (decision === "approved") {
+    const blockers = payAtCloseApprovalBlockers(record);
+    if (blockers.length) {
+      throw new Error(blockers[0]);
+    }
+  }
   return {
     ...record,
     status: decision,
@@ -1989,6 +2024,8 @@ export interface RiskInput {
   state: string;
   thresholds?: Partial<PayAtCloseThresholds>;
   today?: Date;
+  /** Host has no ATTOM key and sample mode is off. */
+  recordsUnavailable?: boolean;
 }
 
 function normalizeName(value: string) {
@@ -2070,6 +2107,15 @@ export function riskFlags(input: RiskInput): RiskFlag[] {
       severity: "info",
       title: `Value is ${waterfall.valueSource.toLowerCase()}`,
       detail: "No signed sale contract yet. Re-run the review once the home goes under contract.",
+    });
+  }
+
+  if (property && isSamplePropertyRecord(property)) {
+    flags.push({
+      code: "sample_records",
+      severity: "high",
+      title: "Sample property data — not live records",
+      detail: "ATTOM_API_KEY is missing or sample mode is on. Do not approve until a live public-record pull is on the file.",
     });
   }
 
@@ -2199,6 +2245,13 @@ export function riskFlags(input: RiskInput): RiskFlag[] {
         });
       }
     }
+  } else if (input.recordsUnavailable) {
+    flags.push({
+      code: "records_not_configured",
+      severity: "high",
+      title: "Property records not configured",
+      detail: "Set ATTOM_API_KEY on the host for live public records. Sample data is off in production.",
+    });
   } else {
     flags.push({
       code: "no_property_record",
@@ -2466,6 +2519,8 @@ const FLAG_WEIGHTS: Record<string, number> = {
   junior_liens: 10,
   recent_sale: 8,
   no_property_record: 15,
+  sample_records: 40,
+  records_not_configured: 40,
   no_close_date: 8,
   close_passed: 25,
   long_carry: 8,
@@ -2498,7 +2553,15 @@ export function riskScore(flags: RiskFlag[]) {
 
 export function recommend(waterfall: EquityWaterfall, flags: RiskFlag[], thresholds?: Partial<PayAtCloseThresholds>): Recommendation {
   const t = resolveThresholds(thresholds);
-  const hard = new Set(["bankruptcy", "lis_pendens", "owner_mismatch", "no_value"]);
+  const hard = new Set([
+    "bankruptcy",
+    "lis_pendens",
+    "owner_mismatch",
+    "no_value",
+    "notice_of_default",
+    "sample_records",
+    "records_not_configured",
+  ]);
   if (flags.some((flag) => hard.has(flag.code))) return "decline";
   if (waterfall.coverageRatio == null) return "review";
   if (waterfall.coverageRatio < t.declineCoverage) return "decline";
@@ -2627,6 +2690,8 @@ export interface BuildReportInput {
   today?: Date;
   /** Model-written narrative. When blank the deterministic one is used. */
   narrative?: string;
+  /** Host has no ATTOM key and sample mode is off. */
+  recordsUnavailable?: boolean;
 }
 
 export function buildPayAtCloseReport(input: BuildReportInput): PayAtCloseReport {
@@ -2644,6 +2709,7 @@ export function buildPayAtCloseReport(input: BuildReportInput): PayAtCloseReport
     state: input.state,
     thresholds: input.thresholds,
     today,
+    recordsUnavailable: input.recordsUnavailable,
   });
   const score = riskScore(flags);
   const recommendation = recommend(waterfall, flags, input.thresholds);
