@@ -1551,6 +1551,8 @@ export type Database = {
           adjuster_email: string;
           adjuster_phone: string;
           notes: string;
+          line_items: Json;
+          documents: Json;
           supplements: Json;
           checks: Json;
           updated_at: string;
@@ -1577,6 +1579,8 @@ export type Database = {
           adjuster_email?: string;
           adjuster_phone?: string;
           notes?: string;
+          line_items?: Json;
+          documents?: Json;
           supplements?: Json;
           checks?: Json;
           updated_at?: string;

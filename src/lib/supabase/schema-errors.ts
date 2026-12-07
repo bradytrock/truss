@@ -273,6 +273,7 @@ export function missingProjectedMarginMessage() {
 
 export const JOB_INSURANCE_SQL = "supabase/migrations/20260929180000_job_insurance.sql";
 export const JOB_INSURANCE_ADJUSTER_SQL = "supabase/migrations/20260929182000_job_insurance_adjuster.sql";
+export const JOB_INSURANCE_SCOPE_SQL = "supabase/migrations/20261207210000_job_insurance_scope.sql";
 
 export function isMissingJobInsurance(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
@@ -282,12 +283,14 @@ export function isMissingJobInsurance(error: { message?: string; code?: string }
     error.code === "PGRST205" ||
     message.includes("schema cache") ||
     message.includes("Could not find the") ||
-    message.includes("job_insurance")
+    message.includes("job_insurance") ||
+    message.includes("line_items") ||
+    message.includes("documents")
   );
 }
 
 export function missingJobInsuranceMessage() {
-  return `Saved in this browser. Run ${JOB_INSURANCE_SQL}, then ${JOB_INSURANCE_ADJUSTER_SQL}, in the SQL editor so the claim and its adjuster stay on the job.`;
+  return `Saved in this browser. Run ${JOB_INSURANCE_SQL}, then ${JOB_INSURANCE_ADJUSTER_SQL}, then ${JOB_INSURANCE_SCOPE_SQL}, in the SQL editor so the claim, adjuster, scope lines, and documents stay on the job.`;
 }
 
 export const JOB_PAY_AT_CLOSE_SQL = "supabase/migrations/20261122120000_job_pay_at_close.sql";

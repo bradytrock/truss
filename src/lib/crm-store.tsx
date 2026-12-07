@@ -301,7 +301,15 @@ import {
 } from "@/lib/expense-categories";
 import type { CategoryDraft, ChartDraft } from "@/lib/expense-categories";
 import type { CompanyChartAccount, ExpenseCategory } from "@/lib/types";
-import { insuranceActivityNote, jobInsurancePayload, type JobInsurance } from "@/lib/insurance";
+import {
+  insuranceActivityNote,
+  jobInsurancePayload,
+  parseDocuments,
+  parseLineItems,
+  parseSupplements,
+  suggestClaimStatus,
+  type JobInsurance,
+} from "@/lib/insurance";
 import { jobPayAtClosePayload, payAtCloseActivityNote, type JobPayAtClose } from "@/lib/pay-at-close";
 import {
   buildCommissionSheet,
@@ -10452,7 +10460,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.error("This claim needs a job.");
         return null;
       }
-      const next: JobInsurance = {
+      const previous = (state.jobInsurance ?? []).find((item) => item.jobId === claim.jobId || item.id === claim.id);
+      const normalized: JobInsurance = {
         ...claim,
         id: claim.id || crypto.randomUUID(),
         carrier: claim.carrier.trim(),
@@ -10460,9 +10469,19 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         adjusterName: claim.adjusterName.trim(),
         adjusterEmail: claim.adjusterEmail.trim(),
         adjusterPhone: storedPhone(claim.adjusterPhone),
+        lineItems: parseLineItems(claim.lineItems ?? []),
+        documents: parseDocuments(claim.documents ?? []),
+        supplements: parseSupplements(claim.supplements ?? []),
         updatedAt: new Date().toISOString(),
       };
-      const previous = (state.jobInsurance ?? []).find((item) => item.jobId === next.jobId || item.id === next.id);
+      // Auto-advance only when supplements or checks moved — never fight a status the office just typed.
+      const workflowMoved =
+        !previous ||
+        JSON.stringify(previous.supplements) !== JSON.stringify(normalized.supplements) ||
+        JSON.stringify(previous.checks) !== JSON.stringify(normalized.checks);
+      const suggested = workflowMoved ? suggestClaimStatus(normalized) : null;
+      const next: JobInsurance =
+        suggested && suggested !== normalized.status ? { ...normalized, status: suggested } : normalized;
       const place = (record: JobInsurance) => (current: CrmState) => ({
         ...current,
         jobInsurance: [
@@ -10477,11 +10496,20 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         if (note) {
           void addActivity({ entityType: "job", entityId: next.jobId, type: "note", body: note });
         }
-        toast.success("Claim saved.");
+        if (previous?.status !== next.status) {
+          enqueueAutomationEventRef.current({ kind: "claim_status_changed", jobId: next.jobId, at: next.updatedAt });
+        }
+        toast.success(
+          suggested && suggested !== claim.status
+            ? `Claim saved · moved to ${suggested.replaceAll("_", " ")}.`
+            : "Claim saved.",
+        );
         return next;
       }
       const payload = {
         ...jobInsurancePayload(next, user.companyId),
+        line_items: next.lineItems as unknown as Json,
+        documents: next.documents as unknown as Json,
         supplements: next.supplements as unknown as Json,
         checks: next.checks as unknown as Json,
       };
@@ -10515,6 +10543,16 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       setState(place(saved));
       if (note) {
         void addActivity({ entityType: "job", entityId: saved.jobId, type: "note", body: note });
+      }
+      if (previous?.status !== saved.status) {
+        enqueueAutomationEventRef.current({ kind: "claim_status_changed", jobId: saved.jobId, at: saved.updatedAt });
+      }
+      const openSupplementMoved = saved.supplements.some((item) => {
+        const prior = previous?.supplements.find((row) => row.id === item.id);
+        return prior && prior.status !== item.status && (item.status === "submitted" || item.status === "approved" || item.status === "partial" || item.status === "denied");
+      });
+      if (openSupplementMoved) {
+        enqueueAutomationEventRef.current({ kind: "claim_supplement_updated", jobId: saved.jobId, at: saved.updatedAt });
       }
       toast.success(saved.claimNumber ? `Claim ${saved.claimNumber} saved.` : "Claim saved.");
       return saved;

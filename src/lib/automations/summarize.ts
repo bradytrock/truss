@@ -53,6 +53,10 @@ export function summarizeTrigger(
       return "When a proposal is won";
     case "estimate_lost":
       return "When a proposal is lost";
+    case "claim_status_changed":
+      return "When a claim status changes";
+    case "claim_supplement_updated":
+      return "When a claim supplement is submitted or decided";
     case "event_in_days":
       return `When ${days} day${days === 1 ? "" : "s"} before a calendar event`;
     default:
