@@ -3012,6 +3012,88 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["estimate_signature_events"]["Insert"]>;
         Relationships: [];
       };
+      qbo_connections: {
+        Row: {
+          company_id: string;
+          realm_id: string;
+          company_name: string;
+          sandbox: boolean;
+          linked: boolean;
+          linked_at: string | null;
+          preferred: boolean;
+          default_item_name: string;
+          default_income_account: string;
+          default_expense_account: string;
+          last_sync_at: string | null;
+          last_error: string;
+          updated_at: string;
+          created_at: string;
+        };
+        Insert: {
+          company_id: string;
+          realm_id?: string;
+          company_name?: string;
+          sandbox?: boolean;
+          linked?: boolean;
+          linked_at?: string | null;
+          preferred?: boolean;
+          default_item_name?: string;
+          default_income_account?: string;
+          default_expense_account?: string;
+          last_sync_at?: string | null;
+          last_error?: string;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["qbo_connections"]["Insert"]>;
+        Relationships: [];
+      };
+      qbo_tokens: {
+        Row: {
+          company_id: string;
+          refresh_token: string;
+          access_token: string;
+          token_expires_at: string | null;
+          refresh_token_expires_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          company_id: string;
+          refresh_token?: string;
+          access_token?: string;
+          token_expires_at?: string | null;
+          refresh_token_expires_at?: string | null;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["qbo_tokens"]["Insert"]>;
+        Relationships: [];
+      };
+      qbo_entity_maps: {
+        Row: {
+          id: string;
+          company_id: string;
+          kind: string;
+          local_id: string;
+          qbo_id: string;
+          qbo_sync_token: string;
+          display_name: string;
+          updated_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          kind: string;
+          local_id?: string;
+          qbo_id?: string;
+          qbo_sync_token?: string;
+          display_name?: string;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["qbo_entity_maps"]["Insert"]>;
+        Relationships: [];
+      };
       qbwc_connectors: {
         Row: {
           company_id: string;
@@ -3962,6 +4044,45 @@ export type Database = {
           p_abort?: boolean;
         };
         Returns: Json;
+      };
+      save_qbo_tokens: {
+        Args: {
+          p_realm_id: string;
+          p_company_name: string;
+          p_sandbox: boolean;
+          p_refresh_token: string;
+          p_access_token: string;
+          p_token_expires_at: string;
+          p_refresh_token_expires_at?: string | null;
+        };
+        Returns: undefined;
+      };
+      qbo_credentials: {
+        Args: Record<string, never>;
+        Returns: {
+          realm_id: string;
+          company_name: string;
+          sandbox: boolean;
+          linked: boolean;
+          refresh_token: string;
+          access_token: string;
+          token_expires_at: string | null;
+          refresh_token_expires_at: string | null;
+        }[];
+      };
+      disconnect_qbo: {
+        Args: Record<string, never>;
+        Returns: undefined;
+      };
+      upsert_qbo_entity_map: {
+        Args: {
+          p_kind: string;
+          p_local_id: string;
+          p_qbo_id: string;
+          p_qbo_sync_token?: string;
+          p_display_name?: string;
+        };
+        Returns: undefined;
       };
       save_google_calendar_tokens: {
         Args: {
