@@ -12,6 +12,7 @@ import {
   applicationProgress,
   applicationState,
   authorizationText,
+  isSamplePropertyRecord,
   RECOMMENDATION_LABELS,
   estimateMortgageBalance,
   type JobPayAtClose,
@@ -321,7 +322,21 @@ export async function buildPayAtClosePdf(input: PayAtClosePdfInput) {
     INSET,
     y,
   );
-  y += 18;
+  y += 14;
+  if (record.property && isSamplePropertyRecord(record.property)) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    paint(doc, [180, 83, 9]);
+    doc.text("SAMPLE PROPERTY DATA — not a live public-record pull. Do not approve from this PDF.", INSET, y);
+    y += 12;
+  } else if (report.flags.some((flag) => flag.code === "records_not_configured")) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    paint(doc, [180, 83, 9]);
+    doc.text("PROPERTY RECORDS NOT CONFIGURED — set ATTOM_API_KEY and re-run the review.", INSET, y);
+    y += 12;
+  }
+  y += 4;
 
   // Recommendation card.
   const cardHeight = 62;

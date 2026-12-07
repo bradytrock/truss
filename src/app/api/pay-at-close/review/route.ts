@@ -20,6 +20,8 @@ import {
   formatPropertyAddress,
   lookupPropertyRecord,
   propertyRecordsConfigured,
+  propertyRecordsMode,
+  propertyRecordsUnavailableMessage,
   type PropertyAddress,
 } from "@/lib/property-records-server";
 import { readSessionUser } from "@/lib/session-user";
@@ -148,8 +150,11 @@ Write 3 to 5 plain sentences for the office manager. Use only the numbers given;
 export async function GET() {
   const user = await requireUser();
   if (!user) return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
+  const mode = propertyRecordsMode();
   return NextResponse.json({
     recordsConfigured: propertyRecordsConfigured(),
+    recordsMode: mode,
+    sampleAllowed: mode === "sample",
     narrativeConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
   });
 }
@@ -177,26 +182,56 @@ export async function POST(request: Request) {
 
   const record = recordFromBody(body.record, address.state);
   const recordsConfigured = propertyRecordsConfigured();
+  const mode = propertyRecordsMode();
   let property = record.property;
-  // A sample record saved before the host had a provider key is not worth keeping:
-  // re-scoring it would never call the provider, so pull live records instead.
-  const reused = Boolean(body.reuseProperty && property && !(recordsConfigured && isSamplePropertyRecord(property)));
+  // Never keep a sample record once the host has a live key; never reuse sample
+  // when sample mode is off (it should have been cleared already).
+  const savedIsSample = isSamplePropertyRecord(property);
+  const reuseOk =
+    Boolean(body.reuseProperty && property) &&
+    !(recordsConfigured && savedIsSample) &&
+    !(mode === "unavailable" && savedIsSample);
+  const reused = reuseOk;
   let provider = reused ? "Saved record" : "";
-  let live = false;
+  let live = Boolean(reused && property && !savedIsSample && recordsConfigured);
   let lookupError = "";
+  const recordsUnavailable = mode === "unavailable";
+
   if (!reused) {
-    try {
-      const result = await lookupPropertyRecord(address);
-      provider = result.provider;
-      live = result.live;
-      if (result.record) property = result.record;
-      else lookupError = `${result.provider} has no record for ${formatPropertyAddress(address)}. Check the address or enter liens by hand.`;
-    } catch (error) {
-      lookupError = error instanceof Error ? error.message : "Property lookup failed.";
+    if (recordsUnavailable) {
+      property = null;
+      provider = "Not configured";
+      live = false;
+      lookupError = propertyRecordsUnavailableMessage();
+    } else {
+      try {
+        const result = await lookupPropertyRecord(address);
+        provider = result.provider;
+        live = result.live;
+        if (result.record) property = result.record;
+        else {
+          property = null;
+          lookupError =
+            mode === "sample"
+              ? "Sample records did not return a property for this address."
+              : `${result.provider} has no record for ${formatPropertyAddress(address)}. Check the address or enter liens by hand.`;
+        }
+      } catch (error) {
+        property = null;
+        lookupError = error instanceof Error ? error.message : "Property lookup failed.";
+      }
     }
+  } else if (savedIsSample && mode === "sample") {
+    provider = "Sample";
+    live = false;
   }
 
-  const draft = buildPayAtCloseReport({ record: { ...record, property }, property, state: address.state });
+  const draft = buildPayAtCloseReport({
+    record: { ...record, property },
+    property,
+    state: address.state,
+    recordsUnavailable: recordsUnavailable && !property,
+  });
   const narrative = await narrateWithOpenAi({
     address: formatPropertyAddress(address),
     jobName: str(body.jobName),
@@ -215,6 +250,7 @@ export async function POST(request: Request) {
     live,
     reused,
     recordsConfigured,
+    recordsMode: mode,
     narrativeFromModel: Boolean(narrative),
     lookupError: lookupError || null,
   });

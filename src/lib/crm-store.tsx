@@ -293,7 +293,7 @@ import {
 import type { CategoryDraft, ChartDraft } from "@/lib/expense-categories";
 import type { CompanyChartAccount, ExpenseCategory } from "@/lib/types";
 import { insuranceActivityNote, jobInsurancePayload, type JobInsurance } from "@/lib/insurance";
-import { jobPayAtClosePayload, payAtCloseActivityNote, type JobPayAtClose } from "@/lib/pay-at-close";
+import { jobPayAtClosePayload, payAtCloseActivityNote, payAtCloseApprovalBlockers, type JobPayAtClose } from "@/lib/pay-at-close";
 import {
   buildCommissionSheet,
   canMarkCommissionPayout,
@@ -10374,6 +10374,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       if (decisionChanged && !canDecidePayAtClose(effectiveStaff?.role)) {
         toast.error("Only a company admin can approve or decline a pay-at-close request.");
         return null;
+      }
+      if (decisionChanged && next.status === "approved") {
+        const blockers = payAtCloseApprovalBlockers(next);
+        if (blockers.length) {
+          toast.error(blockers[0]);
+          return null;
+        }
       }
       const place = (item: JobPayAtClose) => (current: CrmState) => ({
         ...current,

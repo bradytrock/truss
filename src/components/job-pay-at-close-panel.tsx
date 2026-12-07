@@ -29,7 +29,10 @@ import {
   PAY_AT_CLOSE_STATUS_LABELS,
   RECOMMENDATION_LABELS,
   buildPayAtCloseReport,
+  canApprovePayAtCloseRecord,
   decidePayAtClose,
+  isSamplePropertyRecord,
+  payAtCloseApprovalBlockers,
   estimateMortgageBalance,
   interviewProgress,
   interviewSummary,
@@ -107,9 +110,17 @@ function PayAtCloseEditor({
 
   async function decide(decision: "approved" | "declined") {
     if (!draft || readOnly || !canDecide || !actor) return;
-    await persist(decidePayAtClose(draft, decision, actor, decisionNote));
-    setDecisionNote("");
-    setChangingDecision(false);
+    if (decision === "approved" && !canApprovePayAtCloseRecord(draft)) {
+      toast.error(payAtCloseApprovalBlockers(draft)[0] ?? "This request is not ready to approve.");
+      return;
+    }
+    try {
+      await persist(decidePayAtClose(draft, decision, actor, decisionNote));
+      setDecisionNote("");
+      setChangingDecision(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not record the decision.");
+    }
   }
 
   async function persist(next: JobPayAtClose) {
@@ -131,7 +142,10 @@ function PayAtCloseEditor({
       record: next,
       property: next.property,
       state: job.state,
-      narrative: "",
+      narrative: next.report?.narrative ?? "",
+      recordsUnavailable: Boolean(
+        next.report?.flags.some((flag) => flag.code === "records_not_configured"),
+      ),
     });
     return { ...next, report };
   }
@@ -190,9 +204,18 @@ function PayAtCloseEditor({
   const hasAddress = jobHasReviewableAddress(job);
   const interview = interviewProgress(draft);
   const interviewRows = interviewSummary(draft);
+  const approvalBlockers = payAtCloseApprovalBlockers(draft);
+  const sampleProperty = isSamplePropertyRecord(draft.property);
 
   return (
     <div className="space-y-6">
+      {sampleProperty || draft.report?.flags.some((flag) => flag.code === "records_not_configured") ? (
+        <div className="rounded-[12px] border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          {sampleProperty
+            ? "This file still has sample property data. Set ATTOM_API_KEY on the host and re-run the property review before approving."
+            : "Property records are not configured on this host. Set ATTOM_API_KEY for live public records."}
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
           label="Coverage"
@@ -257,7 +280,7 @@ function PayAtCloseEditor({
               onChange={(event) => setDecisionNote(event.target.value)}
             />
             <div className="flex flex-wrap gap-2">
-              <Button type="button" disabled={saving} onClick={() => void decide("approved")}>
+              <Button type="button" disabled={saving || approvalBlockers.length > 0} onClick={() => void decide("approved")}>
                 <Check data-icon="inline-start" />
                 Approve request
               </Button>
@@ -271,7 +294,13 @@ function PayAtCloseEditor({
                 </Button>
               ) : null}
             </div>
-            {report ? null : (
+            {approvalBlockers.length ? (
+              <ul className="space-y-1 text-xs text-amber-800 dark:text-amber-200">
+                {approvalBlockers.map((blocker) => (
+                  <li key={blocker}>{blocker}</li>
+                ))}
+              </ul>
+            ) : report ? null : (
               <p className="text-xs text-muted-foreground">
                 No property review has run yet. Run it above before deciding so the equity math is on the file.
               </p>
