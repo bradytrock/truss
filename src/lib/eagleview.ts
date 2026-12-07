@@ -266,6 +266,49 @@ export function eagleviewHostCredentials() {
   };
 }
 
+/** Credentials Brady / ops must set for live EagleView orders. */
+export const EAGLEVIEW_REQUIRED_CREDENTIALS = [
+  {
+    key: "EAGLEVIEW_CLIENT_ID",
+    label: "Client ID",
+    where: "Railway env or Settings → EagleView",
+  },
+  {
+    key: "EAGLEVIEW_CLIENT_SECRET",
+    label: "Client secret",
+    where: "Railway env or Settings → EagleView",
+  },
+] as const;
+
+/**
+ * Mock reports are for local demos only. Production never invents squares unless
+ * EAGLEVIEW_ALLOW_MOCK=true is set explicitly on the host.
+ */
+export function eagleviewMockAllowed() {
+  if (process.env.EAGLEVIEW_ALLOW_MOCK?.trim() === "true") return true;
+  return process.env.NODE_ENV !== "production";
+}
+
+export function eagleviewNotConfiguredMessage() {
+  return (
+    "EagleView is not configured. Add Client ID and Client secret under Settings → EagleView, " +
+    "or set EAGLEVIEW_CLIENT_ID and EAGLEVIEW_CLIENT_SECRET on the host. " +
+    "You can still trace the roof in-house or upload an existing EagleView PDF."
+  );
+}
+
+export function eagleviewNotConfiguredPayload() {
+  return {
+    error: eagleviewNotConfiguredMessage(),
+    code: "eagleview_not_configured" as const,
+    credentials: EAGLEVIEW_REQUIRED_CREDENTIALS.map((item) => ({
+      key: item.key,
+      label: item.label,
+      where: item.where,
+    })),
+  };
+}
+
 export function eagleviewApiBase(sandbox: boolean) {
   return sandbox
     ? "https://sandbox.apicenter.eagleview.com"
@@ -433,6 +476,80 @@ export async function fetchEagleviewReport(input: {
         error instanceof Error
           ? `Could not reach EagleView report API (${error.message}).`
           : "Could not reach EagleView report API.",
+    };
+  }
+}
+
+function firstHttpUrl(...values: unknown[]) {
+  for (const value of values) {
+    if (typeof value === "string" && /^https?:\/\//i.test(value.trim())) return value.trim();
+  }
+  return "";
+}
+
+/** Pull ReportDownloadLink (and common aliases) from a GetReport payload. */
+export function eagleviewReportDownloadUrl(report: Record<string, unknown> | null | undefined) {
+  if (!report) return "";
+  const nested =
+    report.ReportList && typeof report.ReportList === "object"
+      ? (report.ReportList as Record<string, unknown>)
+      : null;
+  return firstHttpUrl(
+    report.ReportDownloadLink,
+    report.reportDownloadLink,
+    report.DownloadLink,
+    report.downloadLink,
+    report.ReportFileUrl,
+    report.FileUrl,
+    nested?.ReportDownloadLink,
+    nested?.DownloadLink,
+  );
+}
+
+/**
+ * Download the official EagleView PDF when the API exposes a link or file endpoint.
+ * Returns null when nothing is available so callers can skip attaching a stub for live orders.
+ */
+export async function fetchEagleviewReportPdf(input: {
+  accessToken: string;
+  sandbox: boolean;
+  reportId: string;
+  report?: Record<string, unknown> | null;
+}) {
+  const downloadUrl = eagleviewReportDownloadUrl(input.report ?? null);
+  if (downloadUrl) {
+    try {
+      const response = await fetch(downloadUrl, {
+        headers: { Authorization: `Bearer ${input.accessToken}`, Accept: "application/pdf,*/*" },
+      });
+      if (response.ok) {
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (buffer.byteLength > 0) return { ok: true as const, pdf: buffer, source: "download_link" as const };
+      }
+    } catch {
+      // Fall through to the file endpoint.
+    }
+  }
+
+  // Common PDF pair from EagleView file catalogs (type 1 / format 1). Soft-fail if wrong.
+  const fileUrl =
+    `${eagleviewApiBase(input.sandbox)}/v1/File/GetReportFile` +
+    `?reportId=${encodeURIComponent(input.reportId)}&fileType=1&fileFormat=1`;
+  try {
+    const response = await fetch(fileUrl, {
+      headers: { Authorization: `Bearer ${input.accessToken}`, Accept: "application/pdf,*/*" },
+    });
+    if (!response.ok) return { ok: false as const, error: `EagleView PDF not ready (${response.status}).` };
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.byteLength === 0) return { ok: false as const, error: "EagleView returned an empty PDF." };
+    return { ok: true as const, pdf: buffer, source: "file_api" as const };
+  } catch (error) {
+    return {
+      ok: false as const,
+      error:
+        error instanceof Error
+          ? `Could not download EagleView PDF (${error.message}).`
+          : "Could not download EagleView PDF.",
     };
   }
 }
