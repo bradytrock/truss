@@ -200,7 +200,7 @@ function SocialPageInner() {
           </p>
           {!schemaReady ? (
             <p className="text-sm text-amber-800">
-              Apply migration <code>20261207010000_marketing_social_drips.sql</code> so posts and OAuth tokens persist.
+              Apply migration <code>20261207216000_marketing_social_drips.sql</code> so posts and OAuth tokens persist.
             </p>
           ) : null}
           <ul className="space-y-2 text-sm">

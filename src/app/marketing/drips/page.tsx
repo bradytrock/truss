@@ -121,7 +121,7 @@ export default function MarketingDripsPage() {
       />
       {!schemaReady ? (
         <SuiteCard className="p-4 text-sm text-amber-800">
-          Apply migration <code>20261207010000_marketing_social_drips.sql</code> to enroll contacts and send steps on a schedule.
+          Apply migration <code>20261207216000_marketing_social_drips.sql</code> to enroll contacts and send steps on a schedule.
         </SuiteCard>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">

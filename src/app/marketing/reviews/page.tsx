@@ -127,7 +127,7 @@ export default function MarketingReviewsPage() {
       <SuiteTitle title="Reviews" description="Ask every finished job for a review while the crew is fresh in their mind." />
       {!schemaReady ? (
         <SuiteCard className="p-4 text-sm text-amber-800">
-          Apply migration <code>20261207010000_marketing_social_drips.sql</code> to keep a durable log of review asks.
+          Apply migration <code>20261207216000_marketing_social_drips.sql</code> to keep a durable log of review asks.
         </SuiteCard>
       ) : null}
       <div className="grid gap-3 lg:grid-cols-[220px_repeat(3,minmax(0,1fr))]">
