@@ -83,6 +83,10 @@ export async function GET(request: Request) {
     webhookError,
     photonLinked: Boolean(photonRow.linked),
     photonProjectId: photonRow.projectId ?? "",
+    recordingEnabled: Boolean(status.recordingEnabled),
+    consentNotice: typeof status.consentNotice === "string" ? status.consentNotice : "",
+    playConsentOnOutbound: status.playConsentOnOutbound !== false,
+    playConsentOnInbound: Boolean(status.playConsentOnInbound),
     sql: null,
   });
 }
@@ -100,6 +104,10 @@ export async function POST(request: Request) {
     enabled?: boolean;
     officeLine?: string;
     provisionTrunks?: boolean;
+    recordingEnabled?: boolean;
+    consentNotice?: string;
+    playConsentOnOutbound?: boolean;
+    playConsentOnInbound?: boolean;
   } | null;
 
   const officeLine = toE164(typeof body?.officeLine === "string" ? body.officeLine : "");
@@ -185,6 +193,12 @@ export async function POST(request: Request) {
     p_livekit_outbound_trunk_id: outboundTrunkId,
     p_livekit_inbound_trunk_id: inboundTrunkId,
     p_livekit_dispatch_rule_id: dispatchRuleId,
+    p_recording_enabled: typeof body?.recordingEnabled === "boolean" ? body.recordingEnabled : null,
+    p_consent_notice: typeof body?.consentNotice === "string" ? body.consentNotice : null,
+    p_play_consent_on_outbound:
+      typeof body?.playConsentOnOutbound === "boolean" ? body.playConsentOnOutbound : null,
+    p_play_consent_on_inbound:
+      typeof body?.playConsentOnInbound === "boolean" ? body.playConsentOnInbound : null,
   });
   if (error) {
     if (isMissingCalling(error)) {
@@ -209,5 +223,9 @@ export async function POST(request: Request) {
     livekitDispatchRuleId: status.livekitDispatchRuleId ?? "",
     webhookUrl: callingWebhookUrl(requestOrigin(request), webhookToken),
     inboundSipUriHint: callingHostStatus().inboundSipUriHint,
+    recordingEnabled: Boolean(status.recordingEnabled),
+    consentNotice: typeof status.consentNotice === "string" ? status.consentNotice : "",
+    playConsentOnOutbound: status.playConsentOnOutbound !== false,
+    playConsentOnInbound: Boolean(status.playConsentOnInbound),
   });
 }

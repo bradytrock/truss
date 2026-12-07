@@ -66,6 +66,9 @@ export type CallSessionRow = {
   callerParticipantIdentity: string;
   disposition: string;
   durationSeconds: number | null;
+  recordingUrl: string;
+  transcript: string;
+  recordingStatus: string;
   startedAt: string;
   answeredAt: string | null;
   endedAt: string | null;

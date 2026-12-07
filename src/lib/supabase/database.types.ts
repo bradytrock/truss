@@ -3514,6 +3514,10 @@ export type Database = {
           livekit_inbound_trunk_id: string;
           livekit_dispatch_rule_id: string;
           webhook_token: string;
+          recording_enabled: boolean;
+          consent_notice: string;
+          play_consent_on_outbound: boolean;
+          play_consent_on_inbound: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -3525,6 +3529,10 @@ export type Database = {
           livekit_inbound_trunk_id?: string;
           livekit_dispatch_rule_id?: string;
           webhook_token?: string;
+          recording_enabled?: boolean;
+          consent_notice?: string;
+          play_consent_on_outbound?: boolean;
+          play_consent_on_inbound?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -3657,6 +3665,9 @@ export type Database = {
           livekit_sip_call_id: string;
           disposition: string;
           duration_seconds: number | null;
+          recording_url: string;
+          transcript: string;
+          recording_status: string;
           metadata: Json;
           started_at: string;
           answered_at: string | null;
@@ -3681,6 +3692,9 @@ export type Database = {
           livekit_sip_call_id?: string;
           disposition?: string;
           duration_seconds?: number | null;
+          recording_url?: string;
+          transcript?: string;
+          recording_status?: string;
           metadata?: Json;
           started_at?: string;
           answered_at?: string | null;
@@ -4307,7 +4321,15 @@ export type Database = {
           p_livekit_outbound_trunk_id?: string;
           p_livekit_inbound_trunk_id?: string;
           p_livekit_dispatch_rule_id?: string;
+          p_recording_enabled?: boolean | null;
+          p_consent_notice?: string | null;
+          p_play_consent_on_outbound?: boolean | null;
+          p_play_consent_on_inbound?: boolean | null;
         };
+        Returns: Json;
+      };
+      calling_cancel_leg: {
+        Args: { p_leg_id: string };
         Returns: Json;
       };
       calling_inbound_company: {

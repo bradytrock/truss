@@ -84,6 +84,10 @@ export async function loadCallingSettings(companyId: string) {
     livekitDispatchRuleId:
       typeof row.livekitDispatchRuleId === "string" ? row.livekitDispatchRuleId : "",
     webhookToken: typeof row.webhookToken === "string" ? row.webhookToken : "",
+    recordingEnabled: Boolean(row.recordingEnabled),
+    consentNotice: typeof row.consentNotice === "string" ? row.consentNotice : "",
+    playConsentOnOutbound: row.playConsentOnOutbound !== false,
+    playConsentOnInbound: Boolean(row.playConsentOnInbound),
   };
 }
 
@@ -444,6 +448,12 @@ export async function placeOutboundCall(options: {
     contactId: session.contactId,
     jobId: session.jobId,
     opportunityId: session.opportunityId,
+    toNumber: to,
+    fromNumber: settings.officeLine,
+    recordingEnabled: settings.recordingEnabled,
+    consentNotice: settings.consentNotice,
+    playConsentOnOutbound: settings.playConsentOnOutbound,
+    playConsentOnInbound: settings.playConsentOnInbound,
   };
 }
 
@@ -486,6 +496,7 @@ export async function answerSoftphoneLeg(options: {
     staffName: options.staffName,
   });
 
+  const settings = await loadCallingSettings(String(session.companyId));
   return {
     sessionId: String(session.id),
     roomName: String(session.roomName),
@@ -494,6 +505,10 @@ export async function answerSoftphoneLeg(options: {
     identity: token.identity,
     fromNumber: String(session.fromNumber ?? ""),
     toNumber: String(session.toNumber ?? ""),
+    recordingEnabled: settings.ok ? settings.recordingEnabled : false,
+    consentNotice: settings.ok ? settings.consentNotice : "",
+    playConsentOnOutbound: settings.ok ? settings.playConsentOnOutbound : true,
+    playConsentOnInbound: settings.ok ? settings.playConsentOnInbound : false,
   };
 }
 

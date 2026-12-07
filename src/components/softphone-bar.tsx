@@ -86,6 +86,11 @@ export function SoftphoneBar() {
 
         {phone.active ? (
           <div className="space-y-2">
+            {phone.active.showConsent && phone.active.consentNotice ? (
+              <p className="rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-xs text-muted-foreground">
+                {phone.active.consentNotice}
+              </p>
+            ) : null}
             <div className="flex items-center gap-2">
               <Phone className="size-4 text-primary" />
               <div className="min-w-0 flex-1">
