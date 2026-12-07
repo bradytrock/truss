@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Ellipsis, FileText, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { MaterialOrderBoard } from "@/components/material-order-board";
@@ -53,12 +53,17 @@ import {
   priceListSupplierKey,
 } from "@/lib/price-lists";
 import { archiveStamp } from "@/lib/paper-archive";
+import {
+  matchSupplierProvider,
+  supplierSubmitState,
+  type SupplierConnectionPublic,
+} from "@/lib/supplier-integrations";
 import type { MaterialOrder, MaterialOrderStatus, MaterialOrderWindow, QbVendor } from "@/lib/types";
 import { canManageSettings } from "@/lib/visibility";
 import { vendorChoices } from "@/lib/qb-vendors";
 import { cn } from "@/lib/utils";
 
-const STEPS: MaterialOrderStatus[] = ["draft", "sent", "confirmed", "delivered"];
+const STEPS: MaterialOrderStatus[] = ["draft", "sent", "confirmed", "delivered", "returned"];
 
 export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
   const crm = useCrm();
@@ -68,6 +73,7 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
   const [templateName, setTemplateName] = useState("");
   const [pending, setPending] = useState(false);
   const [listPick, setListPick] = useState<{ vendor: string; id: string } | null>(null);
+  const [supplierConnection, setSupplierConnection] = useState<SupplierConnectionPublic | null>(null);
   const job = crm.getJob(order.jobId);
   const lines = materialOrderLinesFor(order.id, crm.materialOrderLines ?? []);
   const catalogById = useMemo(() => new Map(crm.catalog.map((item) => [item.id, item])), [crm.catalog]);
@@ -160,6 +166,35 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
   }, [crm.materialOrderTemplateLines, crm.materialOrderTemplates, order.vendor]);
   const supplierEmail = emailForVendor(order.vendor, crm.qbVendors ?? []);
   const stepIndex = Math.max(0, STEPS.indexOf(order.status));
+  const matchedSupplier = matchSupplierProvider(order.vendor);
+  const supplierPortal = supplierSubmitState({
+    vendor: order.vendor,
+    connection:
+      supplierConnection && matchedSupplier && supplierConnection.provider === matchedSupplier.id
+        ? supplierConnection
+        : null,
+  });
+  const estimate = order.estimateId ? crm.getEstimate(order.estimateId) : undefined;
+
+  useEffect(() => {
+    const provider = matchSupplierProvider(order.vendor);
+    if (!provider) {
+      setSupplierConnection(null);
+      return;
+    }
+    let cancelled = false;
+    void fetch(`/api/suppliers/setup?provider=${provider.id}`)
+      .then((response) => response.json())
+      .then((payload: { connection?: SupplierConnectionPublic | null }) => {
+        if (!cancelled) setSupplierConnection(payload.connection ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setSupplierConnection(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [order.vendor]);
 
   function pdfInput() {
     return {
@@ -400,7 +435,11 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
         {STEPS.map((step, index) => {
           const reached = index <= stepIndex;
           const current = index === stepIndex;
-          const interactive = !locked ? false : step === "confirmed" || step === "delivered";
+          const interactive =
+            locked &&
+            (step === "confirmed" ||
+              step === "delivered" ||
+              (step === "returned" && (order.status === "delivered" || order.status === "returned")));
           return (
             <li key={step} className="flex items-center">
               <button
@@ -408,7 +447,7 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
                 disabled={!interactive}
                 aria-current={current ? "step" : undefined}
                 onClick={() => {
-                  if (step === "confirmed" || step === "delivered") {
+                  if (step === "confirmed" || step === "delivered" || step === "returned") {
                     void crm.updateMaterialOrder(order.id, { status: step });
                   }
                 }}
@@ -427,7 +466,7 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
               {index < STEPS.length - 1 ? (
                 <span
                   className={cn(
-                    "mx-3 h-px w-10 sm:w-16",
+                    "mx-3 h-px w-8 sm:w-12",
                     index < stepIndex ? "bg-primary" : "bg-neutral-200 dark:bg-neutral-700",
                   )}
                 />
@@ -436,6 +475,16 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
           );
         })}
       </ol>
+
+      {estimate ? (
+        <p className="text-sm text-muted-foreground">
+          Seeded from{" "}
+          <Link href={`/estimates/${estimate.id}`} className="text-foreground hover:underline">
+            {estimate.number}
+          </Link>
+          . Quantities came from the proposal’s material lines — edit before sending.
+        </p>
+      ) : null}
 
       {order.status === "sent" ? (
         <div className="flex items-start gap-2 rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-950 dark:text-emerald-100">
@@ -455,7 +504,13 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
       {order.status === "delivered" ? (
         <div className="flex items-start gap-2 rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-950 dark:text-emerald-100">
           <Check className="mt-0.5 size-4 shrink-0" />
-          <p>Delivered. Editing reopens it as a draft.</p>
+          <p>Delivered. Mark returned if unused stock goes back to the supplier. Editing reopens it as a draft.</p>
+        </div>
+      ) : null}
+      {order.status === "returned" ? (
+        <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 px-4 py-3 text-sm text-amber-950 dark:text-amber-100">
+          <Check className="mt-0.5 size-4 shrink-0" />
+          <p>Returned to the supplier. Keep the credit against job materials cost when the bill lands.</p>
         </div>
       ) : null}
 
@@ -545,11 +600,13 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
             </ul>
             {locked ? (
               <p className="mt-4 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-900 dark:text-emerald-100">
-                {order.status === "delivered"
-                  ? "Delivered"
-                  : order.status === "confirmed"
-                    ? `Confirmed with ${shortName}`
-                    : `Sent · emailed to ${shortName} with the PDF`}
+                {order.status === "returned"
+                  ? "Returned to supplier"
+                  : order.status === "delivered"
+                    ? "Delivered"
+                    : order.status === "confirmed"
+                      ? `Confirmed with ${shortName}`
+                      : `Sent · emailed to ${shortName} with the PDF`}
               </p>
             ) : (
               <>
@@ -563,6 +620,14 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
                   <ArrowRight data-icon="inline-end" />
                 </Button>
                 <p className="mt-2 text-center text-xs text-muted-foreground">{sendHelper}</p>
+                {supplierPortal.provider ? (
+                  <p className="mt-2 text-center text-xs text-muted-foreground">
+                    {supplierPortal.message}{" "}
+                    <Link href={supplierPortal.provider.href} className="underline underline-offset-2">
+                      {supplierPortal.provider.shortName} settings
+                    </Link>
+                  </p>
+                ) : null}
               </>
             )}
           </section>
@@ -671,12 +736,21 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
           </section>
 
           <div className="px-1 text-xs">
-            <p className="font-semibold tracking-[0.14em] text-muted-foreground uppercase">Supplier contacts</p>
+            <p className="font-semibold tracking-[0.14em] text-muted-foreground uppercase">Ordered by</p>
             <p className="mt-2 text-sm text-foreground">
               {orderedBy}
               {orderedByPhone ? ` · ${orderedByPhone}` : ""}
             </p>
             {orderedByEmail ? <p className="text-sm text-muted-foreground">{orderedByEmail}</p> : null}
+            {supplierEmail ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Sends to {supplierEmail}
+              </p>
+            ) : supplierReady ? (
+              <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+                No email on this supplier in QuickBooks — add one before sending.
+              </p>
+            ) : null}
           </div>
         </aside>
       </div>

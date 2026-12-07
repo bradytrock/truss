@@ -803,6 +803,7 @@ export type Database = {
           company_id: string;
           number: string;
           job_id: string;
+          estimate_id: string | null;
           vendor: string;
           notes: string;
           needed_by: string | null;
@@ -815,14 +816,19 @@ export type Database = {
           on_calendar: boolean;
           quick_notes: string;
           sent_at: string | null;
+          confirmed_at: string | null;
+          delivered_at: string | null;
+          returned_at: string | null;
           branch: string;
           account_number: string;
         };
         Insert: {
           id?: string;
           company_id: string;
-          number: string;
+          /** Omit on insert — assigned by `material_orders_assign_number` trigger. */
+          number?: string;
           job_id: string;
+          estimate_id?: string | null;
           vendor?: string;
           notes?: string;
           needed_by?: string | null;
@@ -835,10 +841,59 @@ export type Database = {
           on_calendar?: boolean;
           quick_notes?: string;
           sent_at?: string | null;
+          confirmed_at?: string | null;
+          delivered_at?: string | null;
+          returned_at?: string | null;
           branch?: string;
           account_number?: string;
         };
         Update: Partial<Database["public"]["Tables"]["material_orders"]["Insert"]>;
+        Relationships: [];
+      };
+      material_order_counters: {
+        Row: {
+          company_id: string;
+          last_value: number;
+        };
+        Insert: {
+          company_id: string;
+          last_value?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["material_order_counters"]["Insert"]>;
+        Relationships: [];
+      };
+      supplier_connections: {
+        Row: {
+          company_id: string;
+          provider: string;
+          account_number: string;
+          branch: string;
+          username: string;
+          api_key: string;
+          api_key_hint: string;
+          notes: string;
+          linked: boolean;
+          linked_at: string | null;
+          linked_by: string;
+          updated_at: string;
+          created_at: string;
+        };
+        Insert: {
+          company_id: string;
+          provider: string;
+          account_number?: string;
+          branch?: string;
+          username?: string;
+          api_key?: string;
+          api_key_hint?: string;
+          notes?: string;
+          linked?: boolean;
+          linked_at?: string | null;
+          linked_by?: string;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["supplier_connections"]["Insert"]>;
         Relationships: [];
       };
       material_order_lines: {

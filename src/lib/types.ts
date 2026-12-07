@@ -952,7 +952,7 @@ export interface ForecastedExpense {
   createdBy: string;
 }
 
-export const MATERIAL_ORDER_STATUSES = ["draft", "sent", "confirmed", "delivered"] as const;
+export const MATERIAL_ORDER_STATUSES = ["draft", "sent", "confirmed", "delivered", "returned"] as const;
 export type MaterialOrderStatus = (typeof MATERIAL_ORDER_STATUSES)[number];
 
 export const MATERIAL_ORDER_FULFILLMENTS = ["delivery", "pickup"] as const;
@@ -965,6 +965,8 @@ export interface MaterialOrder {
   id: string;
   number: string;
   jobId: string;
+  /** When set, this order was seeded from that proposal's material lines. */
+  estimateId: string | null;
   vendor: string;
   notes: string;
   neededBy: string | null;
@@ -981,6 +983,9 @@ export interface MaterialOrder {
   /** Short supplier instructions. These print above the line items on the PDF. */
   quickNotes: string[];
   sentAt: string | null;
+  confirmedAt: string | null;
+  deliveredAt: string | null;
+  returnedAt: string | null;
   branch: string;
   accountNumber: string;
 }

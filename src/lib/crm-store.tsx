@@ -32,7 +32,7 @@ import {
 } from "@/lib/company-audit";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { retireDemoStaff, scrubNorthlineCrewFromJobs } from "@/lib/supabase/retire-demo-staff";
-import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, missingContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
+import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingMaterialOrderLifecycle, missingMaterialOrderLifecycleMessage, isMissingMaterialOrderNumberTrigger, missingMaterialOrderNumberTriggerMessage, isMaterialOrderIdConflict, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, missingContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
 import {
   eventTimesAreInvitable,
   externalInvitees,
@@ -126,9 +126,15 @@ import {
   priceListSupplierName,
   priceListsForSupplier,
 } from "@/lib/price-lists";
-import { fillMaterialOrder, fillMaterialOrderLine, lineFromCatalogItem } from "@/lib/material-orders";
+import {
+  fillMaterialOrder,
+  fillMaterialOrderLine,
+  lineFromCatalogItem,
+  materialOrderStatusPatch,
+} from "@/lib/material-orders";
 import { nextMaterialOrderNumber } from "@/lib/material-order-number";
 import { applyMaterialOrderDeliverySync } from "@/lib/material-order-calendar";
+import { materialOrderLinesFromEstimate } from "@/lib/material-order-from-estimate";
 import { fillVendorFeedback, fillVendorPrice, fillVendorProfile, findVendorProfile, vendorProfileName } from "@/lib/vendor-profile";
 import {
   fillMaterialOrderTemplate,
@@ -255,8 +261,10 @@ import {
   mapMaterialOrderLine,
   materialOrderPatch,
   materialOrderLegacyPatch,
+  materialOrderWorkflowPatch,
   materialOrderInsert,
   materialOrderLegacyInsert,
+  materialOrderWorkflowInsert,
   materialOrderLinePatch,
   mapMaterialOrderTemplate,
   mapMaterialOrderTemplateLine,
@@ -1578,10 +1586,13 @@ type CrmContextValue = CrmState & {
   askRefundQuestion: (id: string, body: string) => Promise<RefundRequest | null>;
   addMaterialOrder: (input: {
     jobId: string;
+    /** Client UUID for idempotent create retries (web and mobile). */
+    id?: string;
     vendor?: string;
     notes?: string;
     neededBy?: string | null;
     templateId?: string | null;
+    estimateId?: string | null;
   }) => Promise<MaterialOrder>;
   updateMaterialOrder: (id: string, patch: Partial<MaterialOrder>) => Promise<boolean>;
   applyMaterialOrderTemplate: (orderId: string, templateId: string) => Promise<MaterialOrderLine[]>;
@@ -11572,22 +11583,32 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   const addMaterialOrder = useCallback(
     async (input: {
       jobId: string;
+      id?: string;
       vendor?: string;
       notes?: string;
       neededBy?: string | null;
       templateId?: string | null;
+      estimateId?: string | null;
     }) => {
       const template = input.templateId
         ? (state.materialOrderTemplates ?? []).find((item) => item.id === input.templateId)
         : undefined;
+      const estimate = input.estimateId
+        ? state.estimates.find((item) => item.id === input.estimateId)
+        : undefined;
       const job = state.jobs.find((item) => item.id === input.jobId);
+      const orderId = input.id?.trim() || crypto.randomUUID();
+      const existingById = (state.materialOrders ?? []).find((item) => item.id === orderId);
+      if (existingById) return existingById;
       const order = fillMaterialOrder({
-        id: crypto.randomUUID(),
+        id: orderId,
+        // Placeholder only — Postgres assigns the real number when the trigger is present.
         number: nextMaterialOrderNumber({
           address: job ? jobAddress(job) : "",
           existing: (state.materialOrders ?? []).map((item) => item.number),
         }),
         jobId: input.jobId,
+        estimateId: estimate?.id ?? null,
         vendor: input.vendor ?? template?.vendor ?? "",
         notes: input.notes ?? template?.notes ?? "",
         neededBy: input.neededBy ?? null,
@@ -11600,7 +11621,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
             order.id,
             state.materialOrderTemplateLines ?? [],
           ).map((line) => fillMaterialOrderLine(line))
-        : [];
+        : estimate
+          ? materialOrderLinesFromEstimate({
+              orderId: order.id,
+              estimate,
+              estimateLines: state.estimateLines,
+              catalog: state.catalog,
+            })
+          : [];
       const supabase = maybeClient();
       if (!supabase) {
         setState((prev) => ({
@@ -11611,18 +11639,55 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         syncMaterialOrderDeliveryRef.current(order);
         return order;
       }
+      // Prefer server-assigned numbers. Keep a client-built number only for pre-migration fallbacks.
       let savedRow = await supabase
         .from("material_orders")
         .insert(materialOrderInsert(order, user.companyId))
         .select("*")
         .single();
+      if (savedRow.error && isMissingMaterialOrderLifecycle(savedRow.error)) {
+        toast.message(missingMaterialOrderLifecycleMessage());
+        savedRow = await supabase
+          .from("material_orders")
+          .insert(materialOrderWorkflowInsert(order, user.companyId))
+          .select("*")
+          .single();
+      }
       if (savedRow.error && isMissingMaterialOrderWorkflow(savedRow.error)) {
         toast.message(missingMaterialOrderWorkflowMessage());
         savedRow = await supabase
           .from("material_orders")
-          .insert(materialOrderLegacyInsert(order, user.companyId))
+          .insert(materialOrderLegacyInsert(order, user.companyId, { includeNumber: false }))
           .select("*")
           .single();
+      }
+      if (savedRow.error && isMissingMaterialOrderNumberTrigger(savedRow.error)) {
+        toast.message(missingMaterialOrderNumberTriggerMessage());
+        savedRow = await supabase
+          .from("material_orders")
+          .insert(materialOrderInsert(order, user.companyId, { includeNumber: true }))
+          .select("*")
+          .single();
+        if (savedRow.error && isMissingMaterialOrderLifecycle(savedRow.error)) {
+          savedRow = await supabase
+            .from("material_orders")
+            .insert(materialOrderWorkflowInsert(order, user.companyId, { includeNumber: true }))
+            .select("*")
+            .single();
+        }
+        if (savedRow.error && isMissingMaterialOrderWorkflow(savedRow.error)) {
+          savedRow = await supabase
+            .from("material_orders")
+            .insert(materialOrderLegacyInsert(order, user.companyId, { includeNumber: true }))
+            .select("*")
+            .single();
+        }
+      }
+      let resumedExisting = false;
+      if (savedRow.error && isMaterialOrderIdConflict(savedRow.error)) {
+        // Idempotent retry: same client UUID already landed.
+        savedRow = await supabase.from("material_orders").select("*").eq("id", order.id).single();
+        resumedExisting = !savedRow.error && Boolean(savedRow.data);
       }
       const { data, error } = savedRow;
       if (error || !data) {
@@ -11640,33 +11705,66 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         throw error ?? new Error("Could not save the material order.");
       }
       const saved = mapMaterialOrder(data);
+      let linesToStore = copiedLines;
       if (copiedLines.length) {
-        const inserted = await supabase.from("material_order_lines").insert(
-          copiedLines.map((line) => ({
-            id: line.id,
-            company_id: user.companyId,
-            material_order_id: saved.id,
-            catalog_item_id: line.catalogItemId,
-            name: line.name || "Custom item",
-            quantity: line.quantity,
-            unit: line.unit,
-            unit_cost: line.unitCost,
-            sort_order: line.sortOrder,
-          })),
-        );
-        if (inserted.error && !isMissingMaterialOrders(inserted.error)) {
-          toast.error(inserted.error.message);
+        let shouldInsertLines = !resumedExisting;
+        if (resumedExisting) {
+          const existing = await supabase
+            .from("material_order_lines")
+            .select("id")
+            .eq("material_order_id", saved.id)
+            .limit(1);
+          shouldInsertLines = !existing.error && (existing.data?.length ?? 0) === 0;
+          if (!shouldInsertLines) {
+            const loaded = await supabase
+              .from("material_order_lines")
+              .select("*")
+              .eq("material_order_id", saved.id);
+            linesToStore = loaded.error
+              ? []
+              : (loaded.data ?? []).map((row) => mapMaterialOrderLine(row));
+          }
+        }
+        if (shouldInsertLines) {
+          const inserted = await supabase.from("material_order_lines").insert(
+            copiedLines.map((line) => ({
+              id: line.id,
+              company_id: user.companyId,
+              material_order_id: saved.id,
+              catalog_item_id: line.catalogItemId,
+              name: line.name || "Custom item",
+              quantity: line.quantity,
+              unit: line.unit,
+              unit_cost: line.unitCost,
+              sort_order: line.sortOrder,
+            })),
+          );
+          if (inserted.error && !isMissingMaterialOrders(inserted.error)) {
+            toast.error(inserted.error.message);
+          }
         }
       }
-      setState((prev) => ({
-        ...prev,
-        materialOrders: [saved, ...(prev.materialOrders ?? [])],
-        materialOrderLines: [...(prev.materialOrderLines ?? []), ...copiedLines],
-      }));
+      setState((prev) => {
+        const orders = prev.materialOrders ?? [];
+        const hasOrder = orders.some((item) => item.id === saved.id);
+        const priorLines = (prev.materialOrderLines ?? []).filter(
+          (line) => line.materialOrderId !== saved.id,
+        );
+        return {
+          ...prev,
+          materialOrders: hasOrder
+            ? orders.map((item) => (item.id === saved.id ? saved : item))
+            : [saved, ...orders],
+          materialOrderLines: [...priorLines, ...linesToStore],
+        };
+      });
       syncMaterialOrderDeliveryRef.current(saved);
       return saved;
     },
     [
+      state.catalog,
+      state.estimateLines,
+      state.estimates,
       state.jobs,
       state.materialOrders,
       state.materialOrderTemplates,
@@ -11678,12 +11776,16 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   const updateMaterialOrder = useCallback(async (id: string, patch: Partial<MaterialOrder>) => {
     const current = (bookRef.current.materialOrders ?? []).find((order) => order.id === id);
-    const next = current ? fillMaterialOrder({ ...current, ...patch }) : null;
+    const statusAware =
+      current && patch.status !== undefined && patch.status !== current.status
+        ? { ...materialOrderStatusPatch(current, patch.status), ...patch }
+        : patch;
+    const next = current ? fillMaterialOrder({ ...current, ...statusAware }) : null;
     const apply = () =>
       setState((prev) => ({
         ...prev,
         materialOrders: (prev.materialOrders ?? []).map((order) =>
-          order.id === id ? fillMaterialOrder({ ...order, ...patch }) : order,
+          order.id === id ? fillMaterialOrder({ ...order, ...statusAware }) : order,
         ),
       }));
     const supabase = maybeClient();
@@ -11692,9 +11794,26 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       if (next) syncMaterialOrderDeliveryRef.current(next);
       return true;
     }
-    let { error } = await supabase.from("material_orders").update(materialOrderPatch(patch)).eq("id", id);
+    let { error } = await supabase.from("material_orders").update(materialOrderPatch(statusAware)).eq("id", id);
+    if (error && isMissingMaterialOrderLifecycle(error)) {
+      const withoutLifecycle = materialOrderWorkflowPatch(statusAware);
+      if (Object.keys(withoutLifecycle).length === 0) {
+        toast.message(missingMaterialOrderLifecycleMessage());
+        apply();
+        if (next) syncMaterialOrderDeliveryRef.current(next);
+        return true;
+      }
+      const retry = await supabase.from("material_orders").update(withoutLifecycle).eq("id", id);
+      if (!retry.error) {
+        toast.message(missingMaterialOrderLifecycleMessage());
+        apply();
+        if (next) syncMaterialOrderDeliveryRef.current(next);
+        return true;
+      }
+      error = retry.error;
+    }
     if (error && isMissingMaterialOrderWorkflow(error)) {
-      const legacy = materialOrderLegacyPatch(patch);
+      const legacy = materialOrderLegacyPatch(statusAware);
       if (Object.keys(legacy).length === 0) {
         toast.message(missingMaterialOrderWorkflowMessage());
         apply();

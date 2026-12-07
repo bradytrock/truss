@@ -12,6 +12,7 @@ import {
   paymentsForJob,
   type JobBooksBasis,
 } from "@/lib/job-financials";
+import { jobMaterialCostSnapshot } from "@/lib/material-order-cost";
 import {
   averageActualMarginPercent,
   buildProfitAndLoss,
@@ -115,6 +116,16 @@ export function JobFinancials({ job }: { job: Job }) {
   const payments = paymentsForJob(job.id, crm.payments, crm.invoices).sort((a, b) =>
     b.paidAt.localeCompare(a.paidAt),
   );
+  const materials = useMemo(
+    () =>
+      jobMaterialCostSnapshot({
+        jobId: job.id,
+        orders: crm.materialOrders ?? [],
+        lines: crm.materialOrderLines ?? [],
+        expenses: crm.expenses,
+      }),
+    [crm.expenses, crm.materialOrderLines, crm.materialOrders, job.id],
+  );
 
   return (
     <div className="space-y-5">
@@ -136,6 +147,53 @@ export function JobFinancials({ job }: { job: Job }) {
           }}
         />
       ) : null}
+
+      <div className="border bg-card px-5 py-5 sm:px-8">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h3 className="font-heading text-sm font-medium tracking-[0.14em] uppercase">
+              Materials ordered vs billed
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Placed material orders feed job cost until the supplier bill posts to materials.
+            </p>
+          </div>
+          <Link href={materials.href} className="text-sm text-primary hover:underline">
+            Open Paper
+          </Link>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="border px-3 py-2.5">
+            <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              Ordered
+            </p>
+            <p className="mt-1 text-lg tabular-nums">{formatMoney(materials.ordered)}</p>
+            <p className="text-xs text-muted-foreground">
+              {materials.orderedCount === 0
+                ? materials.draftCount > 0
+                  ? `${materials.draftCount} draft`
+                  : "No placed orders"
+                : `${materials.orderedCount} placed${
+                    materials.draftCount > 0 ? ` · ${materials.draftCount} draft` : ""
+                  }${materials.returnedCount > 0 ? ` · ${materials.returnedCount} returned` : ""}`}
+            </p>
+          </div>
+          <div className="border px-3 py-2.5">
+            <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              Materials bills
+            </p>
+            <p className="mt-1 text-lg tabular-nums">{formatMoney(materials.billed)}</p>
+            <p className="text-xs text-muted-foreground">Posted materials expenses</p>
+          </div>
+          <div className="border px-3 py-2.5">
+            <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              Still open
+            </p>
+            <p className="mt-1 text-lg tabular-nums">{formatMoney(materials.open)}</p>
+            <p className="text-xs text-muted-foreground">Ordered cost not yet on a bill</p>
+          </div>
+        </div>
+      </div>
 
       <ProfitAndLossReport statement={statement} />
 
