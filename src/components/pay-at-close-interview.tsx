@@ -506,7 +506,11 @@ function LiveReview({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Live property review</p>
-        {property && isSamplePropertyRecord(property) ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Sample data</span> : null}
+        {property && isSamplePropertyRecord(property) ? (
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Sample data</span>
+        ) : report?.flags.some((flag) => flag.code === "records_not_configured") ? (
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Not configured</span>
+        ) : null}
       </div>
       {report ? (
         <div className="space-y-3 rounded-[12px] border bg-card p-3">
@@ -617,7 +621,7 @@ function OpenAnswers({
         <p className="text-sm font-medium">
           {progress.requiredMissing.length ? `${progress.requiredMissing.length} required answer${progress.requiredMissing.length === 1 ? "" : "s"} open` : "Every required answer is in"}
         </p>
-        <p className="text-xs text-muted-foreground">{progress.requiredMissing.length ? "You can submit anyway. The approver sees these as open." : "Run the property review, then submit."}</p>
+        <p className="text-xs text-muted-foreground">{progress.requiredMissing.length ? "You can submit anyway, but a company admin cannot approve until the required answers are done." : "Run the property review, then submit."}</p>
       </div>
       {groups.map((group) => (
         <div key={group.step.id} className="rounded-[12px] border bg-card p-3">
