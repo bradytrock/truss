@@ -40,6 +40,7 @@ export function fillEstimateTemplate(
     | "taxRate"
     | "discountKind"
     | "discountValue"
+    | "discountDescription"
     | "depositKind"
     | "depositValue"
     | "packageMode"
@@ -59,6 +60,7 @@ export function fillEstimateTemplate(
     taxRate: template.taxRate ?? defaultTaxRateForMarket(market),
     discountKind: template.discountKind ?? "percent",
     discountValue: template.discountValue ?? 0,
+    discountDescription: template.discountDescription?.trim() ?? "",
     depositKind: template.depositKind ?? "percent",
     depositValue: template.depositValue ?? 0,
     packageMode: parseEstimatePackageMode(template.packageMode),
@@ -139,6 +141,7 @@ export function templateFromEstimate(
     taxRate: estimate.taxRate,
     discountKind: estimate.discountKind,
     discountValue: estimate.discountValue,
+    discountDescription: estimate.discountDescription,
     depositKind: estimate.depositKind,
     depositValue: estimate.depositValue,
     packageMode: estimate.packageMode,
@@ -165,6 +168,7 @@ export function estimateFieldsFromTemplate(template: EstimateTemplate) {
     taxRate: defaultTaxRateForMarket(template.market) === 0 ? 0 : template.taxRate,
     discountKind: template.discountKind,
     discountValue: template.discountValue,
+    discountDescription: template.discountDescription,
     depositKind: template.depositKind,
     depositValue: template.depositValue,
     market: template.market,

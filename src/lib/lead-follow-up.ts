@@ -74,7 +74,8 @@ export type LeadFollowUpCrm = {
     entityId: string;
     type: ActivityType;
     body: string;
-  }) => Promise<void>;
+    mentionedStaffIds?: string[];
+  }) => Promise<boolean>;
 };
 
 export function editSeedForLead(

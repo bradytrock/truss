@@ -506,6 +506,10 @@ export interface Activity {
   body: string;
   createdAt: string;
   author: string;
+  /** Seat that logged the note. Blank on older rows. */
+  authorStaffId?: string | null;
+  /** Staff tagged with @ in the note body. */
+  mentionedStaffIds?: string[];
 }
 
 export interface Task {
@@ -663,6 +667,8 @@ export interface Estimate {
   taxRate: number;
   discountKind: "percent" | "amount";
   discountValue: number;
+  /** Optional label for the document discount line. Blank falls back to "Discount". */
+  discountDescription: string;
   depositKind: "percent" | "amount";
   depositValue: number;
   intro: string;
@@ -774,6 +780,8 @@ export interface EstimateTemplate {
   taxRate: number;
   discountKind: "percent" | "amount";
   discountValue: number;
+  /** Optional label for the document discount line. Blank falls back to "Discount". */
+  discountDescription: string;
   depositKind: "percent" | "amount";
   depositValue: number;
   /** `gbb` offers mutually exclusive Good / Better / Best options. Empty is a single-scope template. */

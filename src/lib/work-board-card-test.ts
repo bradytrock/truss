@@ -4,6 +4,7 @@ import {
   boardCardCue,
   boardCardDetails,
   boardCardName,
+  boardLensMatches,
   canonicalizeWorkColumn,
   isShelvedWorkColumn,
   patchForWorkColumn,
@@ -119,5 +120,18 @@ assert(
 );
 assert(isShelvedWorkColumn("lost"), "lost is closed");
 assert(!isShelvedWorkColumn("complete"), "complete stays on the open board");
+
+const onTrack = { label: "On track · 6d", tone: "steady" as const };
+const followUp = { label: "Viewed · follow up", tone: "attention" as const };
+const agingCue = { label: "Aging · 20d", tone: "aging" as const };
+const staleCue = { label: "Stale · 50d", tone: "stale" as const };
+assert(boardLensMatches("all", onTrack, 100), "all keeps every card");
+assert(boardLensMatches("follow_up", followUp, 100), "follow-up is a viewed proposal");
+assert(!boardLensMatches("follow_up", agingCue, 0), "aging is not the follow-up lens");
+assert(boardLensMatches("aging", agingCue, 100), "aging lens matches an aging cue");
+assert(!boardLensMatches("aging", staleCue, 100), "stale does not count as aging");
+assert(boardLensMatches("stale", staleCue, 100), "stale lens matches a stale cue");
+assert(boardLensMatches("no_estimate", onTrack, 0), "no estimate is a zero amount");
+assert(!boardLensMatches("no_estimate", onTrack, 1), "a dollar still counts as an estimate");
 
 console.log("work-board card tests passed");

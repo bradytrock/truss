@@ -224,10 +224,11 @@ export function estimateOpenedProposalTotal(input: EstimateOpenedNotify) {
     !hasOverride && marginPercent > 0 ? roundMoney(lineSubtotal * (marginPercent / 100)) : 0;
   const subtotal = hasOverride ? roundMoney(override) : roundMoney(lineSubtotal + marginAmount);
   const discountValue = Number(input.discountValue) || 0;
-  const discount =
+  const discountRaw =
     input.discountKind === "amount"
       ? roundMoney(Math.min(subtotal, discountValue))
       : roundMoney((subtotal * discountValue) / 100);
+  const discount = Math.max(0, discountRaw);
   const afterDiscount = Math.max(0, roundMoney(subtotal - discount));
   const taxableLineSubtotal = roundMoney(
     included.filter((line) => line.taxable).reduce((sum, line) => sum + amountOf(line), 0),
@@ -244,7 +245,7 @@ export function estimateOpenedProposalTotal(input: EstimateOpenedNotify) {
   const market = input.market?.trim() ?? "";
   const taxRate = market === "commercial" ? Math.max(0, Number(input.taxRate) || 0) : 0;
   const tax = roundMoney((taxableAfterDiscount * taxRate) / 100);
-  return roundMoney(afterDiscount + tax);
+  return Math.max(0, roundMoney(afterDiscount + tax));
 }
 
 export function estimateOpenedEmailSubject(

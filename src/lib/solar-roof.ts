@@ -1,8 +1,10 @@
 /**
  * Pure roof math for a satellite estimate.
- * Squares and pitch come from Solar API segment stats. Edge lengths come from
- * plane adjacency (azimuth + bounding boxes) or, when a DSM is available, from
- * the labeled surface. Nothing in this file calls the network.
+ * Squares and pitch come from Solar API segment stats, scaled by the
+ * buildingStats / wholeRoofStats ground-area ratio so unsegmented roof is
+ * included (Google's recommended whole-building estimate). Edge lengths come
+ * from plane adjacency (azimuth + bounding boxes) or, when a DSM is available,
+ * from the labeled surface. Nothing in this file calls the network.
  */
 
 import {
@@ -45,6 +47,39 @@ export type SolarSegment = {
   bbox: { sw: LatLng; ne: LatLng };
   planeHeightMeters: number;
 };
+
+/** Solar `SizeAndSunshineStats` used for whole-building coverage. */
+export type SolarAreaStats = {
+  areaMeters2: number;
+  groundAreaMeters2: number;
+};
+
+/**
+ * Google recommends scaling whole-roof area by buildingGround / wholeRoofGround
+ * so parts of the roof that never got a segment still count. Cap wild ratios.
+ */
+export function roofCoverageScale(input: {
+  wholeRoof?: SolarAreaStats | null;
+  building?: SolarAreaStats | null;
+}) {
+  const wholeGround = input.wholeRoof?.groundAreaMeters2 ?? 0;
+  const buildingGround = input.building?.groundAreaMeters2 ?? 0;
+  if (!(wholeGround > 0) || !(buildingGround > 0)) return 1;
+  const ratio = buildingGround / wholeGround;
+  if (!Number.isFinite(ratio) || ratio <= 1.005) return 1;
+  return Math.min(ratio, 1.5);
+}
+
+/** Scale segment areas (and matching ground areas) by the coverage factor. */
+export function scaleSegmentsForCoverage(segments: SolarSegment[], scale: number): SolarSegment[] {
+  const safe = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  if (Math.abs(safe - 1) < 0.001) return segments;
+  return segments.map((segment) => ({
+    ...segment,
+    areaMeters2: segment.areaMeters2 * safe,
+    groundAreaMeters2: segment.groundAreaMeters2 * safe,
+  }));
+}
 
 export type DiagramPoint = { x: number; y: number };
 
@@ -110,8 +145,8 @@ export type DerivedRoof = {
   /** Which square-count formula produced this result. Missing means the first formula. */
   calcVersion: number;
   /**
-   * `buildingStats.ground / segmented ground`. 1 means every roof pixel was
-   * already on a facet. Above 1, the extra is roof Solar did not assign to a segment.
+   * The building-ground / whole-roof-ground factor already applied to segment
+   * area. 1 means no extra roof. Do not multiply squares by this again.
    */
   areaScale: number;
 };
@@ -175,40 +210,6 @@ export function sqFtFromSquares(squares: number) {
 export function bundlesForSquares(squares: number) {
   if (!Number.isFinite(squares) || squares <= 0) return 0;
   return Math.round(squares * 3);
-}
-
-/**
- * Solar's segment areas are only the roof assigned to a facet.
- * `wholeRoofStats` is that same assigned portion. `buildingStats.groundAreaMeters2`
- * is the whole building footprint, and Google's documented correction is to
- * scale the assigned sloped area by building ground / assigned ground.
- * The sloped area is already `areaMeters2`; this scale is not a pitch factor.
- * Ratios under 1 are left alone. Ratios above 2.5 mean the two ground figures
- * disagree too much to trust.
- */
-/**
- * Solar's segment areas omit roof that was not assigned to a facet.
- * Google's correction is building ground area ÷ whole-roof ground area,
- * applied to the already-sloped segment area. Do not multiply by pitch again.
- * Ratios outside 1.005–2.5 are treated as missing data.
- */
-export function unassignedRoofScale(input: {
-  segmentGroundMeters2: number;
-  wholeRoofGroundMeters2?: number | null;
-  buildingGroundMeters2?: number | null;
-}) {
-  const segmented =
-    input.wholeRoofGroundMeters2 != null && input.wholeRoofGroundMeters2 > 0
-      ? input.wholeRoofGroundMeters2
-      : input.segmentGroundMeters2;
-  const building =
-    input.buildingGroundMeters2 != null && input.buildingGroundMeters2 > 0
-      ? input.buildingGroundMeters2
-      : segmented;
-  if (!(segmented > 0) || !(building > 0)) return 1;
-  const ratio = building / segmented;
-  if (!Number.isFinite(ratio) || ratio < 1.005 || ratio > 2.5) return 1;
-  return ratio;
 }
 
 export function solarMeasurementIsCurrent(roof: { calcVersion?: number } | null | undefined) {
@@ -421,6 +422,8 @@ export function scoreConfidence(input: {
   outline: RoofDiagram["outline"];
   planeFit: number;
   now?: Date;
+  /** Shared seams that could not be labeled ridge/hip/valley. */
+  unknownEdgeLf?: number;
 }) {
   const quality = input.quality.toUpperCase();
   const notes: ConfidenceNote[] = [];
@@ -489,6 +492,15 @@ export function scoreConfidence(input: {
     }
   } else {
     score += 8;
+  }
+
+  const unknownLf = Number.isFinite(input.unknownEdgeLf) ? Math.max(0, input.unknownEdgeLf ?? 0) : 0;
+  if (unknownLf > 8) {
+    score -= unknownLf > 40 ? 14 : 8;
+    notes.push({
+      tone: "warn",
+      text: "Some roof seams couldn't be labeled — verify ridges, hips, and valleys",
+    });
   }
 
   score = Math.max(0, Math.min(100, Math.round(score)));
@@ -742,8 +754,14 @@ function edgeLengthsFromPlanes(planes: Plane[]): LengthDraft {
           shared.push({ kind: "valley", a: a.rect[3], b: a.rect[2], meters });
         }
       } else if (delta >= 50 && delta <= 130) {
+        // Hip/valley is diagonal in plan — not a rafter. Plan length from the
+        // common run and meeting angle; true length = sqrt(plan² + rise²).
         const pitch = ((a.pitchDegrees + b.pitchDegrees) / 2) * (Math.PI / 180);
-        const meters = Math.min(a.D, b.D) / Math.max(0.25, Math.cos(pitch));
+        const run = Math.min(a.D, b.D);
+        const half = ((delta * Math.PI) / 180) / 2;
+        const plan = run / Math.max(0.35, Math.sin(half));
+        const rise = run * Math.tan(pitch);
+        const meters = Math.hypot(plan, rise);
         if (high) {
           hipM += meters;
           rakeLeft[i] = Math.max(0, (rakeLeft[i] ?? 0) - meters);
@@ -876,7 +894,6 @@ function diagramFromPlanes(
   origin: LatLng,
   bounds: GeoBounds | null,
   outline: RoofDiagram["outline"],
-  areaScale = 1,
 ): RoofDiagram {
   const all = planes.flatMap((plane) => plane.rect);
   const projectEnu = bounds
@@ -938,7 +955,7 @@ function diagramFromPlanes(
       pitch: pitchLabelFromRise(plane.rise),
       pitchRise: snapPitchRise(plane.rise),
       azimuth: plane.azimuth,
-      sqFt: round0(slopedSqFtFromMeters(plane.areaMeters2 * areaScale)),
+      sqFt: round0(slopedSqFtFromMeters(plane.areaMeters2)),
       points: plane.rect.map(projectEnu),
     })),
     edges,
@@ -970,7 +987,8 @@ function assembleDerived(input: {
   diagram: RoofDiagram;
   outline: RoofDiagram["outline"];
   planeFit: number;
-  areaScale?: number;
+  coverageScale?: number;
+  unknownEdgeLf?: number;
   now?: Date;
 }): DerivedRoof {
   const totalSqFt = round0(input.planes.reduce((sum, plane) => sum + plane.sqFt, 0));
@@ -1008,13 +1026,16 @@ function assembleDerived(input: {
     outline: input.outline,
     planeFit: input.planeFit,
     now: input.now,
+    unknownEdgeLf: input.unknownEdgeLf,
   });
-  const areaScale = input.areaScale != null && input.areaScale > 0 ? input.areaScale : 1;
-  if (areaScale > 1.02) {
-    confidence.notes = [
-      ...confidence.notes,
-      { tone: "good", text: "Area includes roof Solar did not assign to a facet" },
-    ];
+  const coverageScale = Number.isFinite(input.coverageScale) ? (input.coverageScale as number) : 1;
+  const notes = [...confidence.notes];
+  if (coverageScale > 1.005) {
+    const pct = Math.round((coverageScale - 1) * 100);
+    notes.push({
+      tone: "good",
+      text: `Includes ~${pct}% roof outside segment coverage (building footprint)`,
+    });
   }
   const drip = round1(input.lengths.eavesLf + input.lengths.rakesLf);
   return {
@@ -1039,7 +1060,7 @@ function assembleDerived(input: {
     roofType,
     confidence: confidence.confidence,
     confidenceScore: confidence.score,
-    confidenceNotes: confidence.notes,
+    confidenceNotes: notes,
     imageryDate: input.imageryDate,
     imageryQuality: input.imageryQuality,
     pitchBands: bands,
@@ -1052,7 +1073,7 @@ function assembleDerived(input: {
     outline: input.outline,
     planeFit: input.planeFit,
     calcVersion: SOLAR_MEASURE_VERSION,
-    areaScale,
+    areaScale: coverageScale > 0 ? coverageScale : 1,
   };
 }
 
@@ -1064,13 +1085,19 @@ export function deriveFromSegments(
     bounds?: GeoBounds | null;
     outline?: RoofDiagram["outline"];
     planeFit?: number;
-    areaScale?: number;
+    wholeRoof?: SolarAreaStats | null;
+    building?: SolarAreaStats | null;
+    coverageScale?: number;
     now?: Date;
   } = {},
 ): DerivedRoof {
-  const areaScale = options.areaScale != null && options.areaScale > 0 ? options.areaScale : 1;
-  const origin = segmentOrigin(segments);
-  const planes = segments
+  const coverageScale =
+    options.coverageScale != null && Number.isFinite(options.coverageScale)
+      ? Math.max(1, options.coverageScale)
+      : roofCoverageScale({ wholeRoof: options.wholeRoof, building: options.building });
+  const scaled = scaleSegmentsForCoverage(segments, coverageScale);
+  const origin = segmentOrigin(scaled);
+  const planes = scaled
     .map((segment, index) => fitPlane(segment, index, origin))
     .filter((plane): plane is Plane => plane != null && plane.areaMeters2 > 0);
   const lengths = edgeLengthsFromPlanes(planes);
@@ -1083,20 +1110,20 @@ export function deriveFromSegments(
     stepFlashingLf: 0,
   };
   const outline = options.outline ?? "bbox";
-  const diagram = diagramFromPlanes(planes, lengths.shared, origin, options.bounds ?? null, outline, areaScale);
+  const diagram = diagramFromPlanes(planes, lengths.shared, origin, options.bounds ?? null, outline);
   return assembleDerived({
     planes: planes.map((plane) => ({
       rise: plane.rise,
-      sqFt: slopedSqFtFromMeters(plane.areaMeters2 * areaScale),
+      sqFt: slopedSqFtFromMeters(plane.areaMeters2),
       height: plane.height,
     })),
-    areaScale,
     lengths: edgeFeet,
     imageryDate: options.imageryDate ?? null,
     imageryQuality: options.imageryQuality ?? "",
     diagram,
     outline,
     planeFit: options.planeFit ?? (outline === "dsm" ? 1 : 0.6),
+    coverageScale,
     now: options.now,
   });
 }
@@ -1116,18 +1143,34 @@ function segmentOrigin(segments: SolarSegment[]): LatLng {
   return { lat, lng };
 }
 
-export type RoofSizeStats = { areaMeters2: number; groundAreaMeters2: number };
+function asAreaStats(value: unknown): SolarAreaStats | null {
+  const row = asRecord(value);
+  const area = asFinite(row.areaMeters2) ?? 0;
+  const ground = asFinite(row.groundAreaMeters2) ?? 0;
+  if (area <= 0 && ground <= 0) return null;
+  return { areaMeters2: Math.max(0, area), groundAreaMeters2: Math.max(0, ground) };
+}
 
 export function parseBuildingInsights(value: unknown): {
   segments: SolarSegment[];
   imageryDate: string | null;
   imageryQuality: string;
   center: LatLng | null;
-  wholeRoof: RoofSizeStats | null;
-  building: RoofSizeStats | null;
+  wholeRoof: SolarAreaStats | null;
+  building: SolarAreaStats | null;
+  coverageScale: number;
 } {
   const row = asRecord(value);
   const potential = asRecord(row.solarPotential);
+  // Cached slim rows store stats at the top level; live Solar puts them under solarPotential.
+  const wholeRoof =
+    asAreaStats(potential.wholeRoofStats) ??
+    asAreaStats(row.wholeRoofStats) ??
+    null;
+  const building =
+    asAreaStats(potential.buildingStats) ??
+    asAreaStats(row.buildingStats) ??
+    null;
   const rawSegments = Array.isArray(potential.roofSegmentStats)
     ? potential.roofSegmentStats
     : Array.isArray(row.roofSegmentStats)
@@ -1160,16 +1203,19 @@ export function parseBuildingInsights(value: unknown): {
     imageryDate: imageryDateIso(asRecord(row.imageryDate)),
     imageryQuality: typeof row.imageryQuality === "string" ? row.imageryQuality : "",
     center,
-    wholeRoof: sizeStats(potential.wholeRoofStats) ?? sizeStats(row.wholeRoofStats),
-    building: sizeStats(potential.buildingStats) ?? sizeStats(row.buildingStats),
+    wholeRoof,
+    building,
+    coverageScale: roofCoverageScale({ wholeRoof, building }),
   };
 }
 
 /** Drop panel layouts and financials so the cache row stays a roof measurement. */
 export function slimBuildingInsights(value: unknown) {
   const parsed = parseBuildingInsights(value);
+  const raw = asRecord(value);
   return {
-    imageryDate: asRecord(asRecord(value).imageryDate),
+    name: typeof raw.name === "string" ? raw.name : "",
+    imageryDate: asRecord(raw.imageryDate),
     imageryQuality: parsed.imageryQuality,
     center: parsed.center,
     wholeRoofStats: parsed.wholeRoof,
@@ -1183,14 +1229,6 @@ export function slimBuildingInsights(value: unknown) {
       stats: { areaMeters2: segment.areaMeters2, groundAreaMeters2: segment.groundAreaMeters2 },
     })),
   };
-}
-
-function sizeStats(value: unknown): RoofSizeStats | null {
-  const row = asRecord(value);
-  const area = asFinite(row.areaMeters2);
-  const ground = asFinite(row.groundAreaMeters2);
-  if (area == null && ground == null) return null;
-  return { areaMeters2: Math.max(0, area ?? 0), groundAreaMeters2: Math.max(0, ground ?? 0) };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -1231,6 +1269,205 @@ export type RasterPlane = {
   areaMeters2: number;
 };
 
+/**
+ * Keep only the 4-connected roof component under a seed pixel.
+ * Neighbor buildings in the Solar mask otherwise inflate edges and planeFit.
+ * When the seed is off-mask, the nearest mask pixel within searchRadiusPx is used.
+ */
+export function keepConnectedMaskComponent(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  seedCol: number,
+  seedRow: number,
+  searchRadiusPx = 12,
+): Uint8Array {
+  const size = width * height;
+  const next = new Uint8Array(size);
+  if (width < 1 || height < 1 || mask.length < size) return next;
+
+  let startCol = Math.round(seedCol);
+  let startRow = Math.round(seedRow);
+  const inBounds = (col: number, row: number) => col >= 0 && row >= 0 && col < width && row < height;
+  const onMask = (col: number, row: number) => inBounds(col, row) && (mask[row * width + col] ?? 0) > 0;
+
+  if (!onMask(startCol, startRow)) {
+    let bestDist = Infinity;
+    let found = false;
+    const radius = Math.max(0, Math.floor(searchRadiusPx));
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const col = startCol + dx;
+        const row = startRow + dy;
+        if (!onMask(col, row)) continue;
+        const dist = dx * dx + dy * dy;
+        if (dist < bestDist) {
+          bestDist = dist;
+          startCol = col;
+          startRow = row;
+          found = true;
+        }
+      }
+    }
+    if (!found) return next;
+  }
+
+  const queue = [startRow * width + startCol];
+  next[queue[0]!] = 1;
+  let head = 0;
+  while (head < queue.length) {
+    const index = queue[head]!;
+    head += 1;
+    const row = Math.floor(index / width);
+    const col = index - row * width;
+    const neighbors = [
+      index - width,
+      index + width,
+      col > 0 ? index - 1 : -1,
+      col + 1 < width ? index + 1 : -1,
+    ];
+    for (const neighbor of neighbors) {
+      if (neighbor < 0 || neighbor >= size) continue;
+      if (next[neighbor]) continue;
+      if ((mask[neighbor] ?? 0) <= 0) continue;
+      next[neighbor] = 1;
+      queue.push(neighbor);
+    }
+  }
+  return next;
+}
+
+/** Segments whose centers land on a mask (the pin's roof, not the neighbor). */
+export function segmentsOnMask(
+  segments: SolarSegment[],
+  bounds: GeoBounds,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  searchRadiusPx = 4,
+): SolarSegment[] {
+  return segments.filter((segment) => {
+    const pixel = projectLatLng(segment.center.lat, segment.center.lng, bounds);
+    return maskHasRoofAt(mask, width, height, pixel.x, pixel.y, searchRadiusPx);
+  });
+}
+
+export function structureComponentKey(buildingId: string, parts: string[]) {
+  if (!parts.length) return "";
+  const id = buildingId.trim() || "pin";
+  return `${id}|${[...parts].sort().join(";")}`;
+}
+
+export function segmentComponentParts(segments: Array<{ center: LatLng }>) {
+  return segments.map((segment) => `${segment.center.lat.toFixed(5)},${segment.center.lng.toFixed(5)}`);
+}
+
+function maskCentroidKey(mask: Uint8Array, width: number, height: number, bounds: GeoBounds) {
+  let count = 0;
+  let sumCol = 0;
+  let sumRow = 0;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if ((mask[row * width + col] ?? 0) <= 0) continue;
+      count += 1;
+      sumCol += col;
+      sumRow += row;
+    }
+  }
+  if (!count) return "";
+  const x = sumCol / count;
+  const y = sumRow / count;
+  const lng = bounds.west + (x / Math.max(1, bounds.width)) * (bounds.east - bounds.west);
+  const lat = bounds.north - (y / Math.max(1, bounds.height)) * (bounds.north - bounds.south);
+  return `mask:${lat.toFixed(4)},${lng.toFixed(4)}`;
+}
+
+/** Footprint squares when Solar returned no planes for the roof under the pin. */
+function roofFromConnectedMask(input: {
+  grid: RasterGrid;
+  bounds: GeoBounds;
+  imageryDate: string | null;
+  imageryQuality: string;
+  now?: Date;
+}): DerivedRoof | null {
+  const { mask, width, height, metersPerPixel } = input.grid;
+  let pixels = 0;
+  let sumCol = 0;
+  let sumRow = 0;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if ((mask[row * width + col] ?? 0) <= 0) continue;
+      pixels += 1;
+      sumCol += col;
+      sumRow += row;
+    }
+  }
+  const ground = pixels * metersPerPixel * metersPerPixel;
+  if (!(ground >= 8)) return null;
+  const traced = traceRoofRaster(input.grid, [
+    {
+      id: "outline",
+      col: sumCol / pixels,
+      row: sumRow / pixels,
+      pitchDegrees: 0,
+      azimuthDegrees: 0,
+      heightMeters: 3,
+      areaMeters2: ground,
+    },
+  ]);
+  const lengths =
+    traced.planeFit >= 0.35
+      ? traced.lengths
+      : { ridgesLf: 0, hipsLf: 0, valleysLf: 0, eavesLf: 0, rakesLf: 0, stepFlashingLf: 0 };
+  const roof = assembleDerived({
+    planes: [{ rise: 0, sqFt: slopedSqFtFromMeters(ground), height: 3 }],
+    lengths,
+    imageryDate: input.imageryDate,
+    imageryQuality: input.imageryQuality,
+    diagram: {
+      width: input.bounds.width,
+      height: input.bounds.height,
+      outline: "dsm",
+      planes: [],
+      edges: traced.planeFit >= 0.35 ? traced.edges : [],
+    },
+    outline: "dsm",
+    planeFit: traced.planeFit,
+    coverageScale: 1,
+    now: input.now,
+  });
+  roof.confidenceNotes = [
+    ...roof.confidenceNotes,
+    {
+      tone: "good",
+      text: "Squares estimated from the roof outline under this pin. Solar did not return planes for this structure.",
+    },
+  ];
+  return roof;
+}
+
+export function maskHasRoofAt(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  col: number,
+  row: number,
+  searchRadiusPx = 6,
+): boolean {
+  const c0 = Math.round(col);
+  const r0 = Math.round(row);
+  const radius = Math.max(0, Math.floor(searchRadiusPx));
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      const c = c0 + dx;
+      const r = r0 + dy;
+      if (c < 0 || r < 0 || c >= width || r >= height) continue;
+      if ((mask[r * width + c] ?? 0) > 0) return true;
+    }
+  }
+  return false;
+}
+
 export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
   const { width, height, metersPerPixel: mpp } = grid;
   const labels = new Int16Array(width * height);
@@ -1242,6 +1479,7 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
       polygons: [] as DiagramPoint[][],
       edges: [] as RoofDiagram["edges"],
       lengths: { ridgesLf: 0, hipsLf: 0, valleysLf: 0, eavesLf: 0, rakesLf: 0, stepFlashingLf: 0 },
+      unknownEdgeLf: 0,
     };
   }
   let maskCount = 0;
@@ -1262,10 +1500,7 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
         const north = (plane.row - row) * mpp;
         const distance = Math.hypot(east, north);
         if (grid.dsm) {
-          const v = downslope(plane.azimuthDegrees);
-          const along = east * v.e + north * v.n;
-          const pitch = (Math.min(75, Math.max(0, plane.pitchDegrees)) * Math.PI) / 180;
-          const expected = plane.heightMeters - along * Math.tan(pitch);
+          const expected = planeHeightAt(plane, { x: col + 0.5, y: row + 0.5 }, mpp);
           const height = grid.dsm[index] ?? 0;
           const err = Math.abs(height - expected);
           const score = err + distance * 0.01;
@@ -1289,38 +1524,68 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
   const polygons: DiagramPoint[][] = [];
   const edges: RoofDiagram["edges"] = [];
   const lengths = { ridge: 0, hip: 0, valley: 0, eave: 0, rake: 0 };
+  let unknownMeters = 0;
   for (let planeIndex = 0; planeIndex < planes.length; planeIndex += 1) {
-    const outline = outlineLabel(labels, width, height, planeIndex);
+    const outline = outlineLabel(labels, grid.mask, width, height, planeIndex);
     const simplified = simplifyClosed(outline, 1.35);
     polygons.push(simplified);
     const plane = planes[planeIndex];
     if (!plane) continue;
+    // Group by neighbor only — classify outer edges after RDP so diagonal
+    // hips/rakes get a fitted angle instead of N/S/E/W pixel normals.
     const grouped = new Map<string, Array<{ a: DiagramPoint; b: DiagramPoint }>>();
-    for (const edge of boundaryEdges(labels, width, height, planeIndex)) {
-      const kind = edge.neighbor < 0 ? classifyOuterEdge(edge.a, edge.b, plane) : `shared:${edge.neighbor}`;
-      const list = grouped.get(kind) ?? [];
+    for (const edge of boundaryEdges(labels, grid.mask, width, height, planeIndex)) {
+      const key = edge.neighbor < 0 ? "outer" : `shared:${edge.neighbor}`;
+      const list = grouped.get(key) ?? [];
       list.push({ a: edge.a, b: edge.b });
-      grouped.set(kind, list);
+      grouped.set(key, list);
     }
     for (const [key, segs] of grouped) {
-      const polylines = stitchSegments(segs);
-      for (const line of polylines) {
-        const meters = polylineMeters(line, mpp);
-        if (meters < 0.35) continue;
-        const feet = metersToFeet(meters);
-        if (key === "eave" || key === "rake" || key === "ridge") {
-          lengths[key] += feet;
-          edges.push({ kind: key, feet, points: line });
-        } else if (key.startsWith("shared:") && planeIndex < Number(key.slice(7))) {
-          const other = planes[Number(key.slice(7))];
-          if (!other) continue;
-          const kind = classifyShared(plane, other);
-          if (kind === "ridge") lengths.ridge += feet;
-          else if (kind === "hip") lengths.hip += feet;
-          else lengths.valley += feet;
-          edges.push({ kind, feet, points: line });
+      if (key === "outer") {
+        const polylines = stitchSegments(segs);
+        for (const raw of polylines) {
+          const line = simplifyOpen(raw, 1);
+          if (line.length < 2) continue;
+          for (let i = 1; i < line.length; i += 1) {
+            const a = line[i - 1];
+            const b = line[i];
+            if (!a || !b) continue;
+            const kind = classifyOuterSegment(a, b, plane, mpp);
+            const plan = segmentPlanMeters(a, b, mpp);
+            if (plan < 0.35) continue;
+            const meters = trueEdgeMeters(kind, plan, a, b, plane, null, mpp, grid);
+            const feet = metersToFeet(meters);
+            lengths[kind] += feet;
+            edges.push({ kind, feet, points: [a, b] });
+          }
         }
+        continue;
       }
+      if (!key.startsWith("shared:") || planeIndex >= Number(key.slice(7))) continue;
+      const other = planes[Number(key.slice(7))];
+      if (!other) continue;
+      // Stairstep shared boundaries fragment when stitched; measure the seam as
+      // the farthest vertex pair (true plan length of a straight hip/valley/ridge).
+      const ends = farthestPair(segs);
+      if (!ends) continue;
+      const [a0, b0] = ends;
+      const plan = segmentPlanMeters(a0, b0, mpp);
+      if (plan < 0.35) continue;
+      const sampleLine = [a0, ...segs.map((segment) => ({
+        x: (segment.a.x + segment.b.x) / 2,
+        y: (segment.a.y + segment.b.y) / 2,
+      })), b0];
+      const kind = classifySharedBoundary(sampleLine, plane, other, grid);
+      if (kind === "unknown") {
+        unknownMeters += plan;
+        continue;
+      }
+      const meters = trueEdgeMeters(kind, plan, a0, b0, plane, other, mpp, grid);
+      const feet = metersToFeet(meters);
+      if (kind === "ridge") lengths.ridge += feet;
+      else if (kind === "hip") lengths.hip += feet;
+      else lengths.valley += feet;
+      edges.push({ kind, feet, points: [a0, b0] });
     }
   }
   return {
@@ -1336,31 +1601,70 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
       rakesLf: round1(lengths.rake),
       stepFlashingLf: 0,
     } satisfies EdgeLengths,
+    unknownEdgeLf: round1(metersToFeet(unknownMeters)),
   };
 }
 
-function classifyShared(a: RasterPlane, b: RasterPlane): "ridge" | "hip" | "valley" {
-  const delta = azimuthDelta(a.azimuthDegrees, b.azimuthDegrees);
-  const from = { e: a.col, n: -a.row };
-  const to = { e: b.col, n: -b.row };
-  const towardA = toward(from, to, a.azimuthDegrees);
-  const towardB = toward(to, from, b.azimuthDegrees);
-  const low = towardA > 0.15 && towardB > 0.15;
-  if (low) return "valley";
-  if (delta >= 150) return "ridge";
-  if (delta >= 50 && delta <= 130) return "hip";
-  return low ? "valley" : "ridge";
+function planeHeightAt(plane: RasterPlane, point: DiagramPoint, mpp: number) {
+  const east = (point.x - plane.col) * mpp;
+  const north = (plane.row - point.y) * mpp;
+  const v = downslope(plane.azimuthDegrees);
+  const along = east * v.e + north * v.n;
+  const pitch = (Math.min(75, Math.max(0, plane.pitchDegrees)) * Math.PI) / 180;
+  return plane.heightMeters - along * Math.tan(pitch);
 }
 
-function classifyOuterEdge(a: DiagramPoint, b: DiagramPoint, plane: RasterPlane): "eave" | "rake" | "ridge" {
-  let outward: Enu;
-  if (a.y === b.y) outward = b.x > a.x ? { e: 0, n: 1 } : { e: 0, n: -1 };
-  else outward = b.y > a.y ? { e: 1, n: 0 } : { e: -1, n: 0 };
-  const v = downslope(plane.azimuthDegrees);
-  const dot = outward.e * v.e + outward.n * v.n;
-  if (dot > 0.45) return "eave";
-  if (dot < -0.45) return "ridge";
-  return "rake";
+function sampleDsmHeight(grid: RasterGrid, point: DiagramPoint): number | null {
+  if (!grid.dsm) return null;
+  const candidates = [
+    [Math.floor(point.x), Math.floor(point.y)],
+    [Math.floor(point.x - 1e-6), Math.floor(point.y - 1e-6)],
+    [Math.round(point.x - 0.5), Math.round(point.y - 0.5)],
+  ];
+  for (const pair of candidates) {
+    const col = pair[0] ?? 0;
+    const row = pair[1] ?? 0;
+    if (col < 0 || row < 0 || col >= grid.width || row >= grid.height) continue;
+    if ((grid.mask[row * grid.width + col] ?? 0) <= 0) continue;
+    const value = grid.dsm[row * grid.width + col];
+    if (value == null || !Number.isFinite(value)) continue;
+    return value;
+  }
+  return null;
+}
+
+function segmentPlanMeters(a: DiagramPoint, b: DiagramPoint, mpp: number) {
+  return Math.hypot(b.x - a.x, b.y - a.y) * mpp;
+}
+
+function farthestPair(segments: Array<{ a: DiagramPoint; b: DiagramPoint }>): [DiagramPoint, DiagramPoint] | null {
+  const points: DiagramPoint[] = [];
+  const seen = new Set<string>();
+  for (const segment of segments) {
+    for (const point of [segment.a, segment.b]) {
+      const key = `${point.x},${point.y}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      points.push(point);
+    }
+  }
+  if (points.length < 2) return null;
+  let best = -1;
+  let pair: [DiagramPoint, DiagramPoint] | null = null;
+  for (let i = 0; i < points.length; i += 1) {
+    const a = points[i];
+    if (!a) continue;
+    for (let j = i + 1; j < points.length; j += 1) {
+      const b = points[j];
+      if (!b) continue;
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (dist > best) {
+        best = dist;
+        pair = [a, b];
+      }
+    }
+  }
+  return pair;
 }
 
 function polylineMeters(line: DiagramPoint[], mpp: number) {
@@ -1369,24 +1673,253 @@ function polylineMeters(line: DiagramPoint[], mpp: number) {
     const a = line[i - 1];
     const b = line[i];
     if (!a || !b) continue;
-    meters += Math.hypot(b.x - a.x, b.y - a.y) * mpp;
+    meters += segmentPlanMeters(a, b, mpp);
   }
   return meters;
 }
 
-function boundaryEdges(labels: Int16Array, width: number, height: number, label: number) {
+function trueEdgeMeters(
+  kind: "ridge" | "hip" | "valley" | "eave" | "rake",
+  planMeters: number,
+  a: DiagramPoint,
+  b: DiagramPoint,
+  plane: RasterPlane,
+  other: RasterPlane | null,
+  mpp: number,
+  grid: RasterGrid,
+) {
+  if (kind === "eave" || kind === "ridge") return planMeters;
+  if (kind === "rake") {
+    const pitch = (Math.min(75, Math.max(0, plane.pitchDegrees)) * Math.PI) / 180;
+    return planMeters / Math.max(0.25, Math.cos(pitch));
+  }
+  // Hip / valley: true length from plan run and height change along the seam.
+  const rise = hipValleyRise(planMeters, a, b, plane, other, mpp, grid);
+  return Math.hypot(planMeters, rise);
+}
+
+function hipValleyRise(
+  planMeters: number,
+  a: DiagramPoint,
+  b: DiagramPoint,
+  plane: RasterPlane,
+  other: RasterPlane | null,
+  mpp: number,
+  grid: RasterGrid,
+) {
+  const dsmRise = Math.abs(edgeEndpointRise(a, b, plane, other, mpp, grid));
+  const delta = other ? azimuthDelta(plane.azimuthDegrees, other.azimuthDegrees) : 90;
+  // Opposite planes meet in a horizontal ridge/valley (along strike) — trust DSM
+  // even when rise ≈ 0. Angled hips/valleys slope; fall back to pitch geometry
+  // when endpoint DSM samples are unreliable.
+  if (delta >= 150) return dsmRise;
+  const pitch =
+    ((((plane.pitchDegrees + (other?.pitchDegrees ?? plane.pitchDegrees)) / 2) * Math.PI) / 180);
+  const half = Math.max(0.35, ((delta * Math.PI) / 180) / 2);
+  // plan ≈ run / sin(half) → run = plan * sin(half); rise ≈ run * tan(pitch)
+  const expected = planMeters * Math.sin(half) * Math.tan(pitch);
+  if (expected <= 0.05) return dsmRise;
+  if (dsmRise > expected * 0.25 && dsmRise < expected * 2.5) return dsmRise;
+  return expected;
+}
+
+function edgeEndpointRise(
+  a: DiagramPoint,
+  b: DiagramPoint,
+  plane: RasterPlane,
+  other: RasterPlane | null,
+  mpp: number,
+  grid: RasterGrid,
+) {
+  // Nudge endpoints slightly toward the seam midpoint so pixel-edge vertices
+  // that sit on the exterior of the mask still sample roof DSM / plane height.
+  const aIn = nudgeToward(a, b, 0.35);
+  const bIn = nudgeToward(b, a, 0.35);
+  const dsmA = sampleDsmHeight(grid, aIn);
+  const dsmB = sampleDsmHeight(grid, bIn);
+  if (dsmA != null && dsmB != null) return dsmB - dsmA;
+  const ha = planeHeightAt(plane, aIn, mpp);
+  const hb = planeHeightAt(plane, bIn, mpp);
+  if (!other) return hb - ha;
+  const ha2 = planeHeightAt(other, aIn, mpp);
+  const hb2 = planeHeightAt(other, bIn, mpp);
+  return (hb + hb2) / 2 - (ha + ha2) / 2;
+}
+
+function nudgeToward(from: DiagramPoint, to: DiagramPoint, pixels: number) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const t = Math.min(pixels, len * 0.45) / len;
+  return { x: from.x + dx * t, y: from.y + dy * t };
+}
+
+/** Classify an outer edge from its fitted direction vs the plane downslope. */
+function classifyOuterSegment(
+  a: DiagramPoint,
+  b: DiagramPoint,
+  plane: RasterPlane,
+  mpp: number,
+): "eave" | "rake" | "ridge" {
+  const de = (b.x - a.x) * mpp;
+  const dn = (a.y - b.y) * mpp; // image y grows south → north decreases
+  const edgeLen = Math.hypot(de, dn) || 1;
+  const edgeE = de / edgeLen;
+  const edgeN = dn / edgeLen;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const midE = (mid.x - plane.col) * mpp;
+  const midN = (plane.row - mid.y) * mpp;
+  // Outward normal: rotate edge 90° and keep the side away from the plane center.
+  let outE = -edgeN;
+  let outN = edgeE;
+  // midE/midN is center→edge; if outward points back toward center, flip it.
+  if (outE * midE + outN * midN < 0) {
+    outE = -outE;
+    outN = -outN;
+  }
+  const v = downslope(plane.azimuthDegrees);
+  const alongSlope = Math.abs(edgeE * v.e + edgeN * v.n);
+  const outwardDot = outE * v.e + outN * v.n;
+  // Prefer low/high side (eave/ridge) over rake when the outward normal is clear —
+  // pixel corners on rotated hips are slightly skewed and would otherwise become rakes.
+  if (outwardDot > 0.35) return "eave";
+  if (outwardDot < -0.35) return "ridge";
+  if (alongSlope > 0.5) return "rake";
+  if (outwardDot > 0.12) return "eave";
+  if (outwardDot < -0.12) return "ridge";
+  return "rake";
+}
+
+type SharedKind = "ridge" | "hip" | "valley" | "unknown";
+
+function classifySharedBoundary(
+  line: DiagramPoint[],
+  a: RasterPlane,
+  b: RasterPlane,
+  grid: RasterGrid,
+): SharedKind {
+  const delta = azimuthDelta(a.azimuthDegrees, b.azimuthDegrees);
+  const samples = samplePolyline(line, 7);
+  const stepPx = Math.max(2, 2 / Math.max(0.25, grid.metersPerPixel));
+  let maxVotes = 0;
+  let minVotes = 0;
+  for (const point of samples) {
+    const hEdge = heightAtSample(grid, point, a, b);
+    // Ridge/hip: step downslope of each plane (toward its eave) — height drops.
+    // Valley: step opposite downslope (upslope toward eaves) — height rises.
+    // Toward-center alone fails on hips (level contours along the seam).
+    const downA = stepAlongAzimuth(point, a.azimuthDegrees, stepPx);
+    const downB = stepAlongAzimuth(point, b.azimuthDegrees, stepPx);
+    const upA = stepAlongAzimuth(point, a.azimuthDegrees + 180, stepPx);
+    const upB = stepAlongAzimuth(point, b.azimuthDegrees + 180, stepPx);
+    const hDownA = heightAtSample(grid, downA, a, null);
+    const hDownB = heightAtSample(grid, downB, b, null);
+    const hUpA = heightAtSample(grid, upA, a, null);
+    const hUpB = heightAtSample(grid, upB, b, null);
+    const margin = Math.max(0.06, grid.metersPerPixel * 0.15);
+    if (hEdge > hDownA + margin && hEdge > hDownB + margin) maxVotes += 1;
+    else if (hUpA > hEdge + margin && hUpB > hEdge + margin) minVotes += 1;
+  }
+
+  if (minVotes > maxVotes && minVotes > 0) return "valley";
+  if (maxVotes > minVotes && maxVotes > 0) {
+    if (delta >= 150) return "ridge";
+    if (delta >= 50 && delta <= 130) return "hip";
+    if (delta >= 140) return "ridge";
+    if (delta >= 40) return "hip";
+    return "unknown";
+  }
+
+  // DSM inconclusive — fall back to plane geometry, but never invent a ridge.
+  const from = { e: a.col, n: -a.row };
+  const to = { e: b.col, n: -b.row };
+  const towardA = toward(from, to, a.azimuthDegrees);
+  const towardB = toward(to, from, b.azimuthDegrees);
+  if (towardA > 0.15 && towardB > 0.15) return "valley";
+  if (towardA < -0.15 && towardB < -0.15) {
+    if (delta >= 150) return "ridge";
+    if (delta >= 50 && delta <= 130) return "hip";
+  }
+  return "unknown";
+}
+
+function stepAlongAzimuth(point: DiagramPoint, azimuthDegrees: number, pixels: number) {
+  const v = downslope(azimuthDegrees);
+  return {
+    x: point.x + v.e * pixels,
+    y: point.y - v.n * pixels,
+  };
+}
+
+function samplePolyline(line: DiagramPoint[], count: number): DiagramPoint[] {
+  if (line.length < 2) return line.slice();
+  const total = polylineMeters(line, 1);
+  if (total <= 0) return [line[0]!];
+  const out: DiagramPoint[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const target = (total * (i + 0.5)) / count;
+    let walked = 0;
+    for (let j = 1; j < line.length; j += 1) {
+      const a = line[j - 1]!;
+      const b = line[j]!;
+      const seg = Math.hypot(b.x - a.x, b.y - a.y);
+      if (walked + seg >= target || j === line.length - 1) {
+        const t = seg > 0 ? Math.min(1, Math.max(0, (target - walked) / seg)) : 0;
+        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        break;
+      }
+      walked += seg;
+    }
+  }
+  return out;
+}
+
+function heightAtSample(
+  grid: RasterGrid,
+  point: DiagramPoint,
+  primary: RasterPlane,
+  secondary: RasterPlane | null,
+) {
+  const dsm = sampleDsmHeight(grid, point);
+  if (dsm != null) return dsm;
+  const h1 = planeHeightAt(primary, point, grid.metersPerPixel);
+  if (!secondary) return h1;
+  return (h1 + planeHeightAt(secondary, point, grid.metersPerPixel)) / 2;
+}
+
+/**
+ * Boundary edges of a labeled plane. Neighbor -1 is only the true exterior
+ * (off-grid or mask=0). Unlabeled pixels still inside the building mask are
+ * treated as non-edges so chimneys/dormers/noise don't inflate eaves/rakes.
+ */
+function boundaryEdges(
+  labels: Int16Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  label: number,
+) {
   const edges: Array<{ a: DiagramPoint; b: DiagramPoint; neighbor: number }> = [];
+  const neighborAt = (row: number, col: number): number | null => {
+    if (row < 0 || col < 0 || row >= height || col >= width) return -1;
+    const index = row * width + col;
+    const other = labels[index] ?? -1;
+    if (other === label) return null;
+    if (other >= 0) return other;
+    if ((mask[index] ?? 0) <= 0) return -1;
+    return null;
+  };
   for (let row = 0; row < height; row += 1) {
     for (let col = 0; col < width; col += 1) {
       if (labels[row * width + col] !== label) continue;
-      const north = row === 0 ? -1 : (labels[(row - 1) * width + col] ?? -1);
-      const south = row === height - 1 ? -1 : (labels[(row + 1) * width + col] ?? -1);
-      const west = col === 0 ? -1 : (labels[row * width + col - 1] ?? -1);
-      const east = col === width - 1 ? -1 : (labels[row * width + col + 1] ?? -1);
-      if (north !== label) edges.push({ a: { x: col, y: row }, b: { x: col + 1, y: row }, neighbor: north });
-      if (east !== label) edges.push({ a: { x: col + 1, y: row }, b: { x: col + 1, y: row + 1 }, neighbor: east });
-      if (south !== label) edges.push({ a: { x: col + 1, y: row + 1 }, b: { x: col, y: row + 1 }, neighbor: south });
-      if (west !== label) edges.push({ a: { x: col, y: row + 1 }, b: { x: col, y: row }, neighbor: west });
+      const north = neighborAt(row - 1, col);
+      const south = neighborAt(row + 1, col);
+      const west = neighborAt(row, col - 1);
+      const east = neighborAt(row, col + 1);
+      if (north != null) edges.push({ a: { x: col, y: row }, b: { x: col + 1, y: row }, neighbor: north });
+      if (east != null) edges.push({ a: { x: col + 1, y: row }, b: { x: col + 1, y: row + 1 }, neighbor: east });
+      if (south != null) edges.push({ a: { x: col + 1, y: row + 1 }, b: { x: col, y: row + 1 }, neighbor: south });
+      if (west != null) edges.push({ a: { x: col, y: row + 1 }, b: { x: col, y: row }, neighbor: west });
     }
   }
   return edges;
@@ -1429,11 +1962,22 @@ function stitchSegments(segments: Array<{ a: DiagramPoint; b: DiagramPoint }>) {
   return lines;
 }
 
-function outlineLabel(labels: Int16Array, width: number, height: number, label: number) {
-  const edges = boundaryEdges(labels, width, height, label).filter((edge) => edge.neighbor !== label);
+function outlineLabel(
+  labels: Int16Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  label: number,
+) {
+  const edges = boundaryEdges(labels, mask, width, height, label);
   const lines = stitchSegments(edges);
   lines.sort((a, b) => polylineMeters(b, 1) - polylineMeters(a, 1));
   return lines[0] ?? [];
+}
+
+function simplifyOpen(points: DiagramPoint[], epsilon: number) {
+  if (points.length < 3) return points.slice();
+  return rdp(points, epsilon);
 }
 
 function simplifyClosed(points: DiagramPoint[], epsilon: number) {
@@ -1483,17 +2027,54 @@ export function deriveWithRaster(input: {
   imageryDate: string | null;
   imageryQuality: string;
   bounds: GeoBounds;
-  areaScale?: number;
+  wholeRoof?: SolarAreaStats | null;
+  building?: SolarAreaStats | null;
+  coverageScale?: number;
+  /** When set, keep only the connected mask component under this pin. */
+  seed?: LatLng | null;
   now?: Date;
 }): DerivedRoof | null {
-  const areaScale = input.areaScale != null && input.areaScale > 0 ? input.areaScale : 1;
-  const ground = input.grid.dsm ? groundElevationMeters(input.grid.dsm, input.grid.mask) : null;
+  const requestedScale =
+    input.coverageScale != null && Number.isFinite(input.coverageScale)
+      ? Math.max(1, input.coverageScale)
+      : roofCoverageScale({ wholeRoof: input.wholeRoof, building: input.building });
+  let grid = input.grid;
+  let chosen = input.segments;
+  let scale = requestedScale;
+  if (input.seed) {
+    const seedPx = projectLatLng(input.seed.lat, input.seed.lng, input.bounds);
+    const filtered = keepConnectedMaskComponent(
+      input.grid.mask,
+      input.grid.width,
+      input.grid.height,
+      seedPx.x,
+      seedPx.y,
+    );
+    grid = { ...input.grid, mask: filtered };
+    const local = segmentsOnMask(input.segments, input.bounds, filtered, input.grid.width, input.grid.height);
+    if (!local.length) {
+      return roofFromConnectedMask({
+        grid,
+        bounds: input.bounds,
+        imageryDate: input.imageryDate,
+        imageryQuality: input.imageryQuality,
+        now: input.now,
+      });
+    }
+    // A subset must not be scaled up to the whole building, or every pin reports the same squares.
+    if (local.length < input.segments.length) {
+      chosen = local;
+      scale = 1;
+    }
+  }
+  const segments = scaleSegmentsForCoverage(chosen, scale);
+  const ground = grid.dsm ? groundElevationMeters(grid.dsm, grid.mask) : null;
   const heights = heightsAboveGround(
-    input.segments.map((segment) => segment.planeHeightMeters),
+    segments.map((segment) => segment.planeHeightMeters),
     ground,
   );
   const planes: RasterPlane[] = [];
-  input.segments.forEach((segment, index) => {
+  segments.forEach((segment, index) => {
     const pixel = projectLatLng(segment.center.lat, segment.center.lng, input.bounds);
     if (pixel.x < -2 || pixel.y < -2 || pixel.x > input.bounds.width + 2 || pixel.y > input.bounds.height + 2) return;
     planes.push({
@@ -1507,14 +2088,24 @@ export function deriveWithRaster(input: {
     });
   });
   if (planes.length < 1) return null;
-  const traced = traceRoofRaster(input.grid, planes);
-  if (traced.planeFit < 0.35) return null;
-  const fallback = deriveFromSegments(input.segments, {
+  const traced = traceRoofRaster(grid, planes);
+  if (traced.planeFit < 0.35) {
+    if (!input.seed) return null;
+    return deriveFromSegments(chosen, {
+      imageryDate: input.imageryDate,
+      imageryQuality: input.imageryQuality,
+      bounds: input.bounds,
+      outline: "bbox",
+      coverageScale: scale,
+      now: input.now,
+    });
+  }
+  const fallback = deriveFromSegments(chosen, {
     imageryDate: input.imageryDate,
     imageryQuality: input.imageryQuality,
     bounds: input.bounds,
     outline: "bbox",
-    areaScale,
+    coverageScale: scale,
     now: input.now,
   });
   const rasterPerimeter =
@@ -1539,15 +2130,15 @@ export function deriveWithRaster(input: {
       pitch: pitchLabelFromDegrees(plane.pitchDegrees),
       pitchRise: snapPitchRise(pitchRiseFromDegrees(plane.pitchDegrees)),
       azimuth: plane.azimuthDegrees,
-      sqFt: round0(slopedSqFtFromMeters(plane.areaMeters2 * areaScale)),
+      sqFt: round0(slopedSqFtFromMeters(plane.areaMeters2)),
       points: traced.polygons[index]?.length ? traced.polygons[index] : fallback.diagram.planes[index]?.points ?? [],
     })),
     edges: sane && traced.edges.length ? traced.edges : fallback.diagram.edges,
   };
   return assembleDerived({
-    planes: input.segments.map((segment, index) => ({
+    planes: segments.map((segment, index) => ({
       rise: pitchRiseFromDegrees(segment.pitchDegrees),
-      sqFt: slopedSqFtFromMeters(segment.areaMeters2 * areaScale),
+      sqFt: slopedSqFtFromMeters(segment.areaMeters2),
       height: heights[index] ?? segment.planeHeightMeters,
     })),
     lengths,
@@ -1556,9 +2147,93 @@ export function deriveWithRaster(input: {
     diagram,
     outline: diagram.outline,
     planeFit: traced.planeFit,
-    areaScale,
+    coverageScale: scale,
+    unknownEdgeLf: sane ? traced.unknownEdgeLf : 0,
     now: input.now,
   });
+}
+
+export function pinNearSegments(pin: LatLng, segments: SolarSegment[], meters = 25) {
+  const cos = Math.cos((pin.lat * Math.PI) / 180);
+  return segments.some((segment) => {
+    const north = (segment.center.lat - pin.lat) * 111_320;
+    const east = (segment.center.lng - pin.lng) * 111_320 * Math.max(0.2, cos);
+    if (Math.hypot(north, east) <= meters) return true;
+    const latPad = meters / 111_320;
+    const lngPad = meters / (111_320 * Math.max(0.2, cos));
+    return (
+      pin.lat >= segment.bbox.sw.lat - latPad &&
+      pin.lat <= segment.bbox.ne.lat + latPad &&
+      pin.lng >= segment.bbox.sw.lng - lngPad &&
+      pin.lng <= segment.bbox.ne.lng + lngPad
+    );
+  });
+}
+
+/**
+ * Squares for one pin: planes on the connected roof under the pin, or the
+ * outline of that roof when Solar returned a different building's planes.
+ * A pin that misses every roof returns no squares, so the house is not reused.
+ */
+export function derivePinnedRoof(input: {
+  segments: SolarSegment[];
+  seed: LatLng;
+  grid: RasterGrid | null;
+  bounds: GeoBounds | null;
+  imageryDate: string | null;
+  imageryQuality: string;
+  buildingId?: string;
+  wholeRoof?: SolarAreaStats | null;
+  building?: SolarAreaStats | null;
+  coverageScale?: number;
+  now?: Date;
+}): { roof: DerivedRoof | null; componentKey: string; roofFound: boolean } {
+  const buildingId = input.buildingId ?? "";
+  if (input.grid && input.bounds) {
+    const seedPx = projectLatLng(input.seed.lat, input.seed.lng, input.bounds);
+    const onRoof = maskHasRoofAt(input.grid.mask, input.grid.width, input.grid.height, seedPx.x, seedPx.y, 6);
+    if (!onRoof) return { roof: null, componentKey: "", roofFound: false };
+    const filtered = keepConnectedMaskComponent(
+      input.grid.mask,
+      input.grid.width,
+      input.grid.height,
+      seedPx.x,
+      seedPx.y,
+    );
+    const local = segmentsOnMask(input.segments, input.bounds, filtered, input.grid.width, input.grid.height);
+    const roof = deriveWithRaster({
+      segments: input.segments,
+      grid: input.grid,
+      imageryDate: input.imageryDate,
+      imageryQuality: input.imageryQuality,
+      bounds: input.bounds,
+      wholeRoof: local.length === input.segments.length ? input.wholeRoof : null,
+      building: local.length === input.segments.length ? input.building : null,
+      coverageScale: local.length && local.length < input.segments.length ? 1 : input.coverageScale,
+      seed: input.seed,
+      now: input.now,
+    });
+    const parts = local.length ? segmentComponentParts(local) : [maskCentroidKey(filtered, input.grid.width, input.grid.height, input.bounds)];
+    return {
+      roof,
+      componentKey: roof ? structureComponentKey(buildingId, parts.filter(Boolean)) : "",
+      roofFound: true,
+    };
+  }
+  if (!input.segments.length) return { roof: null, componentKey: "", roofFound: false };
+  const roof = deriveFromSegments(input.segments, {
+    imageryDate: input.imageryDate,
+    imageryQuality: input.imageryQuality,
+    wholeRoof: input.wholeRoof,
+    building: input.building,
+    coverageScale: input.coverageScale,
+    now: input.now,
+  });
+  return {
+    roof,
+    componentKey: structureComponentKey(buildingId, segmentComponentParts(input.segments)),
+    roofFound: true,
+  };
 }
 
 export function diagramFromDrawing(drawing: RoofDrawing, width: number, height: number): RoofDiagram {

@@ -49,11 +49,23 @@ export async function GET(request: Request) {
   }
 
   if (solarConfigured() && satelliteResultIsStale(listed.measurements)) {
+    const previousReady = [...listed.measurements].reverse().find((item) => item.source === "satellite_ai" && item.status === "ready");
+    const structures = (previousReady?.structures ?? [])
+      .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng))
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        lat: item.lat,
+        lng: item.lng,
+        isMain: item.isMain,
+        included: item.included,
+      }));
     const started = await startSatelliteMeasurement(supabase, {
       companyId: profile.company_id,
       jobId,
       refresh: true,
       reason: "recalc",
+      structures: structures.length ? structures : undefined,
     });
     if (started.ok && started.started && started.row) {
       const measurementId = started.row.id;
@@ -79,7 +91,19 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { profile, error: authError } = await loadProfileCompany(supabase);
   if (!profile) return NextResponse.json({ error: authError || "Unauthorized." }, { status: 401 });
-  const body = (await request.json().catch(() => null)) as { jobId?: string; refresh?: boolean; reason?: string } | null;
+  const body = (await request.json().catch(() => null)) as {
+    jobId?: string;
+    refresh?: boolean;
+    reason?: string;
+    structures?: Array<{
+      id?: string;
+      name?: string;
+      lat?: number;
+      lng?: number;
+      isMain?: boolean;
+      included?: boolean;
+    }>;
+  } | null;
   const jobId = typeof body?.jobId === "string" ? body.jobId.trim() : "";
   if (!jobId) return NextResponse.json({ error: "Pick a job." }, { status: 400 });
 
@@ -88,6 +112,7 @@ export async function POST(request: Request) {
     jobId,
     refresh: body?.refresh === true,
     reason: body?.reason,
+    structures: Array.isArray(body?.structures) ? body.structures as never : undefined,
   });
   if (!started.ok) {
     const missing = "missing" in started && Boolean(started.missing);

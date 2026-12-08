@@ -17,6 +17,7 @@ import { useCrmOptional } from "@/lib/crm-store";
 import { documentProjectManager, letterheadCompanyForRecord, type ProjectManagerContact } from "@/lib/document-owner";
 import { billingEstimate, workMarket } from "@/lib/market";
 import {
+  discountLineLabel,
   estimateTotals,
   groupEstimateLines,
   lineAmount,
@@ -118,7 +119,7 @@ export function EstimateTotals({
   }
   if (totals.discount > 0) {
     rows.push({
-      label: estimate.discountKind === "percent" ? `Discount (${estimate.discountValue}%)` : "Discount",
+      label: discountLineLabel(estimate),
       value: `−${formatMoney(totals.discount)}`,
     });
   }

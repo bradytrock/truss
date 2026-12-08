@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { MentionComposer } from "@/components/qb-review-comments";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { activityMentionedStaff } from "@/lib/activity-mentions";
 import { useCrm } from "@/lib/crm-store";
 import { formatRelative } from "@/lib/format";
+import { parseMentionedStaff } from "@/lib/mentions";
 import { ACTIVITY_LABELS, type Activity, type ActivityType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -30,27 +32,41 @@ export function ActivityComposer({
   focusRequest?: number;
   tone?: "default" | "record";
 }) {
-  const { addActivity } = useCrm();
+  const { addActivity, staff } = useCrm();
   const [body, setBody] = useState("");
   const [type, setType] = useState<Exclude<ActivityType, "stage_change" | "audit">>("note");
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const [pending, setPending] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!focusRequest) return;
-    const field = bodyRef.current;
+    const field = bodyRef.current?.querySelector("textarea");
     if (!field) return;
     field.focus();
     field.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [focusRequest]);
 
-  function submit() {
+  async function submit() {
     if (!body.trim()) {
       toast.error("Write a note, call recap, or meeting summary first.");
       return;
     }
-    addActivity({ entityType, entityId, type, body: body.trim() });
-    setBody("");
-    toast.success("Logged to the record.");
+    const mentionedStaffIds = parseMentionedStaff(body, staff).map((member) => member.id);
+    setPending(true);
+    try {
+      const ok = await addActivity({
+        entityType,
+        entityId,
+        type,
+        body: body.trim(),
+        mentionedStaffIds,
+      });
+      if (!ok) return;
+      setBody("");
+      if (mentionedStaffIds.length === 0) toast.success("Logged to the record.");
+    } finally {
+      setPending(false);
+    }
   }
 
   const typeButtons = types.map((item) => (
@@ -73,18 +89,17 @@ export function ActivityComposer({
           <p className="text-[11px] font-semibold tracking-[0.16em] uppercase">Activity</p>
           <div className="flex flex-wrap gap-0.5 rounded-lg bg-muted/70 p-0.5">{typeButtons}</div>
         </div>
-        <div className="rounded-[12px] border bg-card p-3">
-          <Textarea
-            ref={bodyRef}
-            id="job-activity-composer"
+        <div ref={bodyRef} className="rounded-[12px] border bg-card p-3">
+          <MentionComposer
             value={body}
-            onChange={(event) => setBody(event.target.value)}
-            placeholder="What happened? Bid recap, owner call, site walk notes..."
+            onChange={setBody}
+            placeholder="What happened? Bid recap, owner call, site walk notes... Type @ to tag someone."
             rows={3}
+            disabled={pending}
             className="border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
           />
           <div className="mt-2 flex justify-end">
-            <Button size="sm" onClick={submit}>
+            <Button size="sm" disabled={pending} onClick={() => void submit()}>
               Log activity
             </Button>
           </div>
@@ -94,18 +109,17 @@ export function ActivityComposer({
   }
 
   return (
-    <div className="rounded-md border bg-card p-3">
+    <div ref={bodyRef} className="rounded-md border bg-card p-3">
       <div className="mb-2 flex flex-wrap gap-1">{typeButtons}</div>
-      <Textarea
-        ref={bodyRef}
-        id="job-activity-composer"
+      <MentionComposer
         value={body}
-        onChange={(event) => setBody(event.target.value)}
-        placeholder="What happened? Bid recap, owner call, site walk notes..."
+        onChange={setBody}
+        placeholder="What happened? Bid recap, owner call, site walk notes... Type @ to tag someone."
         rows={3}
+        disabled={pending}
       />
       <div className="mt-2 flex justify-end">
-        <Button size="sm" onClick={submit}>
+        <Button size="sm" disabled={pending} onClick={() => void submit()}>
           Log activity
         </Button>
       </div>
@@ -122,6 +136,8 @@ export function ActivityList({
   empty: string;
   tone?: "default" | "record";
 }) {
+  const { staff } = useCrm();
+
   if (items.length === 0) {
     if (tone === "record") return null;
     return <p className="py-8 text-sm text-muted-foreground">{empty}</p>;
@@ -130,59 +146,75 @@ export function ActivityList({
   if (tone === "record") {
     return (
       <ol className="mt-4 divide-y">
-        {items.map((activity) => (
-          <li key={activity.id} className="flex gap-3 py-3">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium text-muted-foreground">
-              {personInitials(activity.author)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="text-sm font-medium">{activity.author}</span>
-                <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                  {ACTIVITY_LABELS[activity.type]}
-                </span>
-                <span className="text-xs text-muted-foreground">{formatRelative(activity.createdAt)}</span>
+        {items.map((activity) => {
+          const tagged = activityMentionedStaff(activity, staff);
+          return (
+            <li key={activity.id} className="flex gap-3 py-3">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium text-muted-foreground">
+                {personInitials(activity.author)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="text-sm font-medium">{activity.author}</span>
+                  <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                    {ACTIVITY_LABELS[activity.type]}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{formatRelative(activity.createdAt)}</span>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{activity.body}</p>
+                {tagged.length > 0 ? (
+                  <p className="mt-2 text-[11px] text-muted-foreground">
+                    Tagged {tagged.map((member) => member.name).join(", ")}
+                  </p>
+                ) : null}
               </div>
-              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{activity.body}</p>
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
     );
   }
 
   return (
     <ol className="space-y-0">
-      {items.map((activity, index) => (
-        <li key={activity.id} className="relative flex gap-3 pb-5 last:pb-0">
-          {index !== items.length - 1 ? (
-            <span className="absolute top-6 bottom-0 left-[7px] w-px bg-border" />
-          ) : null}
-          <span
-            className={cn(
-              "relative z-10 mt-1.5 size-1.5 shrink-0 rounded-full",
-              activity.type === "text"
-                ? "bg-sky-600"
-                : activity.type === "audit"
-                ? "bg-destructive/70"
-                : activity.type === "stage_change"
-                  ? "bg-primary"
-                  : "bg-foreground/35"
-            )}
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="text-sm font-medium">{activity.author}</span>
-              <span className="text-xs text-muted-foreground">
-                {ACTIVITY_LABELS[activity.type]} · {formatRelative(activity.createdAt)}
-              </span>
+      {items.map((activity, index) => {
+        const tagged = activityMentionedStaff(activity, staff);
+        return (
+          <li key={activity.id} className="relative flex gap-3 pb-5 last:pb-0">
+            {index !== items.length - 1 ? (
+              <span className="absolute top-6 bottom-0 left-[7px] w-px bg-border" />
+            ) : null}
+            <span
+              className={cn(
+                "relative z-10 mt-1.5 size-1.5 shrink-0 rounded-full",
+                activity.type === "text"
+                  ? "bg-sky-600"
+                  : activity.type === "audit"
+                  ? "bg-destructive/70"
+                  : activity.type === "stage_change"
+                    ? "bg-primary"
+                    : "bg-foreground/35"
+              )}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span className="text-sm font-medium">{activity.author}</span>
+                <span className="text-xs text-muted-foreground">
+                  {ACTIVITY_LABELS[activity.type]} · {formatRelative(activity.createdAt)}
+                </span>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
+                {activity.body}
+              </p>
+              {tagged.length > 0 ? (
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Tagged {tagged.map((member) => member.name).join(", ")}
+                </p>
+              ) : null}
             </div>
-            <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-              {activity.body}
-            </p>
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ol>
   );
 }

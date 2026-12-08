@@ -38,6 +38,7 @@ const estimate = {
   taxRate: 0,
   discountKind: "percent",
   discountValue: 0,
+  discountDescription: "",
   depositKind: "percent",
   depositValue: 0,
   intro: "",

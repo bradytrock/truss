@@ -89,6 +89,7 @@ import {
   staffCanSignEstimate,
 } from "@/lib/estimate-signers";
 import {
+  discountLineLabel,
   estimateTotals,
   groupEstimateLines,
   linesForEstimate,
@@ -402,7 +403,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
   const validDays = daysFromToday(estimate.validUntil);
   const canEditPayments = editable && estimateFollowsCompanyTerms(estimate);
   const unpricedIncluded = scopedLines.filter(
-    (line) => (!line.optional || line.selected) && line.unitCost <= 0,
+    (line) => (!line.optional || line.selected) && line.unitCost === 0,
   ).length;
 
   function packageForGroup(name?: string) {
@@ -776,7 +777,9 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
       value: formatMoney(totals.subtotal),
     },
   ];
-  if (totals.discount > 0) summaryRows.push({ label: "Discount", value: `−${formatMoney(totals.discount)}` });
+  if (totals.discount > 0) {
+    summaryRows.push({ label: discountLineLabel(estimate), value: `−${formatMoney(totals.discount)}` });
+  }
   summaryRows.push(
     residential
       ? { label: "Tax", value: "Not taxed", muted: true }
@@ -1181,9 +1184,20 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
                   void crm.updateEstimate(estimate.id, { discountKind, discountValue })
                 }
               />
+              <CommitInput
+                className="mt-2"
+                placeholder="Label (optional) — e.g. Military discount"
+                disabled={!editable}
+                value={estimate.discountDescription}
+                onCommit={(value) => {
+                  if (value !== estimate.discountDescription) {
+                    void crm.updateEstimate(estimate.id, { discountDescription: value });
+                  }
+                }}
+              />
               <p className={HINT}>
                 {totals.discount > 0
-                  ? `${formatMoney(totals.discount)} off · shows as its own line on the proposal`
+                  ? `${formatMoney(totals.discount)} off · shows as “${discountLineLabel(estimate)}” on the proposal`
                   : "Shows as its own line on the proposal"}
               </p>
             </div>

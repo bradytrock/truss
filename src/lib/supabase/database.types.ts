@@ -703,6 +703,8 @@ export type Database = {
           type: Database["public"]["Enums"]["activity_type"];
           body: string;
           author: string;
+          author_staff_id: string | null;
+          mentioned_staff_ids: string[];
           created_at: string;
         };
         Insert: {
@@ -713,6 +715,8 @@ export type Database = {
           type: Database["public"]["Enums"]["activity_type"];
           body: string;
           author: string;
+          author_staff_id?: string | null;
+          mentioned_staff_ids?: string[];
           created_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["activities"]["Insert"]>;
@@ -1001,6 +1005,7 @@ export type Database = {
           tax_rate: number;
           discount_kind: string;
           discount_value: number;
+          discount_description: string;
           deposit_kind: string;
           deposit_value: number;
           intro: string;
@@ -1049,6 +1054,7 @@ export type Database = {
           tax_rate?: number;
           discount_kind?: string;
           discount_value?: number;
+          discount_description?: string;
           deposit_kind?: string;
           deposit_value?: number;
           intro?: string;
@@ -1136,6 +1142,7 @@ export type Database = {
           tax_rate: number;
           discount_kind: string;
           discount_value: number;
+          discount_description: string;
           deposit_kind: string;
           deposit_value: number;
           package_mode: string;
@@ -1155,6 +1162,7 @@ export type Database = {
           tax_rate?: number;
           discount_kind?: string;
           discount_value?: number;
+          discount_description?: string;
           deposit_kind?: string;
           deposit_value?: number;
           package_mode?: string;
@@ -1786,6 +1794,7 @@ export type Database = {
           image_height: number;
           adjusted: boolean;
           error: string;
+          structures?: Json;
           created_at: string;
           updated_at: string;
         };
@@ -1832,6 +1841,7 @@ export type Database = {
           image_height?: number;
           adjusted?: boolean;
           error?: string;
+          structures?: Json;
           created_at?: string;
           updated_at?: string;
         };

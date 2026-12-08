@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { encodePng, sourceMetersPerPixel } from "./solar-imagery.ts";
+import { aggregateStructureRoofs } from "./solar-structures.ts";
 import {
   applyMeasurementAdjustments,
   bundlesForSquares,
   coordKey,
   deriveFromSegments,
+  derivePinnedRoof,
   deriveWithRaster,
   formatMeasureDate,
   fromEnu,
@@ -19,9 +21,12 @@ import {
   pitchRiseFromDegrees,
   projectLatLng,
   priceRangeForRoof,
+  roofCoverageScale,
   roofTypeLabel,
+  scaleSegmentsForCoverage,
   scoreConfidence,
   satelliteResultIsStale,
+  slimBuildingInsights,
   slopedSqFtFromMeters,
   snapWasteChoice,
   sourceBadge,
@@ -29,8 +34,9 @@ import {
   squaresFromSqFt,
   storiesFromHeights,
   suggestedSatelliteWaste,
+  keepConnectedMaskComponent,
+  maskHasRoofAt,
   traceRoofRaster,
-  unassignedRoofScale,
   usableGeoBounds,
   versionNote,
   type GeoBounds,
@@ -177,11 +183,42 @@ assert.equal(adjusted.stories, 2);
 assert.equal(adjusted.stepFlashingLf, 24);
 assert.ok(adjusted.suggestedSquares > gable.totalSquares);
 
+assert.equal(roofCoverageScale({}), 1);
+assert.equal(
+  roofCoverageScale({
+    wholeRoof: { areaMeters2: 100, groundAreaMeters2: 90 },
+    building: { areaMeters2: 100, groundAreaMeters2: 90 },
+  }),
+  1,
+);
+assert.equal(
+  roofCoverageScale({
+    wholeRoof: { areaMeters2: 100, groundAreaMeters2: 100 },
+    building: { areaMeters2: 120, groundAreaMeters2: 111.7 },
+  }),
+  1.117,
+);
+assert.equal(
+  roofCoverageScale({
+    wholeRoof: { areaMeters2: 100, groundAreaMeters2: 100 },
+    building: { areaMeters2: 200, groundAreaMeters2: 200 },
+  }),
+  1.5,
+);
+assert.ok(
+  Math.abs(
+    (scaleSegmentsForCoverage([{ areaMeters2: 100, groundAreaMeters2: 80 } as SolarSegment], 1.1)[0]
+      ?.areaMeters2 ?? 0) - 110,
+  ) < 1e-9,
+);
+
 const sample = {
   imageryDate: { year: 2022, month: 4, day: 6 },
   imageryQuality: "HIGH",
   center: { latitude: 37.44497, longitude: -122.13915 },
   solarPotential: {
+    wholeRoofStats: { areaMeters2: 761.8732, groundAreaMeters2: 745.95 },
+    buildingStats: { areaMeters2: 800, groundAreaMeters2: 820.545 },
     roofSegmentStats: [
       {
         pitchDegrees: 11.350553,
@@ -215,18 +252,47 @@ const parsed = parseBuildingInsights(sample);
 assert.equal(parsed.segments.length, 2);
 assert.equal(parsed.imageryDate, "2022-04-06");
 assert.equal(parsed.imageryQuality, "HIGH");
+assert.ok(parsed.wholeRoof);
+assert.ok(parsed.building);
+assert.ok(Math.abs(parsed.coverageScale - 820.545 / 745.95) < 1e-9);
 const fromSample = deriveFromSegments(parsed.segments, {
   imageryDate: parsed.imageryDate,
   imageryQuality: parsed.imageryQuality,
+  wholeRoof: parsed.wholeRoof,
+  building: parsed.building,
   now: new Date("2026-12-08T00:00:00Z"),
 });
-const expectedSqFt = slopedSqFtFromMeters(452.00052 + 309.87268);
+const expectedSqFt = slopedSqFtFromMeters((452.00052 + 309.87268) * parsed.coverageScale);
 assert.ok(Math.abs(fromSample.totalAreaSqFt - Math.round(expectedSqFt)) <= 1, `sqft ${fromSample.totalAreaSqFt}`);
 assert.ok(Math.abs(fromSample.totalSquares - squaresFromSqFt(expectedSqFt)) < 0.02);
 assert.equal(fromSample.predominantPitch, "2/12");
 assert.equal(fromSample.facets, 2);
 assert.ok(fromSample.eavesLf >= 0 && fromSample.ridgesLf >= 0);
+assert.ok(fromSample.confidenceNotes.some((note) => /outside segment coverage/i.test(note.text)));
 assert.equal(parseBuildingInsights({ solarPotential: { roofSegmentStats: [] } }).segments.length, 0);
+
+const slim = slimBuildingInsights(sample);
+assert.ok(slim.wholeRoofStats);
+assert.ok(slim.buildingStats);
+assert.equal(Array.isArray(slim.roofSegmentStats) && slim.roofSegmentStats.length, 2);
+const fromSlim = parseBuildingInsights(slim);
+assert.ok(Math.abs(fromSlim.coverageScale - parsed.coverageScale) < 1e-9);
+
+// MFS-8: Whitby 100 Falcon Ct — segment sum was 53.29 sq; actual ~59.55.
+// Pitch is already in Solar areaMeters2 (495.11 / 377.33 ≈ 10/12). The shortfall
+// is unsegmented roof covered by buildingStats ground area.
+const whitbySegArea = 495.114458;
+const whitbySegGround = 377.33;
+assert.ok(Math.abs(slopedSqFtFromMeters(whitbySegArea) - 5329) < 0.5);
+// 10/12 pitch factor ≈ 1.302; Solar areaMeters2 already includes tilt.
+assert.ok(Math.abs(whitbySegArea / whitbySegGround - 1.302) < 0.02);
+const whitbyScale = roofCoverageScale({
+  wholeRoof: { areaMeters2: whitbySegArea, groundAreaMeters2: whitbySegGround },
+  building: { areaMeters2: whitbySegArea * 1.117, groundAreaMeters2: whitbySegGround * 1.117 },
+});
+assert.ok(Math.abs(whitbyScale - 1.117) < 1e-9);
+const whitbySquares = squaresFromSqFt(slopedSqFtFromMeters(whitbySegArea * whitbyScale));
+assert.ok(Math.abs(whitbySquares - 59.52) < 0.05, `whitby ${whitbySquares}`);
 
 const width = 20;
 const height = 16;
@@ -292,15 +358,6 @@ const onRoof = projectLatLng(house.lat, house.lng, framed);
 assert.ok(Math.abs(onRoof.x - 303 / 2) < 1, `framed x ${onRoof.x}`);
 assert.ok(Math.abs(onRoof.y - 305 / 2) < 1, `framed y ${onRoof.y}`);
 
-assert.equal(unassignedRoofScale({ segmentGroundMeters2: 377.33, wholeRoofGroundMeters2: 377.33, buildingGroundMeters2: 377.33 }), 1);
-assert.equal(
-  unassignedRoofScale({ segmentGroundMeters2: 400, wholeRoofGroundMeters2: 400, buildingGroundMeters2: 448 }),
-  1.12,
-);
-assert.equal(unassignedRoofScale({ segmentGroundMeters2: 400, wholeRoofGroundMeters2: 400, buildingGroundMeters2: 1200 }), 1);
-assert.equal(unassignedRoofScale({ segmentGroundMeters2: 400, wholeRoofGroundMeters2: 400, buildingGroundMeters2: 390 }), 1);
-assert.equal(unassignedRoofScale({ segmentGroundMeters2: 400 }), 1);
-
 // 100 Falcon Ct's 17 segments sum to 495.114458 m² of already-sloped area.
 // That is 5,329 sq ft / 53.29 squares. Pitch is not applied a second time.
 const tenTwelve = (Math.atan(10 / 12) * 180) / Math.PI;
@@ -332,7 +389,8 @@ assert.ok(falconRoof.totalSquares < 53.29 * slopeAgain * 0.9);
 const scaled = deriveFromSegments([falcon], {
   imageryDate: "2024-02-19",
   imageryQuality: "HIGH",
-  areaScale: 1.12,
+  wholeRoof: { areaMeters2: 400, groundAreaMeters2: 400 },
+  building: { areaMeters2: 448, groundAreaMeters2: 448 },
   bounds: framed,
   now: new Date("2026-12-08T00:00:00Z"),
 });
@@ -374,14 +432,41 @@ const insights = parseBuildingInsights({
 });
 assert.equal(insights.building?.groundAreaMeters2, 448);
 assert.equal(insights.wholeRoof?.groundAreaMeters2, 400);
-assert.equal(
-  unassignedRoofScale({
-    segmentGroundMeters2: insights.segments[0].groundAreaMeters2,
-    wholeRoofGroundMeters2: insights.wholeRoof?.groundAreaMeters2,
-    buildingGroundMeters2: insights.building?.groundAreaMeters2,
-  }),
-  448 / 400,
-);
+assert.equal(insights.coverageScale, 448 / 400);
+const fromInsights = deriveFromSegments(insights.segments, {
+  wholeRoof: insights.wholeRoof,
+  building: insights.building,
+  coverageScale: insights.coverageScale,
+});
+const fromStatsOnly = deriveFromSegments(insights.segments, {
+  wholeRoof: insights.wholeRoof,
+  building: insights.building,
+});
+assert.equal(fromInsights.totalAreaSqFt, fromStatsOnly.totalAreaSqFt);
+assert.equal(fromInsights.areaScale, 448 / 400);
+const onceSqFt = Math.round(495.114458 * (448 / 400) * 10.76391041671);
+assert.equal(fromInsights.totalAreaSqFt, onceSqFt);
+assert.ok(fromInsights.totalSquares < squaresFromSqFt(onceSqFt) * 1.12);
+
+const garage: SolarSegment = {
+  ...falcon,
+  areaMeters2: 80,
+  groundAreaMeters2: 70,
+  center: { lat: house.lat + 0.0004, lng: house.lng },
+};
+const garageRoof = deriveFromSegments([garage], {
+  wholeRoof: { areaMeters2: 80, groundAreaMeters2: 70 },
+  building: { areaMeters2: 80, groundAreaMeters2: 70 },
+});
+assert.equal(garageRoof.areaScale, 1);
+const combined = aggregateStructureRoofs([
+  { name: "House", included: true, roof: scaled },
+  { name: "Garage", included: true, roof: garageRoof },
+]);
+assert.ok(combined);
+assert.equal(combined?.totalAreaSqFt, scaled.totalAreaSqFt + garageRoof.totalAreaSqFt);
+assert.equal(combined?.areaScale, 1);
+assert.equal(combined?.calcVersion, SOLAR_MEASURE_VERSION);
 
 assert.equal(
   satelliteResultIsStale([{ source: "satellite_ai", status: "ready", adjusted: false, roof: { calcVersion: 0 } }]),
@@ -428,5 +513,313 @@ assert.equal(sourceMetersPerPixel(0.25, 33.08), 0.25);
 assert.equal(sourceMetersPerPixel(50, 33.08), 0.25);
 const degreeScale = 0.00000225 * 111_320 * Math.cos((33.08 * Math.PI) / 180);
 assert.ok(Math.abs(sourceMetersPerPixel(0.00000225, 33.08) - degreeScale) < 1e-6);
+
+const FT_PER_M = 3.280839895;
+const pitchRad = (sixTwelve * Math.PI) / 180;
+const pitchTan = Math.tan(pitchRad);
+const pitchCos = Math.cos(pitchRad);
+
+function withinPct(got: number, expected: number, pct: number, label: string) {
+  const err = Math.abs(got - expected) / Math.max(Math.abs(expected), 1e-6);
+  assert.ok(err <= pct, `${label}: got ${got.toFixed(1)} expected ${expected.toFixed(1)} (${(err * 100).toFixed(1)}%)`);
+}
+
+/** Axis-aligned gable: 40m × 20m, ridge on centerline, pitch 6/12. */
+{
+  const mpp = 0.5;
+  const W = 40;
+  const D = 20;
+  const width = Math.round(W / mpp);
+  const height = Math.round(D / mpp);
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  const ridgeRow = height / 2;
+  const H = 10;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      mask[row * width + col] = 1;
+      dsm[row * width + col] = H - Math.abs(row + 0.5 - ridgeRow) * mpp * pitchTan;
+    }
+  }
+  const gableTrace = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask, dsm },
+    [
+      {
+        id: "n",
+        col: width / 2,
+        row: height * 0.25,
+        pitchDegrees: sixTwelve,
+        azimuthDegrees: 0,
+        heightMeters: H - (D / 4) * pitchTan,
+        areaMeters2: (W * (D / 2)) / pitchCos,
+      },
+      {
+        id: "s",
+        col: width / 2,
+        row: height * 0.75,
+        pitchDegrees: sixTwelve,
+        azimuthDegrees: 180,
+        heightMeters: H - (D / 4) * pitchTan,
+        areaMeters2: (W * (D / 2)) / pitchCos,
+      },
+    ],
+  );
+  const expRidge = W * FT_PER_M;
+  const expEave = 2 * W * FT_PER_M;
+  const expRake = (4 * (D / 2)) / pitchCos * FT_PER_M;
+  // Before: plan-only rakes ~131.2'; after pitch conversion ~146.7.
+  withinPct(gableTrace.lengths.ridgesLf, expRidge, 0.05, "gable ridge");
+  withinPct(gableTrace.lengths.eavesLf, expEave, 0.05, "gable eave");
+  withinPct(gableTrace.lengths.rakesLf, expRake, 0.05, "gable rake");
+  assert.ok(gableTrace.lengths.hipsLf < 3, `gable hip ${gableTrace.lengths.hipsLf}`);
+  assert.ok(gableTrace.lengths.valleysLf < 3, `gable valley ${gableTrace.lengths.valleysLf}`);
+  assert.ok(gableTrace.edges.some((edge) => edge.kind === "ridge"));
+  assert.ok(gableTrace.edges.some((edge) => edge.kind === "eave"));
+  assert.ok(gableTrace.edges.some((edge) => edge.kind === "rake"));
+}
+
+/** Square hip roof rotated 30° from north: 20m side, pitch 6/12. */
+{
+  const mpp = 0.5;
+  const size = 20;
+  const rotDeg = 30;
+  const rot = (rotDeg * Math.PI) / 180;
+  const pad = 6;
+  const extent = size * Math.SQRT2 + pad * 2;
+  const width = Math.ceil(extent / mpp);
+  const height = Math.ceil(extent / mpp);
+  const cx = width / 2;
+  const cy = height / 2;
+  const half = size / 2;
+  const H0 = 5;
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      const e = (col + 0.5 - cx) * mpp;
+      const n = (cy - row - 0.5) * mpp;
+      const le = e * Math.cos(rot) + n * Math.sin(rot);
+      const ln = -e * Math.sin(rot) + n * Math.cos(rot);
+      if (Math.abs(le) <= half && Math.abs(ln) <= half) {
+        mask[row * width + col] = 1;
+        dsm[row * width + col] = H0 + Math.min(half - Math.abs(le), half - Math.abs(ln)) * pitchTan;
+      }
+    }
+  }
+  const hipPlanes = [
+    { localE: 0, localN: half / 2, azLocal: 0 },
+    { localE: half / 2, localN: 0, azLocal: 90 },
+    { localE: 0, localN: -half / 2, azLocal: 180 },
+    { localE: -half / 2, localN: 0, azLocal: 270 },
+  ].map((p, i) => {
+    const e = p.localE * Math.cos(rot) - p.localN * Math.sin(rot);
+    const n = p.localE * Math.sin(rot) + p.localN * Math.cos(rot);
+    return {
+      id: ["n", "e", "s", "w"][i] ?? `p${i}`,
+      col: cx + e / mpp,
+      row: cy - n / mpp,
+      pitchDegrees: sixTwelve,
+      azimuthDegrees: (((p.azLocal - rotDeg) % 360) + 360) % 360,
+      heightMeters: H0 + (half / 2) * pitchTan,
+      areaMeters2: (size * half) / pitchCos,
+    };
+  });
+  const hipTrace = traceRoofRaster({ width, height, metersPerPixel: mpp, mask, dsm }, hipPlanes);
+  const expEave = 4 * size * FT_PER_M;
+  const expHip = 4 * half * Math.sqrt(2 + pitchTan * pitchTan) * FT_PER_M;
+  // Before (pixel normals + Manhattan hips): eaves ~117, rakes ~194, hips mislabeled as valleys.
+  // After: eaves ~265, hips ~188–197, rakes near zero.
+  withinPct(hipTrace.lengths.eavesLf, expEave, 0.05, "rotated hip eave");
+  withinPct(hipTrace.lengths.hipsLf, expHip, 0.05, "rotated hip length");
+  assert.ok(hipTrace.lengths.rakesLf < expEave * 0.08, `rotated hip rake ${hipTrace.lengths.rakesLf}`);
+  assert.ok(hipTrace.lengths.valleysLf < 5, `rotated hip valley ${hipTrace.lengths.valleysLf}`);
+  assert.ok(hipTrace.edges.some((edge) => edge.kind === "hip"));
+  assert.ok(hipTrace.edges.some((edge) => edge.kind === "eave"));
+}
+
+/**
+ * L-shaped roof: 32×16m main gable + 16×24m stem gable.
+ * Valley between main-south and stem-east: run 8m → true 8*sqrt(2+tan²)=12m.
+ */
+{
+  const mpp = 0.5;
+  const width = 120;
+  const height = 120;
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  const H = 10;
+  for (let row = 20; row < 52; row += 1) {
+    for (let col = 20; col < 84; col += 1) mask[row * width + col] = 1;
+  }
+  for (let row = 52; row < 100; row += 1) {
+    for (let col = 20; col < 52; col += 1) mask[row * width + col] = 1;
+  }
+  const mainRidgeRow = 36;
+  const stemRidgeCol = 36;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if ((mask[row * width + col] ?? 0) <= 0) continue;
+      const hMain = H - Math.abs(row + 0.5 - mainRidgeRow) * mpp * pitchTan;
+      const hStem = H - Math.abs(col + 0.5 - stemRidgeCol) * mpp * pitchTan;
+      if (row < 52 && col >= 52) dsm[row * width + col] = hMain;
+      else if (row >= 52) dsm[row * width + col] = hStem;
+      else dsm[row * width + col] = Math.min(hMain, hStem);
+    }
+  }
+  const lTrace = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask, dsm },
+    [
+      { id: "mn", col: 52, row: 28, pitchDegrees: sixTwelve, azimuthDegrees: 0, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
+      { id: "ms", col: 52, row: 44, pitchDegrees: sixTwelve, azimuthDegrees: 180, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
+      { id: "sw", col: 28, row: 76, pitchDegrees: sixTwelve, azimuthDegrees: 270, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
+      { id: "se", col: 44, row: 76, pitchDegrees: sixTwelve, azimuthDegrees: 90, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
+    ],
+  );
+  const expValley = 8 * Math.sqrt(2 + pitchTan * pitchTan) * FT_PER_M;
+  // Before: valleys under-detected / mislabeled as hip or ridge on elongated joins.
+  withinPct(lTrace.lengths.valleysLf, expValley, 0.05, "L valley");
+  assert.ok(lTrace.edges.some((edge) => edge.kind === "valley"), "L valley label");
+  assert.ok(lTrace.lengths.eavesLf > 200, `L eave ${lTrace.lengths.eavesLf}`);
+}
+
+// Interior unlabeled holes (chimney) must not inflate outer eaves/rakes.
+{
+  const mpp = 1;
+  const width = 24;
+  const height = 16;
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  mask.fill(1);
+  const ridgeRow = 8;
+  const H = 8;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      dsm[row * width + col] = H - Math.abs(row + 0.5 - ridgeRow) * mpp * pitchTan;
+    }
+  }
+  // Unlabeled hole inside the mask (chimney): leave a 3×3 block unassigned by
+  // zeroing DSM fit — simulate by clearing labels via absurd heights + keeping mask.
+  for (let row = 6; row <= 8; row += 1) {
+    for (let col = 10; col <= 12; col += 1) {
+      dsm[row * width + col] = H + 20;
+    }
+  }
+  const holeTrace = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask, dsm },
+    [
+      { id: "n", col: 12, row: 4, pitchDegrees: sixTwelve, azimuthDegrees: 0, heightMeters: H - 2 * pitchTan, areaMeters2: 200 },
+      { id: "s", col: 12, row: 12, pitchDegrees: sixTwelve, azimuthDegrees: 180, heightMeters: H - 2 * pitchTan, areaMeters2: 200 },
+    ],
+  );
+  const cleanMask = new Uint8Array(mask);
+  const cleanDsm = new Float32Array(dsm);
+  for (let row = 6; row <= 8; row += 1) {
+    for (let col = 10; col <= 12; col += 1) {
+      cleanDsm[row * width + col] = H - Math.abs(row + 0.5 - ridgeRow) * mpp * pitchTan;
+    }
+  }
+  const cleanTrace = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask: cleanMask, dsm: cleanDsm },
+    [
+      { id: "n", col: 12, row: 4, pitchDegrees: sixTwelve, azimuthDegrees: 0, heightMeters: H - 2 * pitchTan, areaMeters2: 200 },
+      { id: "s", col: 12, row: 12, pitchDegrees: sixTwelve, azimuthDegrees: 180, heightMeters: H - 2 * pitchTan, areaMeters2: 200 },
+    ],
+  );
+  const holeOuter = holeTrace.lengths.eavesLf + holeTrace.lengths.rakesLf;
+  const cleanOuter = cleanTrace.lengths.eavesLf + cleanTrace.lengths.rakesLf;
+  assert.ok(
+    Math.abs(holeOuter - cleanOuter) < cleanOuter * 0.08,
+    `chimney hole inflated outer edges: hole ${holeOuter} clean ${cleanOuter}`,
+  );
+}
+
+// Fallback hip length uses diagonal formula, not rafter length D/cos(pitch).
+{
+  const hipEast = plane(6, 0, 12, 16, 90);
+  const hipNorth = plane(0, 6, 16, 12, 0);
+  const hipFallback = deriveFromSegments([hipEast, hipNorth], { imageryQuality: "HIGH" });
+  const run = Math.min(16, 12); // plane D extents after fit — assert hip > rafter-style floor
+  assert.ok(hipFallback.hipsLf > 20, `fallback hip ${hipFallback.hipsLf}`);
+  // Rafter-style min(D)/cos would understate vs diagonal sqrt(plan²+rise²) for 90° meet.
+  assert.ok(hipFallback.hipsLf > run * FT_PER_M * 0.9, `fallback hip vs run ${hipFallback.hipsLf}`);
+}
+
+// Connected-component mask: neighbor buildings must not stay in the filtered mask.
+{
+  const width = 12;
+  const height = 8;
+  const mask = new Uint8Array(width * height);
+  for (let row = 1; row <= 5; row += 1) {
+    for (let col = 1; col <= 4; col += 1) mask[row * width + col] = 1;
+  }
+  for (let row = 1; row <= 5; row += 1) {
+    for (let col = 7; col <= 10; col += 1) mask[row * width + col] = 1;
+  }
+  const filtered = keepConnectedMaskComponent(mask, width, height, 2, 3);
+  let left = 0;
+  let right = 0;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if (!filtered[row * width + col]) continue;
+      if (col <= 4) left += 1;
+      if (col >= 7) right += 1;
+    }
+  }
+  assert.ok(left >= 15, `left component ${left}`);
+  assert.equal(right, 0, "neighbor roof must be cleared");
+  assert.equal(maskHasRoofAt(mask, width, height, 2, 3), true);
+  assert.equal(maskHasRoofAt(mask, width, height, 11, 7, 1), false);
+}
+
+// Two roofs in one Solar building: each pin's squares are only the roof under that pin.
+{
+  const width = 100;
+  const height = 100;
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  dsm.fill(6);
+  for (let row = 10; row <= 30; row += 1) {
+    for (let col = 10; col <= 30; col += 1) mask[row * width + col] = 1;
+    for (let col = 70; col <= 90; col += 1) mask[row * width + col] = 1;
+  }
+  const bounds: GeoBounds = { west: -97.1, south: 32.9, east: -97.0, north: 33.0, width, height };
+  const segmentAt = (lng: number, lat: number, area: number): SolarSegment => ({
+    pitchDegrees: 0,
+    azimuthDegrees: 0,
+    areaMeters2: area,
+    groundAreaMeters2: area,
+    center: { lat, lng },
+    bbox: { sw: { lat: lat - 0.001, lng: lng - 0.001 }, ne: { lat: lat + 0.001, lng: lng + 0.001 } },
+    planeHeightMeters: 6,
+  });
+  const house = segmentAt(-97.08, 32.98, 400);
+  const garage = segmentAt(-97.02, 32.98, 100);
+  const grid: RasterGrid = { width, height, metersPerPixel: 0.5, mask, dsm };
+  const pinned = {
+    grid,
+    bounds,
+    imageryDate: null,
+    imageryQuality: "HIGH",
+    buildingId: "buildings/1",
+    segments: [house, garage],
+  };
+  const houseRoof = derivePinnedRoof({ ...pinned, seed: { lat: 32.98, lng: -97.08 } });
+  const garageRoof = derivePinnedRoof({ ...pinned, seed: { lat: 32.98, lng: -97.02 } });
+  const houseSq = squaresFromSqFt(slopedSqFtFromMeters(400));
+  const garageSq = squaresFromSqFt(slopedSqFtFromMeters(100));
+  assert.ok(houseRoof.roof);
+  assert.ok(garageRoof.roof);
+  assert.ok(Math.abs((houseRoof.roof?.totalSquares ?? 0) - houseSq) < 0.05, `house pin ${houseRoof.roof?.totalSquares} expected ${houseSq}`);
+  assert.ok(Math.abs((garageRoof.roof?.totalSquares ?? 0) - garageSq) < 0.05, `garage pin ${garageRoof.roof?.totalSquares} expected ${garageSq}`);
+  assert.notEqual(houseRoof.componentKey, garageRoof.componentKey);
+  const off = derivePinnedRoof({ ...pinned, seed: { lat: 32.95, lng: -97.05 } });
+  assert.equal(off.roof, null);
+  assert.equal(off.roofFound, false);
+  const outlineOnly = derivePinnedRoof({ ...pinned, segments: [house], seed: { lat: 32.98, lng: -97.02 } });
+  assert.ok(outlineOnly.roof);
+  assert.ok((outlineOnly.roof?.totalSquares ?? 0) > 1);
+  assert.ok((outlineOnly.roof?.totalSquares ?? 0) < houseSq / 2, `outline reused the house ${outlineOnly.roof?.totalSquares}`);
+  assert.match(outlineOnly.componentKey, /mask:/);
+}
 
 console.log("solar-roof tests passed");
