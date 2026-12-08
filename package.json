@@ -12,7 +12,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "next build --webpack && node scripts/prepare-standalone.mjs",
+    "build": "NODE_OPTIONS=--max-old-space-size=4096 next build --webpack && node scripts/prepare-standalone.mjs",
     "start": "node scripts/start.mjs",
     "lint": "eslint",
     "postinstall": "node scripts/allow-dev-origins.mjs"
@@ -47,8 +47,8 @@
     "pg": "^8.23.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "react-router": "^7.18.7",
     "resend": "^6.26.0",
-    "shadcn": "^4.18.0",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.6.0",
     "tw-animate-css": "^1.4.0",
@@ -62,6 +62,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.3.1",
+    "shadcn": "^4.18.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

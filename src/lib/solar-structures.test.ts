@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import {
   aggregateStructureRoofs,
+  combinedRoofFromStructures,
   defaultExtraName,
   metersBetween,
   parseStructurePins,
+  persistedTotalsFromStructures,
+  resolveStoredRoof,
   structureWarnings,
 } from "./solar-structures.ts";
 import type { DerivedRoof } from "./solar-roof.ts";
@@ -87,5 +90,41 @@ const excluded = aggregateStructureRoofs([
   { name: "Garage", included: false, roof: garage },
 ]);
 assert.equal(excluded?.totalSquares, 30);
+
+const includedByDefault = parseStructurePins([
+  { id: "main", name: "Main structure", lat: 32.9, lng: -97.1, isMain: true },
+  { id: "garage", name: "Garage", lat: 32.9004, lng: -97.1 },
+]);
+assert.equal(includedByDefault[1]?.included, true);
+
+const persisted = persistedTotalsFromStructures([
+  { name: "Main structure", included: true, roof: house, buildingId: "buildings/house", dedupeKey: "buildings/house|3000" },
+  { name: "Garage", included: true, roof: garage, buildingId: "buildings/garage", dedupeKey: "buildings/garage|1000" },
+]);
+assert.ok(persisted);
+assert.equal(persisted?.totalSquares, 40);
+assert.equal(persisted?.totalAreaSqFt, 4000);
+assert.equal(persisted?.ridgesLf, 80);
+assert.equal(persisted?.derived.totalSquares, 40);
+assert.equal(persisted?.suggestedSquares, persisted?.derived.suggestedSquares);
+
+const stale = resolveStoredRoof({
+  adjusted: false,
+  derived: house,
+  structures: [
+    { name: "Main structure", included: true, roof: house, buildingId: "buildings/house" },
+    { name: "Garage", included: true, roof: garage, buildingId: "buildings/garage" },
+  ],
+});
+assert.equal(stale?.totalSquares, 40);
+assert.equal(stale?.totalAreaSqFt, 4000);
+assert.equal(stale?.ridgesLf, 80);
+
+const sameBuilding = combinedRoofFromStructures([
+  { name: "Main structure", included: true, roof: house, buildingId: "buildings/1", dedupeKey: "buildings/1|3000" },
+  { name: "Garage", included: true, roof: house, buildingId: "buildings/1", dedupeKey: "buildings/1|3000" },
+  { name: "Shop", included: true, roof: garage, buildingId: "buildings/1", dedupeKey: "buildings/1|1000" },
+]);
+assert.equal(sameBuilding?.totalSquares, 40);
 
 console.log("solar-structures tests passed");

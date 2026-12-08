@@ -158,9 +158,11 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
   }, [pending, load]);
 
   const readySources = measurements.filter((item) => item.status === "ready" || item.status === "failed" || item.status === "pending");
+  const newestReady = [...readySources].reverse().find((item) => item.status === "ready");
+  const newestPending = [...readySources].reverse().find((item) => item.status === "pending");
   const selected =
     readySources.find((item) => item.id === selectedId) ??
-    readySources.find((item) => item.status === "ready") ??
+    (newestPending && (!newestReady || newestPending.createdAt >= newestReady.createdAt) ? newestPending : newestReady) ??
     readySources[0] ??
     null;
   const roof = roofOverride && selected && roofOverride.id === selected.id ? roofOverride.roof : selected?.roof ?? null;
@@ -378,7 +380,9 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
                 selected?.source === source ? "border-neutral-900 bg-neutral-900 text-white" : "bg-background text-muted-foreground",
               )}
               onClick={() => {
-                const next = measurements.find((item) => item.source === source && item.status === "ready") ?? measurements.find((item) => item.source === source);
+                const next =
+                  [...measurements].reverse().find((item) => item.source === source && item.status === "ready") ??
+                  [...measurements].reverse().find((item) => item.source === source);
                 if (next) {
                   setSelectedId(next.id);
                   setRoofOverride(null);
@@ -666,18 +670,26 @@ function RoofFigure({
     .sort((a, b) => b.feet - a.feet)
     .slice(0, 14);
   const font = Math.max(12, width / 46);
+  const [failedUrl, setFailedUrl] = useState("");
+  const imageFailed = Boolean(imageUrl) && failedUrl === imageUrl;
   return (
     <div>
-      <div className="relative overflow-hidden rounded-xl bg-[#1c3a2a]">
-        {imageUrl ? (
+      <div
+        className="relative overflow-hidden rounded-xl bg-[#1c3a2a]"
+        style={{ aspectRatio: `${width} / ${height}` }}
+      >
+        {imageUrl && !imageFailed ? (
           // The aerial is the measurement background. Next/Image would require remote patterns for every storage host.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageUrl} alt="Satellite view of the roof" className="block h-auto w-full" />
-        ) : (
-          <div className="aspect-[16/10] w-full" />
-        )}
+          <img
+            src={imageUrl}
+            alt="Satellite view of the roof"
+            className="absolute inset-0 h-full w-full object-cover text-transparent"
+            onError={() => setFailedUrl(imageUrl)}
+          />
+        ) : null}
         {diagram.planes.length || diagram.edges.length ? (
-          <svg viewBox={`0 0 ${width} ${height}`} className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
+          <svg viewBox={`0 0 ${width} ${height}`} className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid meet">
             {diagram.planes.map((plane) => (
               <polygon
                 key={plane.id}

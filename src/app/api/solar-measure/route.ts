@@ -12,7 +12,7 @@ import {
   viewFromRow,
   type MeasurementView,
 } from "@/lib/solar-measure-server";
-import type { MeasurementAdjustments } from "@/lib/solar-roof";
+import { satelliteResultIsStale, type MeasurementAdjustments } from "@/lib/solar-roof";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -45,6 +45,34 @@ export async function GET(request: Request) {
   for (const item of pending) {
     if (Date.now() - Date.parse(item.updatedAt) > 90_000) {
       after(() => completeSatelliteMeasurement({ supabase, companyId: profile.company_id, measurementId: item.id }));
+    }
+  }
+
+  if (solarConfigured() && satelliteResultIsStale(listed.measurements)) {
+    const previousReady = [...listed.measurements].reverse().find((item) => item.source === "satellite_ai" && item.status === "ready");
+    const structures = (previousReady?.structures ?? [])
+      .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng))
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        lat: item.lat,
+        lng: item.lng,
+        isMain: item.isMain,
+        included: item.included,
+      }));
+    const started = await startSatelliteMeasurement(supabase, {
+      companyId: profile.company_id,
+      jobId,
+      refresh: true,
+      reason: "recalc",
+      structures: structures.length ? structures : undefined,
+    });
+    if (started.ok && started.started && started.row) {
+      const measurementId = started.row.id;
+      const companyId = profile.company_id;
+      after(() => completeSatelliteMeasurement({ supabase, companyId, measurementId }));
+      const previous = [...listed.measurements].reverse().find((item) => item.source === "satellite_ai");
+      listed.measurements.push(viewFromRow(started.row, previous?.createdAt ?? null));
     }
   }
 

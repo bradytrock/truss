@@ -29,6 +29,12 @@ const M_PER_DEG_LAT = 111_320;
 const FT_PER_M = 3.280839895;
 const SQFT_PER_M2 = 10.76391041671;
 
+/**
+ * Bump when square-count or imagery-alignment math changes.
+ * Cached lookups without this version are fetched again.
+ */
+export const SOLAR_MEASURE_VERSION = 2;
+
 export type LatLng = { lat: number; lng: number };
 
 export type SolarSegment = {
@@ -136,6 +142,13 @@ export type DerivedRoof = {
   disclaimer: string;
   outline: RoofDiagram["outline"];
   planeFit: number;
+  /** Which square-count formula produced this result. Missing means the first formula. */
+  calcVersion: number;
+  /**
+   * The building-ground / whole-roof-ground factor already applied to segment
+   * area. 1 means no extra roof. Do not multiply squares by this again.
+   */
+  areaScale: number;
 };
 
 export type EdgeLengths = {
@@ -197,6 +210,23 @@ export function sqFtFromSquares(squares: number) {
 export function bundlesForSquares(squares: number) {
   if (!Number.isFinite(squares) || squares <= 0) return 0;
   return Math.round(squares * 3);
+}
+
+export function solarMeasurementIsCurrent(roof: { calcVersion?: number } | null | undefined) {
+  return (roof?.calcVersion ?? 0) === SOLAR_MEASURE_VERSION;
+}
+
+/** True when the newest saved satellite result used an older square-count formula. */
+export function satelliteResultIsStale(
+  views: Array<{ source: string; status: string; adjusted: boolean; roof: { calcVersion?: number } | null }>,
+) {
+  const satellite = views.filter((view) => view.source === "satellite_ai");
+  if (satellite.some((view) => view.status === "pending")) return false;
+  const newest = satellite[satellite.length - 1];
+  if (!newest || newest.status === "failed") return false;
+  const ready = [...satellite].reverse().find((view) => view.status === "ready");
+  if (!ready || ready.adjusted) return false;
+  return !solarMeasurementIsCurrent(ready.roof);
 }
 
 export function orderFromWaste(squares: number, wastePercent: number) {
@@ -261,14 +291,41 @@ export function roofTypeLabel(input: {
   return "Complex";
 }
 
+/**
+ * Story bands are eave height above the ground (about one story under 5.2m,
+ * two under 8.2m). Solar's `planeHeightAtCenterMeters` is meters above sea
+ * level. A lowest plane above 30m is still an elevation, not a tower, so it
+ * cannot be read as a story count.
+ */
 export function storiesFromHeights(heightsMeters: number[]) {
-  const heights = heightsMeters.filter((value) => Number.isFinite(value) && value > 1);
+  const heights = heightsMeters.filter((value) => Number.isFinite(value) && value > 0);
   if (!heights.length) return 1;
   const sorted = [...heights].sort((a, b) => a - b);
+  const low = sorted[0] ?? 0;
+  if (low > 30) return 1;
   const mid = sorted[Math.floor(sorted.length / 2)] ?? 0;
   if (mid < 5.2) return 1;
   if (mid < 8.2) return 2;
   return 3;
+}
+
+/** 20th percentile of DSM samples off the building, in meters above sea level. */
+export function groundElevationMeters(dsm: Float32Array, mask: Uint8Array) {
+  const samples: number[] = [];
+  const step = Math.max(1, Math.floor(mask.length / 4000));
+  for (let index = 0; index < mask.length; index += step) {
+    if ((mask[index] ?? 0) > 0) continue;
+    const height = dsm[index] ?? Number.NaN;
+    if (Number.isFinite(height) && height > -50 && height < 9000) samples.push(height);
+  }
+  if (samples.length < 8) return null;
+  samples.sort((a, b) => a - b);
+  return samples[Math.floor(samples.length * 0.2)] ?? null;
+}
+
+export function heightsAboveGround(planeHeights: number[], ground: number | null) {
+  if (ground == null || !Number.isFinite(ground)) return planeHeights;
+  return planeHeights.map((height) => (Number.isFinite(height) ? height - ground : height));
 }
 
 export function wasteReason(input: { roofType: string; facets: number; valleysLf: number }) {
@@ -742,12 +799,70 @@ function metersToFeet(meters: number) {
 export type GeoBounds = { west: number; south: number; east: number; north: number; width: number; height: number };
 
 export function projectLatLng(lat: number, lng: number, bounds: GeoBounds): DiagramPoint {
-  const width = Math.max(1, bounds.east - bounds.west);
-  const height = Math.max(1, bounds.north - bounds.south);
+  const spanX = bounds.east - bounds.west;
+  const spanY = bounds.north - bounds.south;
+  if (!Number.isFinite(spanX) || !Number.isFinite(spanY) || Math.abs(spanX) < 1e-12 || Math.abs(spanY) < 1e-12) {
+    return { x: bounds.width / 2, y: bounds.height / 2 };
+  }
   return {
-    x: ((lng - bounds.west) / width) * bounds.width,
-    y: ((bounds.north - lat) / height) * bounds.height,
+    x: ((lng - bounds.west) / spanX) * bounds.width,
+    y: ((bounds.north - lat) / spanY) * bounds.height,
   };
+}
+
+/** A roof photo is a few hundred meters, so a real geographic box is a small lat/lng span. */
+export function boundsAreGeographic(
+  bounds: Pick<GeoBounds, "west" | "south" | "east" | "north">,
+  center?: LatLng | null,
+) {
+  const west = Math.min(bounds.west, bounds.east);
+  const east = Math.max(bounds.west, bounds.east);
+  const south = Math.min(bounds.south, bounds.north);
+  const north = Math.max(bounds.south, bounds.north);
+  if (![west, east, south, north].every((value) => Number.isFinite(value))) return false;
+  if (west < -180 || east > 180 || south < -90 || north > 90) return false;
+  const spanX = east - west;
+  const spanY = north - south;
+  if (spanX < 1e-7 || spanY < 1e-7 || spanX > 0.05 || spanY > 0.05) return false;
+  if (center) {
+    if (center.lng < west - spanX || center.lng > east + spanX || center.lat < south - spanY || center.lat > north + spanY) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** North-up frame centered on the building when the GeoTIFF box is not longitude/latitude. */
+export function frameBounds(center: LatLng, width: number, height: number, metersPerPixel: number): GeoBounds {
+  const mpp = Number.isFinite(metersPerPixel) && metersPerPixel > 0 ? metersPerPixel : 0.25;
+  const halfE = (Math.max(1, width) * mpp) / 2;
+  const halfN = (Math.max(1, height) * mpp) / 2;
+  const cos = Math.cos((center.lat * Math.PI) / 180);
+  const dLat = halfN / M_PER_DEG_LAT;
+  const dLng = halfE / (M_PER_DEG_LAT * Math.max(0.2, cos));
+  return {
+    west: center.lng - dLng,
+    east: center.lng + dLng,
+    south: center.lat - dLat,
+    north: center.lat + dLat,
+    width,
+    height,
+  };
+}
+
+export function usableGeoBounds(bounds: GeoBounds, center: LatLng | null, metersPerPixel: number): GeoBounds {
+  if (boundsAreGeographic(bounds, center)) {
+    return {
+      west: Math.min(bounds.west, bounds.east),
+      east: Math.max(bounds.west, bounds.east),
+      south: Math.min(bounds.south, bounds.north),
+      north: Math.max(bounds.south, bounds.north),
+      width: bounds.width,
+      height: bounds.height,
+    };
+  }
+  if (center) return frameBounds(center, bounds.width, bounds.height, metersPerPixel);
+  return bounds;
 }
 
 function fitProjector(points: Enu[], size = 640, pad = 48) {
@@ -957,6 +1072,8 @@ function assembleDerived(input: {
     disclaimer: SATELLITE_DISCLAIMER,
     outline: input.outline,
     planeFit: input.planeFit,
+    calcVersion: SOLAR_MEASURE_VERSION,
+    areaScale: coverageScale > 0 ? coverageScale : 1,
   };
 }
 
@@ -1095,8 +1212,10 @@ export function parseBuildingInsights(value: unknown): {
 /** Drop panel layouts and financials so the cache row stays a roof measurement. */
 export function slimBuildingInsights(value: unknown) {
   const parsed = parseBuildingInsights(value);
+  const raw = asRecord(value);
   return {
-    imageryDate: asRecord(asRecord(value).imageryDate),
+    name: typeof raw.name === "string" ? raw.name : "",
+    imageryDate: asRecord(raw.imageryDate),
     imageryQuality: parsed.imageryQuality,
     center: parsed.center,
     wholeRoofStats: parsed.wholeRoof,
@@ -1216,6 +1335,115 @@ export function keepConnectedMaskComponent(
     }
   }
   return next;
+}
+
+/** Segments whose centers land on a mask (the pin's roof, not the neighbor). */
+export function segmentsOnMask(
+  segments: SolarSegment[],
+  bounds: GeoBounds,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  searchRadiusPx = 4,
+): SolarSegment[] {
+  return segments.filter((segment) => {
+    const pixel = projectLatLng(segment.center.lat, segment.center.lng, bounds);
+    return maskHasRoofAt(mask, width, height, pixel.x, pixel.y, searchRadiusPx);
+  });
+}
+
+export function structureComponentKey(buildingId: string, parts: string[]) {
+  if (!parts.length) return "";
+  const id = buildingId.trim() || "pin";
+  return `${id}|${[...parts].sort().join(";")}`;
+}
+
+export function segmentComponentParts(segments: Array<{ center: LatLng }>) {
+  return segments.map((segment) => `${segment.center.lat.toFixed(5)},${segment.center.lng.toFixed(5)}`);
+}
+
+function maskCentroidKey(mask: Uint8Array, width: number, height: number, bounds: GeoBounds) {
+  let count = 0;
+  let sumCol = 0;
+  let sumRow = 0;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if ((mask[row * width + col] ?? 0) <= 0) continue;
+      count += 1;
+      sumCol += col;
+      sumRow += row;
+    }
+  }
+  if (!count) return "";
+  const x = sumCol / count;
+  const y = sumRow / count;
+  const lng = bounds.west + (x / Math.max(1, bounds.width)) * (bounds.east - bounds.west);
+  const lat = bounds.north - (y / Math.max(1, bounds.height)) * (bounds.north - bounds.south);
+  return `mask:${lat.toFixed(4)},${lng.toFixed(4)}`;
+}
+
+/** Footprint squares when Solar returned no planes for the roof under the pin. */
+function roofFromConnectedMask(input: {
+  grid: RasterGrid;
+  bounds: GeoBounds;
+  imageryDate: string | null;
+  imageryQuality: string;
+  now?: Date;
+}): DerivedRoof | null {
+  const { mask, width, height, metersPerPixel } = input.grid;
+  let pixels = 0;
+  let sumCol = 0;
+  let sumRow = 0;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if ((mask[row * width + col] ?? 0) <= 0) continue;
+      pixels += 1;
+      sumCol += col;
+      sumRow += row;
+    }
+  }
+  const ground = pixels * metersPerPixel * metersPerPixel;
+  if (!(ground >= 8)) return null;
+  const traced = traceRoofRaster(input.grid, [
+    {
+      id: "outline",
+      col: sumCol / pixels,
+      row: sumRow / pixels,
+      pitchDegrees: 0,
+      azimuthDegrees: 0,
+      heightMeters: 3,
+      areaMeters2: ground,
+    },
+  ]);
+  const lengths =
+    traced.planeFit >= 0.35
+      ? traced.lengths
+      : { ridgesLf: 0, hipsLf: 0, valleysLf: 0, eavesLf: 0, rakesLf: 0, stepFlashingLf: 0 };
+  const roof = assembleDerived({
+    planes: [{ rise: 0, sqFt: slopedSqFtFromMeters(ground), height: 3 }],
+    lengths,
+    imageryDate: input.imageryDate,
+    imageryQuality: input.imageryQuality,
+    diagram: {
+      width: input.bounds.width,
+      height: input.bounds.height,
+      outline: "dsm",
+      planes: [],
+      edges: traced.planeFit >= 0.35 ? traced.edges : [],
+    },
+    outline: "dsm",
+    planeFit: traced.planeFit,
+    coverageScale: 1,
+    now: input.now,
+  });
+  roof.confidenceNotes = [
+    ...roof.confidenceNotes,
+    {
+      tone: "good",
+      text: "Squares estimated from the roof outline under this pin. Solar did not return planes for this structure.",
+    },
+  ];
+  return roof;
 }
 
 export function maskHasRoofAt(
@@ -1806,11 +2034,45 @@ export function deriveWithRaster(input: {
   seed?: LatLng | null;
   now?: Date;
 }): DerivedRoof | null {
-  const coverageScale =
+  const requestedScale =
     input.coverageScale != null && Number.isFinite(input.coverageScale)
       ? Math.max(1, input.coverageScale)
       : roofCoverageScale({ wholeRoof: input.wholeRoof, building: input.building });
-  const segments = scaleSegmentsForCoverage(input.segments, coverageScale);
+  let grid = input.grid;
+  let chosen = input.segments;
+  let scale = requestedScale;
+  if (input.seed) {
+    const seedPx = projectLatLng(input.seed.lat, input.seed.lng, input.bounds);
+    const filtered = keepConnectedMaskComponent(
+      input.grid.mask,
+      input.grid.width,
+      input.grid.height,
+      seedPx.x,
+      seedPx.y,
+    );
+    grid = { ...input.grid, mask: filtered };
+    const local = segmentsOnMask(input.segments, input.bounds, filtered, input.grid.width, input.grid.height);
+    if (!local.length) {
+      return roofFromConnectedMask({
+        grid,
+        bounds: input.bounds,
+        imageryDate: input.imageryDate,
+        imageryQuality: input.imageryQuality,
+        now: input.now,
+      });
+    }
+    // A subset must not be scaled up to the whole building, or every pin reports the same squares.
+    if (local.length < input.segments.length) {
+      chosen = local;
+      scale = 1;
+    }
+  }
+  const segments = scaleSegmentsForCoverage(chosen, scale);
+  const ground = grid.dsm ? groundElevationMeters(grid.dsm, grid.mask) : null;
+  const heights = heightsAboveGround(
+    segments.map((segment) => segment.planeHeightMeters),
+    ground,
+  );
   const planes: RasterPlane[] = [];
   segments.forEach((segment, index) => {
     const pixel = projectLatLng(segment.center.lat, segment.center.lng, input.bounds);
@@ -1826,26 +2088,24 @@ export function deriveWithRaster(input: {
     });
   });
   if (planes.length < 1) return null;
-  let grid = input.grid;
-  if (input.seed) {
-    const seedPx = projectLatLng(input.seed.lat, input.seed.lng, input.bounds);
-    const filtered = keepConnectedMaskComponent(
-      input.grid.mask,
-      input.grid.width,
-      input.grid.height,
-      seedPx.x,
-      seedPx.y,
-    );
-    grid = { ...input.grid, mask: filtered };
-  }
   const traced = traceRoofRaster(grid, planes);
-  if (traced.planeFit < 0.35) return null;
-  const fallback = deriveFromSegments(input.segments, {
+  if (traced.planeFit < 0.35) {
+    if (!input.seed) return null;
+    return deriveFromSegments(chosen, {
+      imageryDate: input.imageryDate,
+      imageryQuality: input.imageryQuality,
+      bounds: input.bounds,
+      outline: "bbox",
+      coverageScale: scale,
+      now: input.now,
+    });
+  }
+  const fallback = deriveFromSegments(chosen, {
     imageryDate: input.imageryDate,
     imageryQuality: input.imageryQuality,
     bounds: input.bounds,
     outline: "bbox",
-    coverageScale,
+    coverageScale: scale,
     now: input.now,
   });
   const rasterPerimeter =
@@ -1876,10 +2136,10 @@ export function deriveWithRaster(input: {
     edges: sane && traced.edges.length ? traced.edges : fallback.diagram.edges,
   };
   return assembleDerived({
-    planes: segments.map((segment) => ({
+    planes: segments.map((segment, index) => ({
       rise: pitchRiseFromDegrees(segment.pitchDegrees),
       sqFt: slopedSqFtFromMeters(segment.areaMeters2),
-      height: segment.planeHeightMeters,
+      height: heights[index] ?? segment.planeHeightMeters,
     })),
     lengths,
     imageryDate: input.imageryDate,
@@ -1887,10 +2147,93 @@ export function deriveWithRaster(input: {
     diagram,
     outline: diagram.outline,
     planeFit: traced.planeFit,
-    coverageScale,
+    coverageScale: scale,
     unknownEdgeLf: sane ? traced.unknownEdgeLf : 0,
     now: input.now,
   });
+}
+
+export function pinNearSegments(pin: LatLng, segments: SolarSegment[], meters = 25) {
+  const cos = Math.cos((pin.lat * Math.PI) / 180);
+  return segments.some((segment) => {
+    const north = (segment.center.lat - pin.lat) * 111_320;
+    const east = (segment.center.lng - pin.lng) * 111_320 * Math.max(0.2, cos);
+    if (Math.hypot(north, east) <= meters) return true;
+    const latPad = meters / 111_320;
+    const lngPad = meters / (111_320 * Math.max(0.2, cos));
+    return (
+      pin.lat >= segment.bbox.sw.lat - latPad &&
+      pin.lat <= segment.bbox.ne.lat + latPad &&
+      pin.lng >= segment.bbox.sw.lng - lngPad &&
+      pin.lng <= segment.bbox.ne.lng + lngPad
+    );
+  });
+}
+
+/**
+ * Squares for one pin: planes on the connected roof under the pin, or the
+ * outline of that roof when Solar returned a different building's planes.
+ * A pin that misses every roof returns no squares, so the house is not reused.
+ */
+export function derivePinnedRoof(input: {
+  segments: SolarSegment[];
+  seed: LatLng;
+  grid: RasterGrid | null;
+  bounds: GeoBounds | null;
+  imageryDate: string | null;
+  imageryQuality: string;
+  buildingId?: string;
+  wholeRoof?: SolarAreaStats | null;
+  building?: SolarAreaStats | null;
+  coverageScale?: number;
+  now?: Date;
+}): { roof: DerivedRoof | null; componentKey: string; roofFound: boolean } {
+  const buildingId = input.buildingId ?? "";
+  if (input.grid && input.bounds) {
+    const seedPx = projectLatLng(input.seed.lat, input.seed.lng, input.bounds);
+    const onRoof = maskHasRoofAt(input.grid.mask, input.grid.width, input.grid.height, seedPx.x, seedPx.y, 6);
+    if (!onRoof) return { roof: null, componentKey: "", roofFound: false };
+    const filtered = keepConnectedMaskComponent(
+      input.grid.mask,
+      input.grid.width,
+      input.grid.height,
+      seedPx.x,
+      seedPx.y,
+    );
+    const local = segmentsOnMask(input.segments, input.bounds, filtered, input.grid.width, input.grid.height);
+    const roof = deriveWithRaster({
+      segments: input.segments,
+      grid: input.grid,
+      imageryDate: input.imageryDate,
+      imageryQuality: input.imageryQuality,
+      bounds: input.bounds,
+      wholeRoof: local.length === input.segments.length ? input.wholeRoof : null,
+      building: local.length === input.segments.length ? input.building : null,
+      coverageScale: local.length && local.length < input.segments.length ? 1 : input.coverageScale,
+      seed: input.seed,
+      now: input.now,
+    });
+    const parts = local.length ? segmentComponentParts(local) : [maskCentroidKey(filtered, input.grid.width, input.grid.height, input.bounds)];
+    return {
+      roof,
+      componentKey: roof ? structureComponentKey(buildingId, parts.filter(Boolean)) : "",
+      roofFound: true,
+    };
+  }
+  if (!input.segments.length) return { roof: null, componentKey: "", roofFound: false };
+  const roof = deriveFromSegments(input.segments, {
+    imageryDate: input.imageryDate,
+    imageryQuality: input.imageryQuality,
+    wholeRoof: input.wholeRoof,
+    building: input.building,
+    coverageScale: input.coverageScale,
+    now: input.now,
+  });
+  return {
+    roof,
+    componentKey: structureComponentKey(buildingId, segmentComponentParts(input.segments)),
+    roofFound: true,
+  };
 }
 
 export function diagramFromDrawing(drawing: RoofDrawing, width: number, height: number): RoofDiagram {
@@ -1986,6 +2329,8 @@ export function measurementFromDrawing(drawing: RoofDrawing, width: number, heig
     disclaimer: "In-house trace. Confirm the scale before you quote.",
     outline: "trace",
     planeFit: 1,
+    calcVersion: 0,
+    areaScale: 1,
   };
 }
 
@@ -2121,6 +2466,8 @@ export function derivedFromLengths(input: {
     disclaimer: input.disclaimer,
     outline: "none",
     planeFit: 1,
+    calcVersion: 0,
+    areaScale: 1,
   };
 }
 
