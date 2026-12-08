@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { inflateSync } from "node:zlib";
+import { encodePng, sourceMetersPerPixel } from "./solar-imagery.ts";
 import {
   applyMeasurementAdjustments,
   bundlesForSquares,
@@ -12,17 +14,24 @@ import {
   normalizeAddressKey,
   orderFromWaste,
   parseBuildingInsights,
+  boundsAreGeographic,
   pitchLabelFromDegrees,
   pitchRiseFromDegrees,
+  projectLatLng,
   priceRangeForRoof,
   roofTypeLabel,
   scoreConfidence,
+  satelliteResultIsStale,
   slopedSqFtFromMeters,
   snapWasteChoice,
   sourceBadge,
+  SOLAR_MEASURE_VERSION,
   squaresFromSqFt,
+  storiesFromHeights,
   suggestedSatelliteWaste,
   traceRoofRaster,
+  unassignedRoofScale,
+  usableGeoBounds,
   versionNote,
   type GeoBounds,
   type RasterGrid,
@@ -258,5 +267,166 @@ const withRaster = deriveWithRaster({
 assert.ok(withRaster);
 assert.equal(withRaster?.facets, 2);
 assert.ok((withRaster?.totalSquares ?? 0) > 70);
+assert.equal(withRaster?.calcVersion, SOLAR_MEASURE_VERSION);
+
+// A real roof photo spans a fraction of a degree. Clamping that span to 1°
+// collapsed every segment onto a single pixel.
+const photo: GeoBounds = { west: -97.113, south: 33.081, east: -97.111, north: 33.083, width: 400, height: 200 };
+const centerPx = projectLatLng(33.082, -97.112, photo);
+assert.ok(Math.abs(centerPx.x - 200) < 0.01, `photo x ${centerPx.x}`);
+assert.ok(Math.abs(centerPx.y - 100) < 0.01, `photo y ${centerPx.y}`);
+
+const house = { lat: 33.08295, lng: -97.112 };
+assert.equal(
+  boundsAreGeographic({ west: 8830, south: 3.2e6, east: 8980, north: 3.2e6 + 150, width: 303, height: 305 }, house),
+  false,
+);
+assert.equal(boundsAreGeographic(photo, { lat: 33.082, lng: -97.112 }), true);
+const framed = usableGeoBounds(
+  { west: 8830, south: 3.2e6, east: 8980, north: 3.2e6 + 200, width: 303, height: 305 },
+  house,
+  0.75,
+);
+assert.equal(boundsAreGeographic(framed, house), true);
+const onRoof = projectLatLng(house.lat, house.lng, framed);
+assert.ok(Math.abs(onRoof.x - 303 / 2) < 1, `framed x ${onRoof.x}`);
+assert.ok(Math.abs(onRoof.y - 305 / 2) < 1, `framed y ${onRoof.y}`);
+
+assert.equal(unassignedRoofScale({ segmentGroundMeters2: 377.33, wholeRoofGroundMeters2: 377.33, buildingGroundMeters2: 377.33 }), 1);
+assert.equal(
+  unassignedRoofScale({ segmentGroundMeters2: 400, wholeRoofGroundMeters2: 400, buildingGroundMeters2: 448 }),
+  1.12,
+);
+assert.equal(unassignedRoofScale({ segmentGroundMeters2: 400, wholeRoofGroundMeters2: 400, buildingGroundMeters2: 1200 }), 1);
+assert.equal(unassignedRoofScale({ segmentGroundMeters2: 400, wholeRoofGroundMeters2: 400, buildingGroundMeters2: 390 }), 1);
+assert.equal(unassignedRoofScale({ segmentGroundMeters2: 400 }), 1);
+
+// 100 Falcon Ct's 17 segments sum to 495.114458 m² of already-sloped area.
+// That is 5,329 sq ft / 53.29 squares. Pitch is not applied a second time.
+const tenTwelve = (Math.atan(10 / 12) * 180) / Math.PI;
+const falcon: SolarSegment = {
+  pitchDegrees: tenTwelve,
+  azimuthDegrees: 180,
+  areaMeters2: 495.114458,
+  groundAreaMeters2: 377.33,
+  center: house,
+  bbox: {
+    sw: { lat: 33.0828361, lng: -97.1121226 },
+    ne: { lat: 33.0830476, lng: -97.1118681 },
+  },
+  planeHeightMeters: 194,
+};
+const falconRoof = deriveFromSegments([falcon], {
+  imageryDate: "2024-02-19",
+  imageryQuality: "HIGH",
+  now: new Date("2026-12-08T00:00:00Z"),
+});
+assert.equal(falconRoof.totalAreaSqFt, 5329);
+assert.equal(falconRoof.totalSquares, 53.29);
+assert.equal(falconRoof.predominantPitch, "10/12");
+assert.equal(falconRoof.stories, 1);
+assert.equal(falconRoof.areaScale, 1);
+const slopeAgain = 1 / Math.cos((tenTwelve * Math.PI) / 180);
+assert.ok(falconRoof.totalSquares < 53.29 * slopeAgain * 0.9);
+
+const scaled = deriveFromSegments([falcon], {
+  imageryDate: "2024-02-19",
+  imageryQuality: "HIGH",
+  areaScale: 1.12,
+  bounds: framed,
+  now: new Date("2026-12-08T00:00:00Z"),
+});
+const scaledSqFt = Math.round(495.114458 * 1.12 * 10.76391041671);
+assert.equal(scaled.totalAreaSqFt, scaledSqFt);
+assert.equal(scaled.totalSquares, squaresFromSqFt(scaledSqFt));
+assert.equal(scaled.areaScale, 1.12);
+assert.equal(scaled.calcVersion, SOLAR_MEASURE_VERSION);
+const xs = scaled.diagram.planes.flatMap((item) => item.points.map((point) => point.x));
+const ys = scaled.diagram.planes.flatMap((item) => item.points.map((point) => point.y));
+assert.ok(xs.length > 2);
+assert.ok(Math.min(...xs) > -20 && Math.max(...xs) < framed.width + 20, `x ${Math.min(...xs)}..${Math.max(...xs)}`);
+assert.ok(Math.min(...ys) > -20 && Math.max(...ys) < framed.height + 20, `y ${Math.min(...ys)}..${Math.max(...ys)}`);
+
+assert.equal(storiesFromHeights([193.5, 194.2, 195.1]), 1);
+assert.equal(storiesFromHeights([3, 3.4]), 1);
+assert.equal(storiesFromHeights([6.4, 6.8]), 2);
+assert.equal(storiesFromHeights([9.1, 10.4]), 3);
+
+const insights = parseBuildingInsights({
+  center: { latitude: house.lat, longitude: house.lng },
+  solarPotential: {
+    wholeRoofStats: { areaMeters2: 500, groundAreaMeters2: 400 },
+    buildingStats: { areaMeters2: 900, groundAreaMeters2: 448 },
+    roofSegmentStats: [
+      {
+        pitchDegrees: tenTwelve,
+        azimuthDegrees: 180,
+        planeHeightAtCenterMeters: 194,
+        center: { latitude: house.lat, longitude: house.lng },
+        boundingBox: {
+          sw: { latitude: 33.0828, longitude: -97.1122 },
+          ne: { latitude: 33.0831, longitude: -97.1118 },
+        },
+        stats: { areaMeters2: 495.114458, groundAreaMeters2: 377.33 },
+      },
+    ],
+  },
+});
+assert.equal(insights.building?.groundAreaMeters2, 448);
+assert.equal(insights.wholeRoof?.groundAreaMeters2, 400);
+assert.equal(
+  unassignedRoofScale({
+    segmentGroundMeters2: insights.segments[0].groundAreaMeters2,
+    wholeRoofGroundMeters2: insights.wholeRoof?.groundAreaMeters2,
+    buildingGroundMeters2: insights.building?.groundAreaMeters2,
+  }),
+  448 / 400,
+);
+
+assert.equal(
+  satelliteResultIsStale([{ source: "satellite_ai", status: "ready", adjusted: false, roof: { calcVersion: 0 } }]),
+  true,
+);
+assert.equal(
+  satelliteResultIsStale([{ source: "satellite_ai", status: "ready", adjusted: false, roof: { calcVersion: SOLAR_MEASURE_VERSION } }]),
+  false,
+);
+assert.equal(
+  satelliteResultIsStale([{ source: "satellite_ai", status: "ready", adjusted: true, roof: null }]),
+  false,
+);
+assert.equal(
+  satelliteResultIsStale([
+    { source: "satellite_ai", status: "ready", adjusted: false, roof: { calcVersion: 0 } },
+    { source: "satellite_ai", status: "pending", adjusted: false, roof: null },
+  ]),
+  false,
+);
+assert.equal(
+  satelliteResultIsStale([
+    { source: "satellite_ai", status: "ready", adjusted: false, roof: { calcVersion: 0 } },
+    { source: "satellite_ai", status: "failed", adjusted: false, roof: null },
+  ]),
+  false,
+);
+
+const png = encodePng(2, 2, Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]));
+assert.equal(png[0], 0x89);
+assert.equal(png[1], 0x50);
+assert.equal(png[2], 0x4e);
+assert.equal(png[3], 0x47);
+assert.equal(png.readUInt32BE(16), 2);
+assert.equal(png.readUInt32BE(20), 2);
+const idatLength = png.readUInt32BE(33);
+const inflated = inflateSync(png.subarray(41, 41 + idatLength));
+assert.equal(inflated.length, (2 * 3 + 1) * 2);
+assert.equal(inflated[1], 255);
+assert.equal(inflated[2], 0);
+assert.equal(inflated[3], 0);
+
+assert.equal(sourceMetersPerPixel(0.25, 33.08), 0.25);
+assert.equal(sourceMetersPerPixel(50, 33.08), 0.25);
+const degreeScale = 0.00000225 * 111_320 * Math.cos((33.08 * Math.PI) / 180);
+assert.ok(Math.abs(sourceMetersPerPixel(0.00000225, 33.08) - degreeScale) < 1e-6);
 
 console.log("solar-roof tests passed");

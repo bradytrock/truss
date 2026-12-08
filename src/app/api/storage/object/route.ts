@@ -15,6 +15,29 @@ import { createClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Azure sometimes stores a PNG with a generic type. nosniff then hides the photo. */
+function imageContentType(bytes: Uint8Array, fallback: string | undefined) {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  if (fallback?.startsWith("image/")) return fallback;
+  return fallback || "application/octet-stream";
+}
+
 /**
  * Streams a stored object (Azure Blob, with a Backblaze read fallback).
  *
@@ -83,7 +106,7 @@ export async function GET(request: Request) {
     return new NextResponse(Buffer.from(bytes), {
       status: 200,
       headers: {
-        "Content-Type": object.contentType,
+        "Content-Type": imageContentType(bytes, object.contentType),
         ...(object.contentLength != null
           ? { "Content-Length": String(object.contentLength) }
           : {}),

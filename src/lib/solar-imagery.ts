@@ -1,6 +1,12 @@
 import { deflateSync, crc32 } from "node:zlib";
 import { fromArrayBuffer } from "geotiff";
-import { metersPerPixel, type GeoBounds, type RasterGrid } from "@/lib/solar-roof";
+import {
+  metersPerPixel,
+  usableGeoBounds,
+  type GeoBounds,
+  type LatLng,
+  type RasterGrid,
+} from "./solar-roof.ts";
 
 const MAX_EDGE = 420;
 
@@ -39,6 +45,8 @@ type GeoImage = {
   height: number;
   bounds: GeoBounds;
   bands: ArrayLike<number>[];
+  /** Pixel scale in the file's own units (meters or degrees). */
+  resolutionX: number;
 };
 
 async function readGeoImage(bytes: ArrayBuffer): Promise<GeoImage | null> {
@@ -49,6 +57,12 @@ async function readGeoImage(bytes: ArrayBuffer): Promise<GeoImage | null> {
     const height = image.getHeight();
     const box = image.getBoundingBox();
     if (width < 2 || height < 2 || box.length < 4) return null;
+    let resolutionX = 0;
+    try {
+      resolutionX = Math.abs(image.getResolution()[0] ?? 0);
+    } catch {
+      resolutionX = 0;
+    }
     const rasters = (await image.readRasters()) as unknown as ArrayLike<ArrayLike<number>>;
     const samples = Math.max(1, image.getSamplesPerPixel());
     const bands: ArrayLike<number>[] = [];
@@ -69,10 +83,21 @@ async function readGeoImage(bytes: ArrayBuffer): Promise<GeoImage | null> {
         height,
       },
       bands,
+      resolutionX: Number.isFinite(resolutionX) ? resolutionX : 0,
     };
   } catch {
     return null;
   }
+}
+
+/** GeoTIFF pixel scale is either meters or degrees. Anything else falls back to the 0.25m request. */
+export function sourceMetersPerPixel(resolutionX: number, lat: number) {
+  const scale = Math.abs(resolutionX);
+  if (scale >= 0.05 && scale <= 2) return scale;
+  if (scale >= 1e-7 && scale <= 5e-4) {
+    return scale * 111_320 * Math.cos((lat * Math.PI) / 180);
+  }
+  return 0.25;
 }
 
 function sampleStep(width: number, height: number) {
@@ -80,7 +105,12 @@ function sampleStep(width: number, height: number) {
 }
 
 /** RGB, building mask, and DSM from Solar dataLayers, aligned to one image. */
-export async function gridFromSolarLayers(input: { rgb: ArrayBuffer; mask: ArrayBuffer; dsm: ArrayBuffer }) {
+export async function gridFromSolarLayers(input: {
+  rgb: ArrayBuffer;
+  mask: ArrayBuffer;
+  dsm: ArrayBuffer;
+  center?: LatLng | null;
+}) {
   const rgb = await readGeoImage(input.rgb);
   const mask = await readGeoImage(input.mask);
   const dsm = await readGeoImage(input.dsm);
@@ -113,7 +143,10 @@ export async function gridFromSolarLayers(input: { rgb: ArrayBuffer; mask: Array
       dsmOut[dst] = Number.isFinite(heightMeters) && heightMeters > -50 && heightMeters < 9000 ? heightMeters : Number.NaN;
     }
   }
-  const bounds: GeoBounds = { ...rgb.bounds, width, height };
+  const rawBounds: GeoBounds = { ...rgb.bounds, width, height };
+  const center = input.center ?? null;
+  const sampledMpp = sourceMetersPerPixel(rgb.resolutionX, center?.lat ?? 0) * step;
+  const bounds = usableGeoBounds(rawBounds, center, sampledMpp);
   const grid: RasterGrid = {
     width,
     height,

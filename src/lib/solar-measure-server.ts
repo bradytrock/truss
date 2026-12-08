@@ -21,6 +21,8 @@ import {
   priceRangeForRoof,
   SATELLITE_DISCLAIMER,
   slimBuildingInsights,
+  solarMeasurementIsCurrent,
+  unassignedRoofScale,
   versionNote,
   type DerivedRoof,
   type GeoBounds,
@@ -116,6 +118,13 @@ function isSource(value: string): value is MeasurementSource {
 function isFresh(iso: string) {
   const at = Date.parse(iso);
   return Number.isFinite(at) && Date.now() - at < FRESH_MS;
+}
+
+function cacheIsUsable(row: CacheRow) {
+  if (!isFresh(row.fetched_at)) return false;
+  const derived = asRecord(row.derived);
+  const version = typeof derived.calcVersion === "number" ? derived.calcVersion : 0;
+  return solarMeasurementIsCurrent({ calcVersion: version });
 }
 
 function stripKey(text: string, key: string) {
@@ -294,10 +303,20 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
     return { ok: false, code: "no_coverage", error: "Solar has this location, but no roof planes were returned." };
   }
   const center = parsed.center ?? { lat, lng };
+  const segmentGround = parsed.segments.reduce(
+    (sum, segment) => sum + (segment.groundAreaMeters2 > 0 ? segment.groundAreaMeters2 : 0),
+    0,
+  );
+  const areaScale = unassignedRoofScale({
+    segmentGroundMeters2: segmentGround,
+    wholeRoofGroundMeters2: parsed.wholeRoof?.groundAreaMeters2,
+    buildingGroundMeters2: parsed.building?.groundAreaMeters2,
+  });
   let roof = deriveFromSegments(parsed.segments, {
     imageryDate: parsed.imageryDate,
     imageryQuality: parsed.imageryQuality,
     outline: "bbox",
+    areaScale,
   });
   let image: SolarImage | null = null;
   const layersUrl = new URL("https://solar.googleapis.com/v1/dataLayers:get");
@@ -322,7 +341,7 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
           fetchBuffer(dsmUrl, key),
         ]);
         if (rgb && mask && dsm) {
-          const grid = await gridFromSolarLayers({ rgb, mask, dsm });
+          const grid = await gridFromSolarLayers({ rgb, mask, dsm, center });
           if (grid) {
             image = { bytes: grid.png, contentType: "image/png", width: grid.bounds.width, height: grid.bounds.height };
             const traced = deriveWithRaster({
@@ -331,12 +350,14 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
               imageryDate: parsed.imageryDate,
               imageryQuality: parsed.imageryQuality,
               bounds: grid.bounds,
+              areaScale,
             });
             roof = traced ?? deriveFromSegments(parsed.segments, {
               imageryDate: parsed.imageryDate,
               imageryQuality: parsed.imageryQuality,
               bounds: grid.bounds,
               outline: "bbox",
+              areaScale,
             });
           }
         }
@@ -355,6 +376,7 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
         imageryQuality: parsed.imageryQuality,
         bounds,
         outline: "bbox",
+        areaScale,
       });
     }
   }
@@ -772,7 +794,7 @@ export async function completeSatelliteMeasurement(input: { supabase: Client; co
     await failMeasurement(supabase, row.id, missingMeasurementMessage());
     return;
   }
-  if (cached.row && isFresh(cached.row.fetched_at)) {
+  if (cached.row && cacheIsUsable(cached.row)) {
     await applyCached(supabase, row, cached.row);
     return;
   }
@@ -938,7 +960,7 @@ export async function quoteRoofAtAddress(input: {
   const cached = await readCache(input.supabase, input.companyId, keyName);
   let roof: DerivedRoof | null = null;
   let cachedHit = false;
-  if (cached.row && isFresh(cached.row.fetched_at)) {
+  if (cached.row && cacheIsUsable(cached.row)) {
     cachedHit = true;
     if (cached.row.not_found) {
       return { ok: false as const, status: 404, error: cached.row.error || "No building within about 50 meters of this address." };

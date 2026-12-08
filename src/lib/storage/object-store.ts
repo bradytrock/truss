@@ -210,22 +210,22 @@ export async function uploadObject(input: {
   body: Buffer | Uint8Array;
   contentType: string;
 }) {
+  // Copy out of Node's buffer pool before any await. An async upload can
+  // otherwise read bytes a later allocation already reused, and the saved PNG will not decode.
+  const body = Uint8Array.from(input.body);
+  const file = { ...input, body };
   if (!isAzureConfigured()) {
-    if (isB2Configured()) return uploadToB2(input);
+    if (isB2Configured()) return uploadToB2(file);
     throw new Error(STORAGE_NOT_CONFIGURED);
   }
 
   const container = await getContainerClient();
   const { container: containerName } = azureConfig();
-  const key = storageObjectKey(input.companyId, input.kind, input.path);
-  const body =
-    input.body instanceof Buffer
-      ? new Uint8Array(input.body.buffer, input.body.byteOffset, input.body.byteLength)
-      : input.body;
+  const key = storageObjectKey(file.companyId, file.kind, file.path);
 
   await container.getBlockBlobClient(key).uploadData(body, {
     blobHTTPHeaders: {
-      blobContentType: input.contentType || "application/octet-stream",
+      blobContentType: file.contentType || "application/octet-stream",
     },
   });
 
