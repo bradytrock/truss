@@ -85,6 +85,14 @@ const SAMPLE_VARS: Record<SystemEmailKind, Record<string, string>> = {
     job: "Henderson Residence",
     code: "DC091626-B",
   },
+  activity_mention: {
+    name: "Mason",
+    company: "T-Rock Roofing",
+    author: "Brady Jones",
+    record: "BJ101426-A · Jones residence",
+    job: "Jones residence",
+    code: "BJ101426-A",
+  },
   stripe_revoke: {
     name: "Jordan",
     company: "T Rock Roofing",

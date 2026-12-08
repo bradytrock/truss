@@ -1,4 +1,10 @@
 import { localDayInRange } from "@/lib/format";
+import {
+  activeMentionQuery,
+  insertMention,
+  mentionCandidates,
+  parseMentionedStaff,
+} from "@/lib/mentions";
 import { invoiceTotal } from "@/lib/money";
 import { namesMatch } from "@/lib/seats";
 import type {
@@ -12,6 +18,8 @@ import type {
   QbSyncStatus,
   StaffMember,
 } from "@/lib/types";
+
+export { activeMentionQuery, insertMention, mentionCandidates, parseMentionedStaff };
 
 export type QbReviewItem =
   | { kind: "invoice"; id: string; invoice: Invoice }
@@ -220,13 +228,6 @@ export function itemKindLabel(kind: QbReviewKind, item?: QbReviewItem) {
 export function isReceiptPdf(url: string) {
   return /^data:application\/pdf/i.test(url) || /\.pdf(\?|$)/i.test(url);
 }
-
-export {
-  activeMentionQuery,
-  insertMention,
-  mentionCandidates,
-  parseMentionedStaff,
-} from "@/lib/mentions";
 
 export function commentMentionedStaff(comment: QbReviewComment, staff: StaffMember[]) {
   const byId = staff.filter((member) => comment.mentionedStaffIds.includes(member.id));
