@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -423,6 +423,16 @@ function JobColumn({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column });
   const canToggle = hiddenCount > 0 || expanded;
+  const headerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = headerRef.current;
+    const card = node?.parentElement?.querySelector("article");
+    if (!node || !card) return;
+    // Some browsers stick this header inside the horizontal scroller. A 3.5rem
+    // offset then paints the stage name over the first card, so drop it.
+    const overlaps = node.getBoundingClientRect().bottom > card.getBoundingClientRect().top + 1;
+    node.style.top = overlaps ? "0px" : "";
+  }, [count]);
 
   return (
     <div
@@ -433,7 +443,7 @@ function JobColumn({
         isOver && "border-primary/40 bg-primary/5",
       )}
     >
-      <div className="sticky top-14 z-10 bg-[#f6f6f6] px-0.5 pb-2">
+      <div ref={headerRef} className="sticky top-14 z-10 bg-[#f6f6f6] px-0.5 pb-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex min-w-0 items-center gap-1.5 pt-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
             <span className={cn("size-1.5 shrink-0 rounded-full", COLUMN_ACCENT[column].dot)} aria-hidden />
