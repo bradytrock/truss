@@ -188,7 +188,7 @@ export async function runCassioAction(input: {
     return remember(input.rpc, input.token, "seed", { line }, line);
   }
 
-  async function visibleJob(query: string) {
+  async function visibleJob(query: string): Promise<{ error: string } | { job: Record<string, unknown> }> {
     const found = asRecord(await input.rpc("cassio_visible_job", { p_token: input.token, p_query: query }));
     if (!found || found.ok === false) return { error: text(found?.error) || "No job in this book matched." };
     return { job: found };
