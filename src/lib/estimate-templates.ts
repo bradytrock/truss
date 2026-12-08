@@ -40,6 +40,7 @@ export function fillEstimateTemplate(
     | "taxRate"
     | "discountKind"
     | "discountValue"
+    | "discountDescription"
     | "depositKind"
     | "depositValue"
     | "packageMode"

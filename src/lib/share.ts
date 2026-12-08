@@ -214,7 +214,7 @@ export type SharedEstimatePayload = {
     taxRate: number;
     discountKind: "percent" | "amount";
     discountValue: number;
-    discountDescription?: string;
+    discountDescription: string;
     depositKind: "percent" | "amount";
     depositValue: number;
     intro: string;
