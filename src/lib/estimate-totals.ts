@@ -64,10 +64,12 @@ export function estimateTotals(
   const subtotal = hasOverride
     ? roundMoney(Number(overrideRaw))
     : roundMoney(lineSubtotal + marginAmount);
-  const discount =
+  // Document discount stays non-negative even when credit (negative) lines pull the subtotal down.
+  const discountRaw =
     estimate.discountKind === "percent"
       ? roundMoney(subtotal * (Number(estimate.discountValue) || 0) / 100)
       : roundMoney(Math.min(subtotal, Number(estimate.discountValue) || 0));
+  const discount = Math.max(0, discountRaw);
   const afterDiscount = Math.max(0, roundMoney(subtotal - discount));
   const taxableLineSubtotal = roundMoney(
     included.filter((line) => line.taxable).reduce((sum, line) => sum + lineAmount(line), 0),
@@ -82,7 +84,8 @@ export function estimateTotals(
   const taxableShare = subtotal > 0 ? taxableSubtotal / subtotal : 0;
   const taxableAfterDiscount = Math.max(0, roundMoney(taxableSubtotal - discount * taxableShare));
   const tax = roundMoney(taxableAfterDiscount * (Number(estimate.taxRate) || 0) / 100);
-  const total = roundMoney(afterDiscount + tax);
+  // Credits may zero the proposal; never let payment/signing totals go negative.
+  const total = Math.max(0, roundMoney(afterDiscount + tax));
   const deposit =
     estimate.depositKind === "percent"
       ? roundMoney(total * (Number(estimate.depositValue) || 0) / 100)

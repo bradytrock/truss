@@ -402,7 +402,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
   const validDays = daysFromToday(estimate.validUntil);
   const canEditPayments = editable && estimateFollowsCompanyTerms(estimate);
   const unpricedIncluded = scopedLines.filter(
-    (line) => (!line.optional || line.selected) && line.unitCost <= 0,
+    (line) => (!line.optional || line.selected) && line.unitCost === 0,
   ).length;
 
   function packageForGroup(name?: string) {
