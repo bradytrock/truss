@@ -1,13 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { companyIdFromObjectKey } from "../storage/keys.ts";
+import { getStoredObject } from "../storage/object-store.ts";
 import { accessoryPrompt, completeJson, justificationPrompt, photoAnalysisPrompt, photoMatchPrompt } from "./ai.ts";
 import { parseAccessoryEstimate } from "./accessories.ts";
 import { isMissingScopeTable, missingScopeSchemaMessage, rowsOf, scopeDb } from "./db.ts";
+import { mediaTypeForBytes, readErrorMessage, storageKeyForPhoto, unsupportedPhotoMessage } from "./photo-bytes.ts";
 import { mergePhotoMatches, parsePhotoAnalysis, parsePhotoMatchResponse, suggestPhotoMatches, type MatchablePhoto } from "./photos.ts";
 import { applyJustifications, applyMatchSuggestions, loadPhotoRecords } from "./store.ts";
 import { assertScopeReviewDownloadOnly } from "./no-send.ts";
 
-const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
 function text(value: unknown) {
   return typeof value === "string" ? value : "";
@@ -28,17 +31,39 @@ function safeImageUrl(raw: string, origin: string) {
   return url.toString();
 }
 
-async function fetchPhoto(rawUrl: string, origin: string, cookie: string) {
-  const url = safeImageUrl(rawUrl, origin);
-  if (!url) return null;
-  const response = await fetch(url, { headers: cookie ? { cookie } : {} });
-  if (!response.ok) return null;
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.byteLength <= 0 || bytes.byteLength > 8 * 1024 * 1024) return null;
-  let mediaType = (response.headers.get("content-type") || "image/jpeg").split(";")[0]?.trim().toLowerCase() || "image/jpeg";
-  if (mediaType === "image/jpg") mediaType = "image/jpeg";
-  if (!IMAGE_TYPES.has(mediaType)) mediaType = "image/jpeg";
-  return { mediaType, data: bytes.toString("base64") };
+function imageFromBytes(bytes: Uint8Array, contentType: string) {
+  if (bytes.byteLength <= 0) throw new Error("Photo file was empty.");
+  if (bytes.byteLength > MAX_PHOTO_BYTES) throw new Error("Photo is larger than 8 MB.");
+  const mediaType = mediaTypeForBytes(bytes, contentType);
+  if (!mediaType) throw new Error(unsupportedPhotoMessage(bytes));
+  return { mediaType, data: Buffer.from(bytes).toString("base64") };
+}
+
+/**
+ * Job photos are private and served at /api/storage/object. Reading them by
+ * calling that URL from the server fails (the process cannot fetch itself).
+ * Load the blob directly. Public http(s) URLs still use fetch.
+ */
+async function loadImage(input: { imageUrl: string; storagePath: string; companyId: string; origin: string; cookie: string }) {
+  const key = storageKeyForPhoto(input.imageUrl, input.storagePath);
+  if (key) {
+    const owner = companyIdFromObjectKey(key);
+    if (!owner || owner !== input.companyId) throw new Error("That photo is not in this company.");
+    const object = await getStoredObject(key);
+    if (!object.body) throw new Error("Photo file was not found in storage.");
+    return imageFromBytes(await object.body.transformToByteArray(), object.contentType);
+  }
+  const url = safeImageUrl(input.imageUrl, input.origin);
+  if (!url) throw new Error("Could not read that photo for analysis.");
+  let response: Response;
+  try {
+    const sameOrigin = input.origin && url.startsWith(input.origin);
+    response = await fetch(url, { headers: sameOrigin && input.cookie ? { cookie: input.cookie } : {} });
+  } catch (error) {
+    throw new Error(readErrorMessage(error, "Could not read that photo for analysis."));
+  }
+  if (!response.ok) throw new Error(`Could not read that photo (${response.status}).`);
+  return imageFromBytes(new Uint8Array(await response.arrayBuffer()), response.headers.get("content-type") || "");
 }
 
 export async function queuePhotoAnalysis(
@@ -89,6 +114,14 @@ export async function processQueuedPhotos(
   assertScopeReviewDownloadOnly();
   const db = scopeDb(supabase);
   const limit = input.limit ?? 4;
+  const stale = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+  await db
+    .from("job_photo_analyses")
+    .update({ status: "queued", updated_at: new Date().toISOString() })
+    .eq("company_id", input.companyId)
+    .eq("job_id", input.jobId)
+    .eq("status", "running")
+    .lt("updated_at", stale);
   const queued = await rowsOf(
     db.from("job_photo_analyses").select("*").eq("company_id", input.companyId).eq("job_id", input.jobId).eq("status", "queued").limit(limit),
   );
@@ -101,13 +134,18 @@ export async function processQueuedPhotos(
     try {
       const { data: photo, error } = await db
         .from("job_photos")
-        .select("id,image_url")
+        .select("id,image_url,storage_path")
         .eq("id", text(row.photo_id))
         .eq("company_id", input.companyId)
         .maybeSingle();
       if (error || !photo) throw new Error(error?.message || "Photo was not found.");
-      const image = await fetchPhoto(text(photo.image_url), input.origin, input.cookie);
-      if (!image) throw new Error("Could not read that photo for analysis.");
+      const image = await loadImage({
+        imageUrl: text(photo.image_url),
+        storagePath: text(photo.storage_path),
+        companyId: input.companyId,
+        origin: input.origin,
+        cookie: input.cookie,
+      });
       const ai = await completeJson({ prompt: photoAnalysisPrompt(), images: [image] });
       if (!ai.ok) throw new Error(ai.error);
       const draft = parsePhotoAnalysis(ai.data);
@@ -135,7 +173,7 @@ export async function processQueuedPhotos(
         .from("job_photo_analyses")
         .update({
           status: "failed",
-          error: error instanceof Error ? error.message : "Could not analyze that photo.",
+          error: readErrorMessage(error, "Could not analyze that photo."),
           updated_at: new Date().toISOString(),
         })
         .eq("id", text(row.id))
@@ -308,14 +346,24 @@ export async function estimateAccessories(
   const db = scopeDb(supabase);
   const ids = [...new Set(input.photoIds)].slice(0, 8);
   if (!ids.length) throw new Error("Pick overhead or drone photos to count.");
-  const photos = await rowsOf(db.from("job_photos").select("id,image_url").eq("company_id", input.companyId).eq("job_id", input.jobId).in("id", ids));
+  const photos = await rowsOf(db.from("job_photos").select("id,image_url,storage_path").eq("company_id", input.companyId).eq("job_id", input.jobId).in("id", ids));
   if (photos.error) throw new Error(photos.error.message);
   const images: Array<{ mediaType: string; data: string }> = [];
+  let readError = "Could not read those photos.";
   for (const row of photos.data) {
-    const image = await fetchPhoto(text(row.image_url), input.origin, input.cookie);
-    if (image) images.push(image);
+    try {
+      images.push(await loadImage({
+        imageUrl: text(row.image_url),
+        storagePath: text(row.storage_path),
+        companyId: input.companyId,
+        origin: input.origin,
+        cookie: input.cookie,
+      }));
+    } catch (error) {
+      readError = readErrorMessage(error, readError);
+    }
   }
-  if (!images.length) throw new Error("Could not read those photos.");
+  if (!images.length) throw new Error(readError);
   const ai = await completeJson({ prompt: accessoryPrompt(ids), images });
   if (!ai.ok) throw new Error(ai.error);
   const counts = parseAccessoryEstimate(ai.data, new Set(ids));

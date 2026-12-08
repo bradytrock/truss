@@ -20,6 +20,11 @@ type Draft = {
 };
 
 type Run = { status?: string; total?: number; done?: number; failed?: number } | null;
+type StatusBody = { enabled?: boolean; run?: Run; photos?: Array<{ status?: string; error?: string }> };
+
+function failureNote(body: StatusBody) {
+  return body.photos?.find((photo) => photo.status === "failed" && photo.error?.trim())?.error?.trim() || "";
+}
 
 export function queuePhotoAnalysis(jobId: string, photoIds: string[]) {
   assertScopeReviewDownloadOnly();
@@ -33,25 +38,30 @@ export function queuePhotoAnalysis(jobId: string, photoIds: string[]) {
 
 export function PhotoAnalysisButton({ jobId, photoIds, disabled }: { jobId: string; photoIds: string[]; disabled?: boolean }) {
   const [run, setRun] = useState<Run>(null);
+  const [note, setNote] = useState("");
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function refresh() {
-    const response = await fetch(`/api/photos/analyze?jobId=${encodeURIComponent(jobId)}`);
-    const body = (await response.json().catch(() => ({}))) as { enabled?: boolean; run?: Run; error?: string };
-    if (!response.ok) return;
+  function applyStatus(body: StatusBody) {
     setEnabled(body.enabled === true);
     setRun(body.run ?? null);
+    setNote(failureNote(body));
+  }
+
+  async function refresh() {
+    const response = await fetch(`/api/photos/analyze?jobId=${encodeURIComponent(jobId)}`);
+    const body = (await response.json().catch(() => ({}))) as StatusBody;
+    if (!response.ok) return;
+    applyStatus(body);
   }
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const response = await fetch(`/api/photos/analyze?jobId=${encodeURIComponent(jobId)}`);
-      const body = (await response.json().catch(() => ({}))) as { enabled?: boolean; run?: Run };
+      const body = (await response.json().catch(() => ({}))) as StatusBody;
       if (cancelled || !response.ok) return;
-      setEnabled(body.enabled === true);
-      setRun(body.run ?? null);
+      applyStatus(body);
     })();
     return () => {
       cancelled = true;
@@ -68,10 +78,9 @@ export function PhotoAnalysisButton({ jobId, photoIds, disabled }: { jobId: stri
           body: JSON.stringify({ action: "step", jobId }),
         });
         const response = await fetch(`/api/photos/analyze?jobId=${encodeURIComponent(jobId)}`);
-        const body = (await response.json().catch(() => ({}))) as { enabled?: boolean; run?: Run };
+        const body = (await response.json().catch(() => ({}))) as StatusBody;
         if (!response.ok) return;
-        setEnabled(body.enabled === true);
-        setRun(body.run ?? null);
+        applyStatus(body);
       })();
     }, 4000);
     return () => window.clearInterval(timer);
@@ -103,9 +112,13 @@ export function PhotoAnalysisButton({ jobId, photoIds, disabled }: { jobId: stri
     }
   }
 
-  const progress = run && (run.status === "queued" || run.status === "running")
-    ? `Analyzing photos: ${run.done ?? 0} of ${run.total ?? 0}${run.failed ? `, ${run.failed} failed` : ""}.`
+  const running = run?.status === "queued" || run?.status === "running";
+  const progress = running
+    ? `Analyzing photos: ${run?.done ?? 0} of ${run?.total ?? 0}${run?.failed ? `, ${run.failed} failed` : ""}.`
     : null;
+  const finished = !running && (run?.failed ?? 0) > 0
+    ? `${run?.failed} of ${run?.total ?? run?.failed} photos could not be analyzed.${note ? ` ${note}` : ""}`
+    : "";
 
   return (
     <div className="flex flex-col items-end gap-1">
@@ -114,6 +127,8 @@ export function PhotoAnalysisButton({ jobId, photoIds, disabled }: { jobId: stri
       </Button>
       {enabled === false ? <p className="max-w-xs text-right text-xs text-muted-foreground">Photo analysis is off. Turn it on in Settings → Scope rules.</p> : null}
       {progress ? <p className="text-xs text-muted-foreground">{progress}</p> : null}
+      {running && note ? <p className="max-w-xs text-right text-xs text-muted-foreground">{note}</p> : null}
+      {finished ? <p className="max-w-xs text-right text-xs text-muted-foreground">{finished}</p> : null}
     </div>
   );
 }
