@@ -10,7 +10,12 @@ import {
   patchCompanyContractType,
   removeCompanyContractType,
   setDefaultCompanyContractType,
+  companyInvoiceTermsFor,
+  invoiceContractForDocument,
+  invoiceContractTypesFromCompany,
+  suggestInvoiceContract,
   withSyncedDefaultEstimateTerms,
+  withSyncedDefaultInvoiceTerms,
 } from "./contract-types.ts";
 
 assert.equal(parseContractTypes(null).length, 0);
@@ -77,3 +82,47 @@ const normalized = normalizeContractTypes([
 ]);
 assert.equal(normalized.filter((type) => type.isDefault).length, 1);
 assert.equal(normalized[0]?.isDefault, true);
+
+const invoiceTypes = invoiceContractTypesFromCompany(
+  {
+    defaultInvoiceTerms: "Pay on receipt.",
+    invoiceContractTypes: [
+      { id: "std", name: "Standard", body: "Pay on receipt.", isDefault: true },
+      { id: "final", name: "Final Invoice", body: "Final language.", isDefault: false },
+      { id: "iaf", name: "IAF", body: "IAF language.", isDefault: false },
+    ],
+  },
+  "",
+);
+assert.equal(suggestInvoiceContract(invoiceTypes, "final").id, "final");
+assert.equal(
+  invoiceContractForDocument(
+    { invoiceContractTypes: invoiceTypes, defaultInvoiceTerms: null },
+    { drawKind: "final" },
+  ).id,
+  "final",
+);
+assert.equal(
+  invoiceContractForDocument(
+    { invoiceContractTypes: invoiceTypes, defaultInvoiceTerms: null },
+    { contractTypeId: "iaf", drawKind: "final" },
+  ).id,
+  "iaf",
+);
+assert.equal(suggestInvoiceContract(invoiceTypes, "deposit").id, "std");
+assert.equal(suggestInvoiceContract(invoiceTypes, "iaf").name, "IAF");
+assert.equal(companyInvoiceTermsFor({ invoiceContractTypes: invoiceTypes, defaultInvoiceTerms: null }, "iaf"), "IAF language.");
+assert.equal(companyInvoiceTermsFor({ invoiceContractTypes: invoiceTypes, defaultInvoiceTerms: "Pay on receipt." }, "missing"), "Pay on receipt.");
+
+const untouched = withSyncedDefaultInvoiceTerms({
+  defaultInvoiceTerms: "Keep me",
+  invoiceContractTypes: [],
+});
+assert.equal(untouched.defaultInvoiceTerms, "Keep me");
+assert.equal(untouched.invoiceContractTypes?.length, 0);
+
+const syncedInvoices = withSyncedDefaultInvoiceTerms({
+  defaultInvoiceTerms: "old",
+  invoiceContractTypes: invoiceTypes,
+});
+assert.equal(syncedInvoices.defaultInvoiceTerms, "Pay on receipt.");

@@ -4,6 +4,7 @@ import { InvoiceStatusBadge } from "@/components/status-badge";
 import { useCrmOptional } from "@/lib/crm-store";
 import { documentProjectManager, letterheadCompanyForRecord, type ProjectManagerContact } from "@/lib/document-owner";
 import type { CompanySettings, Invoice, InvoiceLine, InvoiceStatus, Payment } from "@/lib/types";
+import { companyInvoiceTermsFor, invoiceContractForDocument } from "@/lib/contract-types";
 import { invoiceTermsValues, liveInvoiceTerms } from "@/lib/document-terms";
 import { DocumentNotesBlock } from "@/components/document-notes";
 import { DocumentTermsFields } from "@/components/document-terms-fields";
@@ -77,7 +78,10 @@ export function InvoiceDocument({
     });
   const terms = liveInvoiceTerms({
     invoice,
-    companyDefault: letterhead.defaultInvoiceTerms,
+    companyDefault: companyInvoiceTermsFor(
+      letterhead,
+      invoiceContractForDocument(letterhead, invoice).id,
+    ),
   });
   const site = paperSiteTitle({
     street: job?.street,

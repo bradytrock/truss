@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ChevronDown, ChevronLeft, Copy, Download, Lock, Plus, Send } from "lucide-react";
+import { ChooseContractDialog } from "@/components/choose-contract-dialog";
 import { CommitInput, CommitTextarea } from "@/components/commit-input";
 import { CurrencyInput } from "@/components/currency-input";
 import { DocumentTermsFields } from "@/components/document-terms-fields";
@@ -190,6 +191,8 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
   const [bookGroup, setBookGroup] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [chooseContractOpen, setChooseContractOpen] = useState(false);
+  const sendContractId = useRef<string | null>(null);
   const [shareRequiresSign, setShareRequiresSign] = useState(false);
   const [shareSigning, setShareSigning] = useState<{
     shareToken: string;
@@ -567,7 +570,11 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
     setPending(true);
     try {
       if (markSent) {
-        const sent = await crm.sendEstimate(estimate.id);
+        const contractTypeId = sendContractId.current;
+        const sent = await crm.sendEstimate(
+          estimate.id,
+          contractTypeId ? { contractTypeId } : undefined,
+        );
         if (sent === false) return false;
       }
       const tokens = await crm.ensureEstimateShareToken(estimate.id);
@@ -583,11 +590,26 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
     }
   }
 
+  async function continueSend() {
+    setShareRequiresSign(true);
+    if (!assigneeAlreadySigned) {
+      setShareOpen(true);
+      return;
+    }
+    await finishShare(true);
+  }
+
   async function openShare(markSent: boolean) {
     if (markSent && totals.includedCount === 0) {
       toast.error("Add at least one included line before sending.");
       return;
     }
+    if (markSent && contractTypes.length > 1) {
+      sendContractId.current = contract.id;
+      setChooseContractOpen(true);
+      return;
+    }
+    sendContractId.current = markSent ? contract.id : null;
     setShareRequiresSign(markSent);
     if (markSent && !assigneeAlreadySigned) {
       setShareOpen(true);
@@ -1548,6 +1570,25 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
           });
           if (added.length === 1) toast.success(`Added ${added[0].title}.`);
           else if (added.length > 1) toast.success(`Added ${added.length} items.`);
+        }}
+      />
+      <ChooseContractDialog
+        open={chooseContractOpen}
+        onOpenChange={setChooseContractOpen}
+        title="Choose a contract"
+        description="This is the language the homeowner signs. Payment amounts already on this proposal stay put."
+        contracts={contractTypes}
+        selectedId={contract.id}
+        pending={pending}
+        onConfirm={(contractTypeId) => {
+          sendContractId.current = contractTypeId;
+          setChooseContractOpen(false);
+          void (async () => {
+            if (contractTypeId !== estimate.contractTypeId) {
+              await crm.updateEstimate(estimate.id, { contractTypeId });
+            }
+            await continueSend();
+          })();
         }}
       />
       <ShareLinkDialog

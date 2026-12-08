@@ -16,10 +16,12 @@ import {
 import {
   addCompanyContractType,
   contractTypesFromCompany,
+  invoiceContractTypesFromCompany,
   patchCompanyContractType,
   removeCompanyContractType,
   setDefaultCompanyContractType,
 } from "@/lib/contract-types";
+import type { CompanyContractType } from "@/lib/types";
 import {
   DEFAULT_INVOICE_TERMS,
   ESTIMATE_TERMS_HINT,
@@ -41,7 +43,10 @@ export default function DocumentSettingsPage() {
 function DocumentSettingsForm() {
   const { form, dirty, pending, patch, save, discard } = useCompanySettingsDraft();
   const contracts = contractTypesFromCompany(form);
+  const invoiceContracts = invoiceContractTypesFromCompany(form, DEFAULT_INVOICE_TERMS);
   const hasPayAtClose = contracts.some((contract) => contract.name.trim().toLowerCase() === PAY_AT_CLOSE_CONTRACT_NAME.toLowerCase());
+  const hasIaf = invoiceContracts.some((contract) => contract.name.trim().toLowerCase() === "iaf");
+  const hasFinalInvoice = invoiceContracts.some((contract) => contract.name.trim().toLowerCase() === "final invoice");
 
   return (
     <form
@@ -55,7 +60,7 @@ function DocumentSettingsForm() {
       <SettingsPageHeader
         eyebrow="Sales"
         title="Documents & margin"
-        description="The contracts homeowners sign, and the margin guardrail every estimate is checked against."
+        description="The contracts homeowners sign on proposals and invoices, and the margin guardrail every estimate is checked against."
         actions={
           <div className="flex flex-wrap gap-2">
             {hasPayAtClose ? null : (
@@ -179,35 +184,65 @@ function DocumentSettingsForm() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="rounded-2xl border-[#ebe7e2] shadow-sm">
         <CardHeader className="border-b">
-          <CardTitle>Invoice terms</CardTitle>
-          <CardDescription>
-            Payment sections stay editable on each invoice. Locked language comes from this company
-            default.
-          </CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Invoice contracts</CardTitle>
+              <CardDescription>
+                IAF, Final Invoice, and any other payment language. The default is used when a new
+                invoice does not name one. Sent invoices stay as written.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {hasIaf ? null : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-lg"
+                  onClick={() =>
+                    patch("invoiceContractTypes", addCompanyContractType(invoiceContracts, { name: "IAF" }))
+                  }
+                >
+                  <Plus data-icon="inline-start" />
+                  IAF
+                </Button>
+              )}
+              {hasFinalInvoice ? null : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-lg"
+                  onClick={() =>
+                    patch(
+                      "invoiceContractTypes",
+                      addCompanyContractType(invoiceContracts, { name: "Final Invoice" }),
+                    )
+                  }
+                >
+                  <Plus data-icon="inline-start" />
+                  Final Invoice
+                </Button>
+              )}
+              <Button
+                type="button"
+                className="rounded-lg"
+                onClick={() => patch("invoiceContractTypes", addCompanyContractType(invoiceContracts))}
+              >
+                <Plus data-icon="inline-start" />
+                New contract
+              </Button>
+            </div>
+          </div>
         </CardHeader>
-        <CardContent className="pt-0">
-          <CollapsibleTerms
-            title="Payment terms"
-            preview={form.defaultInvoiceTerms ?? DEFAULT_INVOICE_TERMS}
-            summary="Used on new invoices and draft invoices. Sent invoices stay as written."
-          >
-            <Label htmlFor="default-invoice-terms">Payment terms</Label>
-            <Textarea
-              id="default-invoice-terms"
-              rows={8}
-              className="field-sizing-fixed mt-1.5 max-h-64 min-h-40 resize-y overflow-y-auto"
-              style={{ fieldSizing: "fixed" }}
-              value={form.defaultInvoiceTerms ?? DEFAULT_INVOICE_TERMS}
-              onChange={(event) => patch("defaultInvoiceTerms", event.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">
-              Used on new invoices and every draft invoice, including invoices converted from estimates.
-              Sent invoices stay as written. Payment terms, not proposal terms. {INVOICE_TERMS_HINT}
-            </p>
-            <TermsLockPreview value={form.defaultInvoiceTerms ?? DEFAULT_INVOICE_TERMS} />
-          </CollapsibleTerms>
+        <CardContent className="space-y-3 pt-4">
+          <ContractTemplateList
+            contracts={invoiceContracts}
+            idPrefix="invoice-contract"
+            defaultLabel="Default invoice contract"
+            hint={`Used on new invoices and every draft that uses this contract. Sent invoices stay as written. ${INVOICE_TERMS_HINT}`}
+            onChange={(next) => patch("invoiceContractTypes", next)}
+          />
         </CardContent>
       </Card>
 
@@ -263,6 +298,87 @@ function DocumentSettingsForm() {
         </Button>
       </div>
     </form>
+  );
+}
+
+function ContractTemplateList({
+  contracts,
+  idPrefix,
+  defaultLabel,
+  hint,
+  onChange,
+}: {
+  contracts: CompanyContractType[];
+  idPrefix: string;
+  defaultLabel: string;
+  hint: string;
+  onChange: (next: CompanyContractType[]) => void;
+}) {
+  return (
+    <>
+      {contracts.map((contract) => (
+        <div key={contract.id} className="rounded-md border">
+          <CollapsibleTerms
+            title={contract.name}
+            preview={contract.body}
+            summary={
+              contract.isDefault
+                ? "Default on new invoices. Draft invoices that use this contract follow it."
+                : "Available when you send an invoice."
+            }
+          >
+            <div className="grid gap-3">
+              <div className="grid gap-1.5 sm:max-w-sm">
+                <Label htmlFor={`${idPrefix}-name-${contract.id}`}>Name</Label>
+                <Input
+                  id={`${idPrefix}-name-${contract.id}`}
+                  value={contract.name}
+                  onChange={(event) =>
+                    onChange(patchCompanyContractType(contracts, contract.id, { name: event.target.value }))
+                  }
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name={`${idPrefix}-default`}
+                  checked={contract.isDefault}
+                  onChange={() => onChange(setDefaultCompanyContractType(contracts, contract.id))}
+                />
+                {defaultLabel}
+              </label>
+              <div>
+                <Label htmlFor={`${idPrefix}-body-${contract.id}`}>Contract language</Label>
+                <Textarea
+                  id={`${idPrefix}-body-${contract.id}`}
+                  rows={8}
+                  className="field-sizing-fixed mt-1.5 max-h-64 min-h-40 resize-y overflow-y-auto"
+                  style={{ fieldSizing: "fixed" }}
+                  value={contract.body}
+                  onChange={(event) =>
+                    onChange(patchCompanyContractType(contracts, contract.id, { body: event.target.value }))
+                  }
+                />
+                <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>
+                <TermsLockPreview value={contract.body} />
+              </div>
+              {contracts.length > 1 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="justify-start text-destructive"
+                  onClick={() => onChange(removeCompanyContractType(contracts, contract.id))}
+                >
+                  <Trash2 data-icon="inline-start" />
+                  Remove contract
+                </Button>
+              ) : null}
+            </div>
+          </CollapsibleTerms>
+        </div>
+      ))}
+    </>
   );
 }
 

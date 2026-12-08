@@ -3,6 +3,15 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { ChooseContractDialog } from "@/components/choose-contract-dialog";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +33,11 @@ import { invoiceEditLock } from "@/lib/invoice-lines";
 import { PaperArchiveButton, PaperArchivedBanner } from "@/components/paper-archive-button";
 import { downloadInvoicePdf } from "@/lib/document-pdf";
 import { useCrm } from "@/lib/crm-store";
+import {
+  invoiceContractForDocument,
+  invoiceContractTypesFromCompany,
+} from "@/lib/contract-types";
+import { DEFAULT_INVOICE_TERMS, invoiceFollowsCompanyTerms } from "@/lib/document-terms";
 import { documentProjectManager, letterheadCompanyForRecord, shareEmailOwnerFromBook } from "@/lib/document-owner";
 import { cardHeaderLogo } from "@/lib/card";
 import { formatJobSite } from "@/lib/leads";
@@ -46,6 +60,7 @@ export default function InvoiceDetailPage() {
   const invoice = crm.getInvoice(id);
   const [payOpen, setPayOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [chooseContractOpen, setChooseContractOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [tab, setTab] = useState("write");
 
@@ -154,16 +169,28 @@ export default function InvoiceDetailPage() {
     });
   }
 
-  async function openShare(markSent: boolean) {
+  const invoiceContracts = invoiceContractTypesFromCompany(crm.company, DEFAULT_INVOICE_TERMS);
+  const selectedContract = invoiceContractForDocument(crm.company, record, DEFAULT_INVOICE_TERMS);
+  const canChooseContract = invoiceFollowsCompanyTerms(record) && record.status !== "void";
+
+  async function deliver(markSent: boolean, contractTypeId?: string) {
     setPending(true);
     try {
-      if (markSent) await crm.sendInvoice(record.id);
+      if (markSent) await crm.sendInvoice(record.id, contractTypeId ? { contractTypeId } : undefined);
       else await crm.ensureInvoiceShareToken(record.id);
       if (markSent) setTab("preview");
       setShareOpen(true);
     } finally {
       setPending(false);
     }
+  }
+
+  async function openShare(markSent: boolean) {
+    if (markSent && invoiceContracts.length > 1) {
+      setChooseContractOpen(true);
+      return;
+    }
+    await deliver(markSent, markSent ? selectedContract.id : undefined);
   }
 
   return (
@@ -389,6 +416,38 @@ export default function InvoiceDetailPage() {
               <CardTitle>Billing</CardTitle>
             </CardHeader>
             <CardContent>
+              <div className="mb-3 grid gap-1.5">
+                <Label htmlFor="invoice-contract-type">Contract</Label>
+                {canChooseContract ? (
+                  <Select
+                    value={selectedContract.id}
+                    items={invoiceContracts.map((item) => ({ value: item.id, label: item.name }))}
+                    onValueChange={(value) => {
+                      if (!value || value === record.contractTypeId) return;
+                      void crm.updateInvoice(record.id, { contractTypeId: String(value) });
+                    }}
+                  >
+                    <SelectTrigger id="invoice-contract-type">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {invoiceContracts.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.name}
+                          {item.isDefault ? " · Default" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm">{selectedContract.name}</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {canChooseContract
+                    ? "Locked language comes from this contract. You can still change it when you send."
+                    : "Sent invoices keep the contract they went out with."}
+                </p>
+              </div>
               <RecordProperty label="Issued">
                 {editLock.editable ? (
                   <CommitInput
@@ -439,6 +498,19 @@ export default function InvoiceDetailPage() {
       </div>
 
       <RecordPaymentDialog open={payOpen} onOpenChange={setPayOpen} invoiceId={record.id} />
+      <ChooseContractDialog
+        open={chooseContractOpen}
+        onOpenChange={setChooseContractOpen}
+        title="Choose a contract"
+        description="This payment language goes out with the invoice. Amounts already typed on payment lines stay put."
+        contracts={invoiceContracts}
+        selectedId={selectedContract.id}
+        pending={pending}
+        onConfirm={(contractTypeId) => {
+          setChooseContractOpen(false);
+          void deliver(true, contractTypeId);
+        }}
+      />
       <ShareLinkDialog
         open={shareOpen}
         onOpenChange={setShareOpen}

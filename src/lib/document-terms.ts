@@ -1,4 +1,4 @@
-import { companyEstimateTermsFor } from "@/lib/contract-types";
+import { companyEstimateTermsFor, companyInvoiceTermsFor, invoiceContractForDocument } from "@/lib/contract-types";
 import { DEFAULT_ESTIMATE_TERMS, estimateTotals } from "@/lib/estimate-totals";
 import { formatDate, formatMoney } from "@/lib/format";
 import { formatJobSite } from "@/lib/leads";
@@ -473,7 +473,13 @@ export function applyCompanyTermsToOpenDocuments<
     estimates: Array<
       EstimateSignatureState & { id: string; terms: string; contractTypeId?: string | null }
     >;
-    invoices: Array<{ id: string; status: string; terms: string }>;
+    invoices: Array<{
+      id: string;
+      status: string;
+      terms: string;
+      contractTypeId?: string | null;
+      drawKind?: string | null;
+    }>;
   },
 >(
   book: T,
@@ -481,9 +487,9 @@ export function applyCompanyTermsToOpenDocuments<
     defaultEstimateTerms?: string | null;
     defaultInvoiceTerms?: string | null;
     contractTypes?: import("@/lib/types").CompanyContractType[];
+    invoiceContractTypes?: import("@/lib/types").CompanyContractType[];
   },
 ) {
-  const invoiceDefault = resolveInvoiceTerms({ companyDefault: company.defaultInvoiceTerms });
   let estimateCount = 0;
   let invoiceCount = 0;
   const estimates = book.estimates.map((estimate) => {
@@ -497,6 +503,8 @@ export function applyCompanyTermsToOpenDocuments<
   });
   const invoices = book.invoices.map((invoice) => {
     if (!invoiceFollowsCompanyTerms(invoice)) return invoice;
+    const invoiceDefault = companyInvoiceTermsFor(company, invoiceContractForDocument(company, invoice).id);
+    if (!invoiceDefault.trim()) return invoice;
     const terms = mergePaymentTerms(invoiceDefault, invoice.terms);
     if (terms === invoice.terms) return invoice;
     invoiceCount += 1;

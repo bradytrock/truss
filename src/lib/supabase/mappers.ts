@@ -220,6 +220,11 @@ function parseCompanyContractTypes(row: Partial<CompanyRow>) {
   return parseContractTypes(row.contract_types);
 }
 
+function parseInvoiceContractTypes(row: Partial<CompanyRow>) {
+  if (!("invoice_contract_types" in row)) return [];
+  return parseContractTypes(row.invoice_contract_types);
+}
+
 export function mapCompany(row: Pick<CompanyRow, "name"> & Partial<CompanyRow>): CompanySettings {
   return {
     name: row.name,
@@ -265,6 +270,7 @@ export function mapCompany(row: Pick<CompanyRow, "name"> & Partial<CompanyRow>):
     defaultEstimateTerms: row.default_estimate_terms ?? null,
     defaultInvoiceTerms: row.default_invoice_terms ?? null,
     contractTypes: parseCompanyContractTypes(row),
+    invoiceContractTypes: parseInvoiceContractTypes(row),
     minimumMarginPercent: Number(row.minimum_margin_percent ?? 0),
     defaultEmailSignature:
       "default_email_signature" in row ? String(row.default_email_signature ?? "") : "",
@@ -998,6 +1004,8 @@ export function mapInvoice(row: InvoiceRow): Invoice {
     drawKind,
     drawIndex: drawIndexRaw == null ? null : Number(drawIndexRaw),
     clientRequestId,
+    contractTypeId:
+      "contract_type_id" in row ? String((row as { contract_type_id?: string | null }).contract_type_id ?? "").trim() || null : null,
   };
 }
 
@@ -1015,6 +1023,7 @@ export function invoicePatch(patch: Partial<Invoice>) {
   if (patch.shareToken !== undefined) row.share_token = patch.shareToken;
   if (patch.qbStatus !== undefined) row.qb_status = patch.qbStatus;
   if (patch.archivedAt !== undefined) row.archived_at = patch.archivedAt;
+  if (patch.contractTypeId !== undefined) row.contract_type_id = patch.contractTypeId;
   return row;
 }
 

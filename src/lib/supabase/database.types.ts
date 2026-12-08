@@ -36,6 +36,7 @@ export type Database = {
           default_estimate_terms: string | null;
           default_invoice_terms: string | null;
           contract_types: Json;
+          invoice_contract_types: Json;
           minimum_margin_percent: number;
           default_email_signature: string;
           email_templates: Json;
@@ -76,6 +77,7 @@ export type Database = {
           default_estimate_terms?: string | null;
           default_invoice_terms?: string | null;
           contract_types?: Json;
+          invoice_contract_types?: Json;
           minimum_margin_percent?: number;
           default_email_signature?: string;
           email_templates?: Json;
@@ -116,6 +118,7 @@ export type Database = {
           default_estimate_terms?: string | null;
           default_invoice_terms?: string | null;
           contract_types?: Json;
+          invoice_contract_types?: Json;
           minimum_margin_percent?: number;
           default_email_signature?: string;
           email_templates?: Json;
@@ -1230,6 +1233,7 @@ export type Database = {
           draw_kind: string;
           draw_index: number | null;
           client_request_id: string | null;
+          contract_type_id: string | null;
         };
         Insert: {
           id?: string;
@@ -1251,6 +1255,7 @@ export type Database = {
           draw_kind?: string;
           draw_index?: number | null;
           client_request_id?: string | null;
+          contract_type_id?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["invoices"]["Insert"]>;
         Relationships: [];

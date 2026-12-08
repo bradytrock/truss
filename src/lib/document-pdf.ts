@@ -1,5 +1,5 @@
 import type { CompanySettings, Estimate, EstimateLine, EstimateSignatureEvent, Invoice, InvoiceLine, JobPhoto, Payment } from "@/lib/types";
-import { companyEstimateTermsFor } from "@/lib/contract-types";
+import { companyEstimateTermsFor, companyInvoiceTermsFor, invoiceContractForDocument } from "@/lib/contract-types";
 import { estimateTotals, groupEstimateLines, lineAmount, lineIncluded, toClientFacingProposal, totalsForPackage } from "@/lib/estimate-totals";
 import {
   gbbPrintSections,
@@ -1909,7 +1909,10 @@ export async function buildInvoicePdf(input: {
 
   const invoiceTerms = liveInvoiceTerms({
     invoice: input.invoice,
-    companyDefault: input.company.defaultInvoiceTerms,
+    companyDefault: companyInvoiceTermsFor(
+      input.company,
+      invoiceContractForDocument(input.company, input.invoice).id,
+    ),
   });
   const paymentTerms = filledInvoiceTerms({
     template: invoiceTerms,

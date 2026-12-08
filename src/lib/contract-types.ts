@@ -156,3 +156,74 @@ export function withSyncedDefaultEstimateTerms<
     defaultEstimateTerms: defaultContractType(types).body,
   };
 }
+
+export function invoiceContractTypesFromCompany(
+  company?: Pick<CompanySettings, "defaultInvoiceTerms" | "invoiceContractTypes"> | null,
+  emptyFallback = "",
+): CompanyContractType[] {
+  const fallback = company?.defaultInvoiceTerms?.trim() || emptyFallback;
+  return normalizeContractTypes(company?.invoiceContractTypes ?? [], fallback);
+}
+
+export function companyInvoiceTermsFor(
+  company?: Pick<CompanySettings, "defaultInvoiceTerms" | "invoiceContractTypes"> | null,
+  contractTypeId?: string | null,
+) {
+  const configured = company?.invoiceContractTypes ?? [];
+  const match = contractTypeById(configured, contractTypeId);
+  if (match?.body.trim()) return match.body;
+  const fallback = company?.defaultInvoiceTerms?.trim() ?? "";
+  if (fallback) return fallback;
+  const named = configured.find((type) => type.isDefault) ?? configured[0];
+  if (named?.body.trim()) return named.body;
+  return "";
+}
+
+const DRAW_CONTRACT_NAMES: Record<string, string[]> = {
+  deposit: ["deposit"],
+  progress: ["progress", "progress billing", "progress invoice"],
+  final: ["final invoice", "final balance", "final"],
+  iaf: ["iaf"],
+};
+
+/** Stored choice wins. A draw with no choice yet uses a contract named for that draw. */
+export function invoiceContractForDocument(
+  company: Pick<CompanySettings, "defaultInvoiceTerms" | "invoiceContractTypes"> | null | undefined,
+  invoice: { contractTypeId?: string | null; drawKind?: string | null },
+  emptyFallback = "",
+) {
+  const types = invoiceContractTypesFromCompany(company, emptyFallback);
+  const stored = contractTypeById(types, invoice.contractTypeId);
+  if (stored) return stored;
+  if (invoice.drawKind?.trim()) return suggestInvoiceContract(types, invoice.drawKind);
+  return defaultContractType(types);
+}
+
+/** Prefer a contract whose name matches this draw. Otherwise the company default. */
+export function suggestInvoiceContract(types: CompanyContractType[], drawKind?: string | null) {
+  const names = drawKind ? DRAW_CONTRACT_NAMES[drawKind] : undefined;
+  if (names) {
+    const match = types.find((type) => names.includes(type.name.trim().toLowerCase()));
+    if (match) return match;
+  }
+  return defaultContractType(types);
+}
+
+export function withSyncedDefaultInvoiceTerms<
+  T extends Pick<CompanySettings, "defaultInvoiceTerms" | "invoiceContractTypes">,
+>(company: T): T {
+  const stored = company.invoiceContractTypes ?? [];
+  if (stored.length === 0) {
+    return {
+      ...company,
+      invoiceContractTypes: [],
+      defaultInvoiceTerms: company.defaultInvoiceTerms ?? null,
+    };
+  }
+  const types = normalizeContractTypes(stored, company.defaultInvoiceTerms?.trim() || "");
+  return {
+    ...company,
+    invoiceContractTypes: types,
+    defaultInvoiceTerms: defaultContractType(types).body,
+  };
+}

@@ -262,6 +262,8 @@ export interface CompanySettings {
   defaultInvoiceTerms?: string | null;
   /** Named proposal contracts. The default one stays in sync with defaultEstimateTerms. */
   contractTypes?: CompanyContractType[];
+  /** Named invoice contracts (IAF, Final Invoice, and so on). The default stays in sync with defaultInvoiceTerms. */
+  invoiceContractTypes?: CompanyContractType[];
   /** Floor applied when a catalog item is added to a proposal. 20 means 20%. */
   minimumMarginPercent?: number;
   /** Plain-text email sign-off used when a seat has no signature of their own. */
@@ -300,6 +302,7 @@ export const NORTHLINE_COMPANY: CompanySettings = {
   defaultEstimateTerms: null,
   defaultInvoiceTerms: null,
   contractTypes: [],
+  invoiceContractTypes: [],
   minimumMarginPercent: 0,
   defaultEmailSignature: "",
   emailTemplates: {},
@@ -829,6 +832,8 @@ export interface Invoice {
   drawIndex?: number | null;
   /** Client UUID used for idempotent draw creation. */
   clientRequestId?: string | null;
+  /** Company invoice contract copied onto this invoice. Blank follows the company default. */
+  contractTypeId?: string | null;
 }
 
 export interface InvoiceLine {

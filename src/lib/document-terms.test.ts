@@ -162,6 +162,29 @@ assert.match(perType.estimates[0]?.terms ?? "", /Insurance scope/);
 assert.doesNotMatch(perType.estimates[0]?.terms ?? "", /New scope language/);
 assert.match(perType.estimates[0]?.terms ?? "", /pay_1:250/);
 
+const finalInvoice =
+  "1. Scope of work\nFinal invoice language.\n\n2. Payment\nPayment 1: {{pay_1:500}}";
+const perInvoice = applyCompanyTermsToOpenDocuments(
+  {
+    estimates: [],
+    invoices: [
+      { id: "i-final", status: "draft", terms: stored, contractTypeId: "inv-final" },
+      { id: "i-std", status: "draft", terms: stored },
+    ],
+  },
+  {
+    defaultInvoiceTerms: company,
+    invoiceContractTypes: [
+      { id: "inv-std", name: "Standard", body: company, isDefault: true },
+      { id: "inv-final", name: "Final Invoice", body: finalInvoice, isDefault: false },
+    ],
+  },
+);
+assert.match(perInvoice.invoices[0]?.terms ?? "", /Final invoice language/);
+assert.match(perInvoice.invoices[0]?.terms ?? "", /pay_1:250/);
+assert.match(perInvoice.invoices[1]?.terms ?? "", /New scope language/);
+assert.equal(perInvoice.invoiceCount, 2);
+
 const skippedGeneric = applyCompanyTermsToOpenDocuments(
   {
     estimates: [

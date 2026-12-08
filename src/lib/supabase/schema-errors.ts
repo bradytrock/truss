@@ -516,14 +516,35 @@ export const CONTRACT_TYPES_SQL = "supabase/migrations/20260921160000_contract_t
 export function isMissingCompanyContractTypes(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
   const message = (error.message ?? "").toLowerCase();
+  if (message.includes("invoice_contract_types")) return false;
   return message.includes("contract_types");
+}
+
+export function isMissingInvoiceContractTypes(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  return message.includes("invoice_contract_types");
 }
 
 export function isMissingEstimateContractType(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
   const message = (error.message ?? "").toLowerCase();
   if (message.includes("contract_types")) return false;
+  if (message.includes("invoice")) return false;
   return message.includes("contract_type_id");
+}
+
+export function isMissingInvoiceContractType(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  if (message.includes("invoice_contract_types")) return false;
+  return message.includes("contract_type_id") && message.includes("invoice");
+}
+
+export const INVOICE_CONTRACT_TYPES_SQL = "supabase/migrations/20261208180000_invoice_contract_types.sql";
+
+export function missingInvoiceContractTypesMessage() {
+  return `Saved in this browser. Run ${INVOICE_CONTRACT_TYPES_SQL} in the SQL editor so invoice contracts persist.`;
 }
 
 export function missingContractTypesMessage() {

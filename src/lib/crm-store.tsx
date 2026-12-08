@@ -32,7 +32,7 @@ import {
 } from "@/lib/company-audit";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { retireDemoStaff, scrubNorthlineCrewFromJobs } from "@/lib/supabase/retire-demo-staff";
-import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingMaterialOrderLifecycle, missingMaterialOrderLifecycleMessage, isMissingMaterialOrderNumberTrigger, missingMaterialOrderNumberTriggerMessage, isMaterialOrderIdConflict, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, missingContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
+import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingMaterialOrderLifecycle, missingMaterialOrderLifecycleMessage, isMissingMaterialOrderNumberTrigger, missingMaterialOrderNumberTriggerMessage, isMaterialOrderIdConflict, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, isMissingInvoiceContractType, isMissingInvoiceContractTypes, missingContractTypesMessage, missingInvoiceContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
 import {
   eventTimesAreInvitable,
   externalInvitees,
@@ -75,6 +75,8 @@ import {
 } from "@/lib/estimate-totals";
 import {
   applyCompanyTermsToOpenDocuments,
+  DEFAULT_INVOICE_TERMS,
+  invoiceFollowsCompanyTerms,
   lockedTermsChanged,
   liveEstimateTerms,
   liveInvoiceTerms,
@@ -84,9 +86,13 @@ import {
 } from "@/lib/document-terms";
 import {
   companyEstimateTermsFor,
+  companyInvoiceTermsFor,
   contractTypesFromCompany,
   defaultContractType,
+  invoiceContractTypesFromCompany,
+  suggestInvoiceContract,
   withSyncedDefaultEstimateTerms,
+  withSyncedDefaultInvoiceTerms,
 } from "@/lib/contract-types";
 import { matchCatalogItem, type CatalogImportDraft } from "@/lib/catalog-csv";
 import {
@@ -851,6 +857,13 @@ async function insertInvoiceRow(
   payload: InvoiceInsert,
 ) {
   let { data, error } = await supabase.from("invoices").insert(payload).select("*").single();
+  if (error && isMissingInvoiceContractType(error)) {
+    const { contract_type_id: _contractTypeId, ...rest } = payload;
+    const retry = await supabase.from("invoices").insert(rest).select("*").single();
+    data = retry.data;
+    error = retry.error;
+    if (!error) toast.message(missingInvoiceContractTypesMessage());
+  }
   if (error && isMissingInvoiceTermsColumn(error)) {
     const { terms: _terms, ...rest } = payload;
     const retry = await supabase.from("invoices").insert(rest).select("*").single();
@@ -879,6 +892,30 @@ async function insertInvoiceRow(
     error = retry.error;
   }
   return { data, error };
+}
+
+function invoiceContractStamp(company: CompanySettings, drawKind?: string | null) {
+  const types = invoiceContractTypesFromCompany(company, DEFAULT_INVOICE_TERMS);
+  const chosen = suggestInvoiceContract(types, drawKind);
+  return {
+    contractTypeId: chosen.id,
+    terms: resolveInvoiceTerms({ companyDefault: chosen.body || company.defaultInvoiceTerms }),
+  };
+}
+
+async function persistInvoiceContract(
+  supabase: NonNullable<ReturnType<typeof maybeClient>>,
+  id: string,
+  stamp: { contractTypeId: string; terms: string },
+) {
+  const { error } = await supabase
+    .from("invoices")
+    .update({ contract_type_id: stamp.contractTypeId, terms: stamp.terms })
+    .eq("id", id);
+  if (!error) return;
+  if (!isMissingInvoiceContractType(error) && !isMissingInvoiceContractTypes(error)) return;
+  const retry = await supabase.from("invoices").update({ terms: stamp.terms }).eq("id", id);
+  if (!retry.error) toast.message(missingInvoiceContractTypesMessage());
 }
 
 function withCreatedByRetry<T extends { created_by?: string | null }>(
@@ -1350,7 +1387,7 @@ type CrmContextValue = CrmState & {
     contractTypeId?: string | null;
   }) => Promise<Estimate>;
   updateEstimate: (id: string, patch: Partial<Estimate>) => Promise<void>;
-  sendEstimate: (id: string) => Promise<boolean | void>;
+  sendEstimate: (id: string, options?: { contractTypeId?: string | null }) => Promise<boolean | void>;
   signEstimateAsAssignee: (
     id: string,
     input: { image: string; consentText?: string },
@@ -1514,7 +1551,7 @@ type CrmContextValue = CrmState & {
     terms?: string;
   }) => Promise<Invoice>;
   updateInvoice: (id: string, patch: Partial<Invoice>) => Promise<void>;
-  sendInvoice: (id: string) => Promise<void>;
+  sendInvoice: (id: string, options?: { contractTypeId?: string | null }) => Promise<void>;
   voidInvoice: (id: string) => Promise<void>;
   recordPayment: (input: {
     invoiceId?: string | null;
@@ -6157,7 +6194,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   );
 
   const sendEstimate = useCallback(
-    async (id: string) => {
+    async (id: string, options?: { contractTypeId?: string | null }) => {
       const book = bookRef.current;
       const current = book.estimates.find((estimate) => estimate.id === id);
       if (!current) return false;
@@ -6168,9 +6205,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const sentAt = new Date().toISOString();
       const signing = applyCoOwnerToEstimate(current, book.jobs, book.contacts);
       const tokens = mintEstimateSignerTokens(signing);
+      const contractTypeId = options?.contractTypeId?.trim() || current.contractTypeId || null;
       const terms = liveEstimateTerms({
         estimate: current,
-        companyDefault: companyEstimateTermsFor(companySettings, current.contractTypeId),
+        companyDefault: companyEstimateTermsFor(companySettings, contractTypeId),
       });
       const apply = () =>
         setState((prev) => {
@@ -6185,6 +6223,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
                     secondContactId: signing.secondContactId,
                     shareToken: tokens.shareToken,
                     secondShareToken: tokens.secondShareToken,
+                    contractTypeId,
                     terms,
                   }
                 : estimate
@@ -6202,6 +6241,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           second_share_token?: string;
           second_contact_id?: string | null;
           terms?: string;
+          contract_type_id?: string | null;
         } = {
           status: "sent",
           sent_at: sentAt,
@@ -6209,8 +6249,15 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           second_share_token: tokens.secondShareToken,
           second_contact_id: signing.secondContactId,
           terms,
+          contract_type_id: contractTypeId,
         };
         let { error } = await supabase.from("estimates").update(payload).eq("id", id);
+        if (error && isMissingEstimateContractType(error)) {
+          const { contract_type_id: _contractTypeId, ...rest } = payload;
+          const retry = await supabase.from("estimates").update(rest).eq("id", id);
+          error = retry.error;
+          if (!error) toast.message(missingContractTypesMessage());
+        }
         if (error && isMissingSignerLinks(error)) {
           const retry = await supabase.from("estimates").update({
             status: "sent",
@@ -6252,6 +6299,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
                 secondContactId: signing.secondContactId,
                 shareToken: tokens.shareToken,
                 secondShareToken: tokens.secondShareToken,
+                contractTypeId,
                 terms,
               }
             : estimate,
@@ -6272,6 +6320,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           secondContactId: signing.secondContactId,
           shareToken: tokens.shareToken,
           secondShareToken: tokens.secondShareToken,
+          contractTypeId,
           terms,
         },
         label: current.number || current.name,
@@ -9110,7 +9159,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       due.setDate(due.getDate() + 30);
       const dueAt = due.toISOString().slice(0, 10);
       const notes = estimate.notes.trim();
-      const terms = resolveInvoiceTerms({ companyDefault: companySettings.defaultInvoiceTerms });
+      const stamp = invoiceContractStamp(companySettings);
+      const terms = stamp.terms;
       const clientRequestId = crypto.randomUUID();
       const supabase = maybeClient();
       if (!supabase) {
@@ -9133,6 +9183,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           shareToken: newShareToken(),
           qbStatus: "not_in_qb" as const,
           clientRequestId,
+          contractTypeId: stamp.contractTypeId,
         };
         const mappedLines = billed.map((line) => ({
           id: crypto.randomUUID(),
@@ -9186,7 +9237,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       }
 
       const invoice = mapInvoice(invoiceRow);
-      if (!Object.prototype.hasOwnProperty.call(invoiceRow, "terms")) invoice.terms = terms;
+      invoice.contractTypeId = stamp.contractTypeId;
+      invoice.terms = terms;
+      if (stamp.contractTypeId) void persistInvoiceContract(supabase, invoice.id, stamp);
       const mappedLines = (lineRows ?? []).map(mapInvoiceLine);
       setState((prev) => ({
         ...prev,
@@ -9210,7 +9263,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       return invoice;
     },
     [
-      companySettings.defaultInvoiceTerms,
+      companySettings,
       load,
       recordCompanyAudit,
       state.estimateLines,
@@ -9274,7 +9327,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           issuedAt: new Date().toISOString().slice(0, 10),
           dueAt,
           notes: "",
-          terms: resolveInvoiceTerms({ companyDefault: companySettings.defaultInvoiceTerms }),
+          ...invoiceContractStamp(companySettings, input.kind),
           shareToken: newShareToken(),
           qbStatus: "not_in_qb",
           drawKind: input.kind,
@@ -9334,7 +9387,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         throw lineError;
       }
 
+      const stamp = invoiceContractStamp(companySettings, input.kind);
       const invoice = mapInvoice(invoiceRow);
+      invoice.contractTypeId = stamp.contractTypeId;
+      invoice.terms = stamp.terms;
+      if (stamp.contractTypeId) void persistInvoiceContract(supabase, invoice.id, stamp);
       const mappedLines = (lineRows ?? []).map(mapInvoiceLine);
       setState((prev) => ({
         ...prev,
@@ -9357,7 +9414,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       return invoice;
     },
     [
-      companySettings.defaultInvoiceTerms,
+      companySettings,
       recordCompanyAudit,
       state.estimates,
       state.invoices,
@@ -9375,6 +9432,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       terms?: string;
     }) => {
       const number = nextNumber("INV", state.invoices.map((invoice) => invoice.number));
+      const stamp = invoiceContractStamp(companySettings);
       const invoice = {
         id: crypto.randomUUID(),
         number,
@@ -9388,8 +9446,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         notes: input.notes ?? "",
         terms: resolveInvoiceTerms({
           explicit: input.terms,
-          companyDefault: companySettings.defaultInvoiceTerms,
+          companyDefault: stamp.terms,
         }),
+        contractTypeId: input.terms?.trim() ? null : stamp.contractTypeId,
         shareToken: newShareToken(),
         qbStatus: "not_in_qb" as const,
       };
@@ -9414,6 +9473,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         job_id: invoice.jobId,
         notes: invoice.notes,
         terms: invoice.terms,
+        contract_type_id: invoice.contractTypeId,
         due_at: invoice.dueAt,
         share_token: invoice.shareToken,
         qb_status: invoice.qbStatus,
@@ -9436,22 +9496,32 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       });
       return mapped;
     },
-    [companySettings.defaultInvoiceTerms, recordCompanyAudit, state.invoices, user.companyId]
+    [companySettings, recordCompanyAudit, state.invoices, user.companyId]
   );
 
   const updateInvoice = useCallback(async (id: string, patch: Partial<Invoice>, options?: { skipAudit?: boolean }) => {
     const current = state.invoices.find((invoice) => invoice.id === id);
-    const allowed = applyPaymentOnlyTerms(
-      patch,
-      current
-        ? liveInvoiceTerms({
-            invoice: current,
-            companyDefault: companySettings.defaultInvoiceTerms,
-          })
-        : undefined,
-    );
-    if (!allowed) return;
-    patch = allowed;
+    const switchingContract =
+      Boolean(current) &&
+      patch.contractTypeId !== undefined &&
+      patch.contractTypeId !== current?.contractTypeId &&
+      invoiceFollowsCompanyTerms(current ?? { status: "sent" });
+    if (switchingContract && current) {
+      const body = companyInvoiceTermsFor(companySettings, patch.contractTypeId);
+      patch = { ...patch, terms: body ? mergePaymentTerms(body, current.terms) : current.terms };
+    } else {
+      const allowed = applyPaymentOnlyTerms(
+        patch,
+        current
+          ? liveInvoiceTerms({
+              invoice: current,
+              companyDefault: companyInvoiceTermsFor(companySettings, current.contractTypeId),
+            })
+          : undefined,
+      );
+      if (!allowed) return;
+      patch = allowed;
+    }
     const apply = () =>
       setState((prev) => ({
         ...prev,
@@ -9478,7 +9548,18 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       await finish();
       return;
     }
-    const { error } = await supabase.from("invoices").update(invoicePatch(patch)).eq("id", id);
+    let { error } = await supabase.from("invoices").update(invoicePatch(patch)).eq("id", id);
+    if (error && isMissingInvoiceContractType(error) && patch.contractTypeId !== undefined) {
+      const { contract_type_id: _contractTypeId, ...rest } = invoicePatch(patch);
+      const retry = await supabase.from("invoices").update(rest).eq("id", id);
+      error = retry.error;
+      if (!error) {
+        apply();
+        toast.message(missingInvoiceContractTypesMessage());
+        await finish();
+        return;
+      }
+    }
     if (error) {
       if (isMissingInvoiceTermsColumn(error) && patch.terms !== undefined) {
         apply();
@@ -9497,21 +9578,22 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     }
     apply();
     await finish();
-  }, [companySettings.defaultInvoiceTerms, recordCompanyAudit, state.invoices]);
+  }, [companySettings, recordCompanyAudit, state.invoices]);
 
-  const sendInvoice = useCallback(async (id: string) => {
+  const sendInvoice = useCallback(async (id: string, options?: { contractTypeId?: string | null }) => {
     const current = state.invoices.find((invoice) => invoice.id === id);
     if (!current) return;
     const shareToken = current.shareToken || newShareToken();
+    const contractTypeId = options?.contractTypeId?.trim() || current.contractTypeId || null;
     const terms = liveInvoiceTerms({
       invoice: current,
-      companyDefault: companySettings.defaultInvoiceTerms,
+      companyDefault: companyInvoiceTermsFor(companySettings, contractTypeId),
     });
     const apply = () =>
       setState((prev) => ({
         ...prev,
         invoices: prev.invoices.map((invoice) =>
-          invoice.id === id ? { ...invoice, status: "sent" as const, shareToken, terms } : invoice
+          invoice.id === id ? { ...invoice, status: "sent" as const, shareToken, terms, contractTypeId } : invoice
         ),
       }));
     const finish = () => {
@@ -9520,7 +9602,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         entityId: id,
         action: "status_changed",
         before: current,
-        after: { ...current, status: "sent", shareToken, terms },
+        after: { ...current, status: "sent", shareToken, terms, contractTypeId },
         label: current.number || current.name,
         detail: `${current.status} → sent`,
         relatedJobId: current.jobId,
@@ -9541,8 +9623,16 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     }
     let { error } = await supabase
       .from("invoices")
-      .update({ status: "sent", share_token: shareToken, terms })
+      .update({ status: "sent", share_token: shareToken, terms, contract_type_id: contractTypeId })
       .eq("id", id);
+    if (error && isMissingInvoiceContractType(error)) {
+      const retry = await supabase
+        .from("invoices")
+        .update({ status: "sent", share_token: shareToken, terms })
+        .eq("id", id);
+      error = retry.error;
+      if (!error) toast.message(missingInvoiceContractTypesMessage());
+    }
     if (error && isMissingShareToken(error)) {
       const retry = await supabase.from("invoices").update({ status: "sent", terms }).eq("id", id);
       error = retry.error;
@@ -9561,7 +9651,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     }
     apply();
     finish();
-  }, [companySettings.defaultInvoiceTerms, recordCompanyAudit, state.invoices]);
+  }, [companySettings, recordCompanyAudit, state.invoices]);
 
   const ensureInvoiceShareToken = useCallback(async (id: string) => {
     const current = state.invoices.find((invoice) => invoice.id === id);
@@ -15965,7 +16055,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         return null;
       }
       const slug = mintCompanySlug(name, requestedSlug);
-      const settings = withSyncedDefaultEstimateTerms({
+      const settings = withSyncedDefaultInvoiceTerms(withSyncedDefaultEstimateTerms({
         name,
         slug,
         phone: storedPhone(next.phone),
@@ -15999,7 +16089,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         defaultEmailSignature: next.defaultEmailSignature?.trim() ?? "",
         emailTemplates: next.emailTemplates ?? {},
         defaultMonthlySalesQuota: Math.max(0, Number(next.defaultMonthlySalesQuota) || 0),
-      });
+        invoiceContractTypes: next.invoiceContractTypes ?? [],
+      }));
       const syncOpenDocumentTerms = async () => {
         const previousEstimates = bookRef.current.estimates;
         const previousInvoices = bookRef.current.invoices;
@@ -16080,6 +16171,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         default_estimate_terms: settings.defaultEstimateTerms,
         default_invoice_terms: settings.defaultInvoiceTerms,
         contract_types: (settings.contractTypes ?? []) as unknown as Json,
+        invoice_contract_types: (settings.invoiceContractTypes ?? []) as unknown as Json,
         minimum_margin_percent: settings.minimumMarginPercent,
         default_email_signature: settings.defaultEmailSignature ?? "",
         email_templates: (settings.emailTemplates ?? {}) as Json,
@@ -16118,6 +16210,19 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         data = retry.data;
         error = retry.error;
         if (!error) toast.message(missingDocumentTermsMessage());
+      }
+      if (error && isMissingInvoiceContractTypes(error)) {
+        const { invoice_contract_types: _invoiceContractTypes, ...rest } = attempted;
+        attempted = rest;
+        const retry = await supabase
+          .from("companies")
+          .update(rest as typeof payload)
+          .eq("id", user.companyId)
+          .select("*")
+          .single();
+        data = retry.data;
+        error = retry.error;
+        if (!error) toast.message(missingInvoiceContractTypesMessage());
       }
       if (error && isMissingCompanyContractTypes(error)) {
         const { contract_types: _contractTypes, ...rest } = attempted;
@@ -16291,6 +16396,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           mapped.contractTypes && mapped.contractTypes.length > 0
             ? mapped.contractTypes
             : settings.contractTypes,
+        invoiceContractTypes:
+          mapped.invoiceContractTypes && mapped.invoiceContractTypes.length > 0
+            ? mapped.invoiceContractTypes
+            : settings.invoiceContractTypes,
         minimumMarginPercent: mapped.minimumMarginPercent ?? settings.minimumMarginPercent,
         emailTemplates:
           mapped.emailTemplates && Object.keys(mapped.emailTemplates).length
