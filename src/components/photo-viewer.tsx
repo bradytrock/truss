@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { PhotoAnnotateEditor } from "@/components/photo-annotate-editor";
+import { PhotoAnalysisNote } from "@/components/photo-analysis-controls";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
@@ -374,6 +375,14 @@ function PhotoViewerFrame({
               </div>
             </div>
 
+            <PhotoAnalysisNote
+              photoId={photo.id}
+              canManage={canManage}
+              onApplyNotes={(next) => {
+                setNotes(next);
+                void commit({ notes: next });
+              }}
+            />
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">Notes</p>
               <Textarea

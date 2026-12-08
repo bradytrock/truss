@@ -145,6 +145,7 @@ function captionLines(
 ) {
   const lines: string[] = [];
   if (page.showCaptions && item.caption.trim()) lines.push(item.caption.trim());
+  if (photo?.notes?.trim()) lines.push(photo.notes.trim());
   const meta: string[] = [];
   if (page.showCategory && photo) meta.push(PHOTO_CATEGORY_LABELS[photo.category]);
   if (page.showTakenAt && photo?.takenAt) meta.push(formatDate(photo.takenAt));

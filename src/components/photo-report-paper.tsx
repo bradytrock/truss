@@ -120,6 +120,9 @@ export function PhotoReportPaper({
                 ) : (
                   <p className="mt-1 text-[10px] text-primary italic">Caption missing</p>
                 )}
+                {photo?.notes?.trim() ? (
+                  <p className="line-clamp-3 text-[9px] leading-snug text-neutral-600">{photo.notes.trim()}</p>
+                ) : null}
                 {tags ? (
                   <p className="text-[8px] font-semibold tracking-[0.12em] text-neutral-500 uppercase">{tags}</p>
                 ) : null}

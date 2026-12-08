@@ -91,6 +91,7 @@ const GROUPS: NavGroup[] = [
     label: "Sales",
     items: [
       { href: "/settings/price-book", label: "Price book", icon: Tag, admin: true, accounting: false, automations: false },
+      { href: "/settings/scope-rules", label: "Scope rules", icon: FileText, admin: true, accounting: false, automations: false },
       { href: "/settings/documents", label: "Documents & margin", icon: FileText, admin: true, accounting: false, automations: false },
     ],
   },
@@ -125,6 +126,7 @@ const CRUMBS: Array<[string, string]> = [
   ["/settings/calling", "Phone & texting"],
   ["/settings/photon", "Phone & texting"],
   ["/settings/price-book", "Price book"],
+  ["/settings/scope-rules", "Scope rules"],
   ["/settings/documents", "Documents & margin"],
   ["/settings/files", "File directory"],
   ["/settings/integrations", "Integrations"],

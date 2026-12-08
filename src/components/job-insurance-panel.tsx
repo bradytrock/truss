@@ -18,6 +18,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/page-chrome";
 import { JobInsuranceScopeSection, SupplementLinesEditor } from "@/components/job-insurance-scope";
+import { ScopeReviewPanel } from "@/components/scope-review-panel";
 import { cn } from "@/lib/utils";
 import { useCrm } from "@/lib/crm-store";
 import { formatCurrencyFull } from "@/lib/format";
@@ -32,6 +33,7 @@ import {
   CLAIM_STATUSES,
   SUPPLEMENT_STATUS_LABELS,
   SUPPLEMENT_STATUSES,
+  applyLineTotalsToClaim,
   claimTotals,
   emptyJobInsurance,
   stampSupplementDates,
@@ -296,6 +298,17 @@ function ClaimEditor({
       </section>
 
       <JobInsuranceScopeSection draft={draft} readOnly={readOnly} patch={patch} />
+
+      <ScopeReviewPanel
+        job={job}
+        claim={draft}
+        readOnly={readOnly}
+        onApplyLines={(lines) => {
+          const kept = draft.lineItems.filter((line) => line.supplementId);
+          const next = applyLineTotalsToClaim({ ...draft, lineItems: [...lines, ...kept] });
+          void persist(next);
+        }}
+      />
 
       <section className="space-y-4 rounded-[12px] border bg-card p-4">
         <div>

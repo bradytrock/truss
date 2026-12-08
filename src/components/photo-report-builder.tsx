@@ -36,6 +36,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { queuePhotoAnalysis } from "@/components/photo-analysis-controls";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -502,13 +503,14 @@ export function PhotoReportBuilder({
     setUploading(true);
     try {
       for (const file of files) {
-        await crm.addJobPhoto({
+        const photo = await crm.addJobPhoto({
           jobId: job.id,
           caption: "",
           category: "progress",
           takenAt: new Date().toISOString(),
           file,
         });
+        if (photo) queuePhotoAnalysis(photo.jobId, [photo.id]);
       }
     } finally {
       setUploading(false);

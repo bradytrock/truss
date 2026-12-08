@@ -114,6 +114,9 @@ export default function InsurancePage() {
         description="Every carrier claim on the book — scope lines, open supplements, depreciation still held, and what is left after the deductible."
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <Link href="/insurance/analytics" className="self-center text-sm font-medium text-primary hover:underline">
+              Scope analytics
+            </Link>
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
