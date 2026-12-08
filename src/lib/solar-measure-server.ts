@@ -22,6 +22,7 @@ import {
   priceRangeForRoof,
   SATELLITE_DISCLAIMER,
   slimBuildingInsights,
+  solarMeasurementIsCurrent,
   versionNote,
   type DerivedRoof,
   type GeoBounds,
@@ -137,6 +138,14 @@ function isSource(value: string): value is MeasurementSource {
 function isFresh(iso: string) {
   const at = Date.parse(iso);
   return Number.isFinite(at) && Date.now() - at < FRESH_MS;
+}
+
+function cacheIsUsable(row: CacheRow) {
+  if (!isFresh(row.fetched_at)) return false;
+  if (row.not_found) return true;
+  const derived = asRecord(row.derived);
+  const version = typeof derived.calcVersion === "number" ? derived.calcVersion : 0;
+  return solarMeasurementIsCurrent({ calcVersion: version });
 }
 
 function stripKey(text: string, key: string) {
@@ -454,7 +463,7 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
           fetchBuffer(dsmUrl, key),
         ]);
         if (rgb && mask && dsm) {
-          const grid = await gridFromSolarLayers({ rgb, mask, dsm });
+          const grid = await gridFromSolarLayers({ rgb, mask, dsm, center });
           if (grid) {
             image = { bytes: grid.png, contentType: "image/png", width: grid.bounds.width, height: grid.bounds.height };
             const pinned = derivePinnedRoof({
@@ -1058,7 +1067,7 @@ export async function completeSatelliteMeasurement(input: { supabase: Client; co
     let imagePath = "";
     let imageWidth = 0;
     let imageHeight = 0;
-    if (cached.row && isFresh(cached.row.fetched_at)) {
+    if (cached.row && cacheIsUsable(cached.row)) {
       if (cached.row.not_found || !asRecord(cached.row.derived).totalSquares) {
         measured.push({
           ...pin,
@@ -1292,7 +1301,7 @@ export async function quoteRoofAtAddress(input: {
   const cached = await readCache(input.supabase, input.companyId, keyName, lat as number, lng as number);
   let roof: DerivedRoof | null = null;
   let cachedHit = false;
-  if (cached.row && isFresh(cached.row.fetched_at)) {
+  if (cached.row && cacheIsUsable(cached.row)) {
     cachedHit = true;
     if (cached.row.not_found) {
       return { ok: false as const, status: 404, error: cached.row.error || "No building within about 50 meters of this address." };

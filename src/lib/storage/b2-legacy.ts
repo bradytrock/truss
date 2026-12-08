@@ -112,10 +112,7 @@ export async function uploadToB2(input: {
   const client = getB2Client();
   const { bucket } = b2Config();
   const key = storageObjectKey(input.companyId, input.kind, input.path);
-  const body =
-    input.body instanceof Buffer
-      ? new Uint8Array(input.body.buffer, input.body.byteOffset, input.body.byteLength)
-      : input.body;
+  const body = Uint8Array.from(input.body);
 
   await client.send(
     new PutObjectCommand({

@@ -29,6 +29,12 @@ const M_PER_DEG_LAT = 111_320;
 const FT_PER_M = 3.280839895;
 const SQFT_PER_M2 = 10.76391041671;
 
+/**
+ * Bump when square-count or imagery-alignment math changes.
+ * Cached lookups without this version are fetched again.
+ */
+export const SOLAR_MEASURE_VERSION = 2;
+
 export type LatLng = { lat: number; lng: number };
 
 export type SolarSegment = {
@@ -136,6 +142,13 @@ export type DerivedRoof = {
   disclaimer: string;
   outline: RoofDiagram["outline"];
   planeFit: number;
+  /** Which square-count formula produced this result. Missing means the first formula. */
+  calcVersion: number;
+  /**
+   * The building-ground / whole-roof-ground factor already applied to segment
+   * area. 1 means no extra roof. Do not multiply squares by this again.
+   */
+  areaScale: number;
 };
 
 export type EdgeLengths = {
@@ -197,6 +210,23 @@ export function sqFtFromSquares(squares: number) {
 export function bundlesForSquares(squares: number) {
   if (!Number.isFinite(squares) || squares <= 0) return 0;
   return Math.round(squares * 3);
+}
+
+export function solarMeasurementIsCurrent(roof: { calcVersion?: number } | null | undefined) {
+  return (roof?.calcVersion ?? 0) === SOLAR_MEASURE_VERSION;
+}
+
+/** True when the newest saved satellite result used an older square-count formula. */
+export function satelliteResultIsStale(
+  views: Array<{ source: string; status: string; adjusted: boolean; roof: { calcVersion?: number } | null }>,
+) {
+  const satellite = views.filter((view) => view.source === "satellite_ai");
+  if (satellite.some((view) => view.status === "pending")) return false;
+  const newest = satellite[satellite.length - 1];
+  if (!newest || newest.status === "failed") return false;
+  const ready = [...satellite].reverse().find((view) => view.status === "ready");
+  if (!ready || ready.adjusted) return false;
+  return !solarMeasurementIsCurrent(ready.roof);
 }
 
 export function orderFromWaste(squares: number, wastePercent: number) {
@@ -261,14 +291,41 @@ export function roofTypeLabel(input: {
   return "Complex";
 }
 
+/**
+ * Story bands are eave height above the ground (about one story under 5.2m,
+ * two under 8.2m). Solar's `planeHeightAtCenterMeters` is meters above sea
+ * level. A lowest plane above 30m is still an elevation, not a tower, so it
+ * cannot be read as a story count.
+ */
 export function storiesFromHeights(heightsMeters: number[]) {
-  const heights = heightsMeters.filter((value) => Number.isFinite(value) && value > 1);
+  const heights = heightsMeters.filter((value) => Number.isFinite(value) && value > 0);
   if (!heights.length) return 1;
   const sorted = [...heights].sort((a, b) => a - b);
+  const low = sorted[0] ?? 0;
+  if (low > 30) return 1;
   const mid = sorted[Math.floor(sorted.length / 2)] ?? 0;
   if (mid < 5.2) return 1;
   if (mid < 8.2) return 2;
   return 3;
+}
+
+/** 20th percentile of DSM samples off the building, in meters above sea level. */
+export function groundElevationMeters(dsm: Float32Array, mask: Uint8Array) {
+  const samples: number[] = [];
+  const step = Math.max(1, Math.floor(mask.length / 4000));
+  for (let index = 0; index < mask.length; index += step) {
+    if ((mask[index] ?? 0) > 0) continue;
+    const height = dsm[index] ?? Number.NaN;
+    if (Number.isFinite(height) && height > -50 && height < 9000) samples.push(height);
+  }
+  if (samples.length < 8) return null;
+  samples.sort((a, b) => a - b);
+  return samples[Math.floor(samples.length * 0.2)] ?? null;
+}
+
+export function heightsAboveGround(planeHeights: number[], ground: number | null) {
+  if (ground == null || !Number.isFinite(ground)) return planeHeights;
+  return planeHeights.map((height) => (Number.isFinite(height) ? height - ground : height));
 }
 
 export function wasteReason(input: { roofType: string; facets: number; valleysLf: number }) {
@@ -742,12 +799,70 @@ function metersToFeet(meters: number) {
 export type GeoBounds = { west: number; south: number; east: number; north: number; width: number; height: number };
 
 export function projectLatLng(lat: number, lng: number, bounds: GeoBounds): DiagramPoint {
-  const width = Math.max(1e-12, bounds.east - bounds.west);
-  const height = Math.max(1e-12, bounds.north - bounds.south);
+  const spanX = bounds.east - bounds.west;
+  const spanY = bounds.north - bounds.south;
+  if (!Number.isFinite(spanX) || !Number.isFinite(spanY) || Math.abs(spanX) < 1e-12 || Math.abs(spanY) < 1e-12) {
+    return { x: bounds.width / 2, y: bounds.height / 2 };
+  }
   return {
-    x: ((lng - bounds.west) / width) * bounds.width,
-    y: ((bounds.north - lat) / height) * bounds.height,
+    x: ((lng - bounds.west) / spanX) * bounds.width,
+    y: ((bounds.north - lat) / spanY) * bounds.height,
   };
+}
+
+/** A roof photo is a few hundred meters, so a real geographic box is a small lat/lng span. */
+export function boundsAreGeographic(
+  bounds: Pick<GeoBounds, "west" | "south" | "east" | "north">,
+  center?: LatLng | null,
+) {
+  const west = Math.min(bounds.west, bounds.east);
+  const east = Math.max(bounds.west, bounds.east);
+  const south = Math.min(bounds.south, bounds.north);
+  const north = Math.max(bounds.south, bounds.north);
+  if (![west, east, south, north].every((value) => Number.isFinite(value))) return false;
+  if (west < -180 || east > 180 || south < -90 || north > 90) return false;
+  const spanX = east - west;
+  const spanY = north - south;
+  if (spanX < 1e-7 || spanY < 1e-7 || spanX > 0.05 || spanY > 0.05) return false;
+  if (center) {
+    if (center.lng < west - spanX || center.lng > east + spanX || center.lat < south - spanY || center.lat > north + spanY) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** North-up frame centered on the building when the GeoTIFF box is not longitude/latitude. */
+export function frameBounds(center: LatLng, width: number, height: number, metersPerPixel: number): GeoBounds {
+  const mpp = Number.isFinite(metersPerPixel) && metersPerPixel > 0 ? metersPerPixel : 0.25;
+  const halfE = (Math.max(1, width) * mpp) / 2;
+  const halfN = (Math.max(1, height) * mpp) / 2;
+  const cos = Math.cos((center.lat * Math.PI) / 180);
+  const dLat = halfN / M_PER_DEG_LAT;
+  const dLng = halfE / (M_PER_DEG_LAT * Math.max(0.2, cos));
+  return {
+    west: center.lng - dLng,
+    east: center.lng + dLng,
+    south: center.lat - dLat,
+    north: center.lat + dLat,
+    width,
+    height,
+  };
+}
+
+export function usableGeoBounds(bounds: GeoBounds, center: LatLng | null, metersPerPixel: number): GeoBounds {
+  if (boundsAreGeographic(bounds, center)) {
+    return {
+      west: Math.min(bounds.west, bounds.east),
+      east: Math.max(bounds.west, bounds.east),
+      south: Math.min(bounds.south, bounds.north),
+      north: Math.max(bounds.south, bounds.north),
+      width: bounds.width,
+      height: bounds.height,
+    };
+  }
+  if (center) return frameBounds(center, bounds.width, bounds.height, metersPerPixel);
+  return bounds;
 }
 
 function fitProjector(points: Enu[], size = 640, pad = 48) {
@@ -957,6 +1072,8 @@ function assembleDerived(input: {
     disclaimer: SATELLITE_DISCLAIMER,
     outline: input.outline,
     planeFit: input.planeFit,
+    calcVersion: SOLAR_MEASURE_VERSION,
+    areaScale: coverageScale > 0 ? coverageScale : 1,
   };
 }
 
@@ -1951,6 +2068,11 @@ export function deriveWithRaster(input: {
     }
   }
   const segments = scaleSegmentsForCoverage(chosen, scale);
+  const ground = grid.dsm ? groundElevationMeters(grid.dsm, grid.mask) : null;
+  const heights = heightsAboveGround(
+    segments.map((segment) => segment.planeHeightMeters),
+    ground,
+  );
   const planes: RasterPlane[] = [];
   segments.forEach((segment, index) => {
     const pixel = projectLatLng(segment.center.lat, segment.center.lng, input.bounds);
@@ -2014,10 +2136,10 @@ export function deriveWithRaster(input: {
     edges: sane && traced.edges.length ? traced.edges : fallback.diagram.edges,
   };
   return assembleDerived({
-    planes: segments.map((segment) => ({
+    planes: segments.map((segment, index) => ({
       rise: pitchRiseFromDegrees(segment.pitchDegrees),
       sqFt: slopedSqFtFromMeters(segment.areaMeters2),
-      height: segment.planeHeightMeters,
+      height: heights[index] ?? segment.planeHeightMeters,
     })),
     lengths,
     imageryDate: input.imageryDate,
@@ -2207,6 +2329,8 @@ export function measurementFromDrawing(drawing: RoofDrawing, width: number, heig
     disclaimer: "In-house trace. Confirm the scale before you quote.",
     outline: "trace",
     planeFit: 1,
+    calcVersion: 0,
+    areaScale: 1,
   };
 }
 
@@ -2342,6 +2466,8 @@ export function derivedFromLengths(input: {
     disclaimer: input.disclaimer,
     outline: "none",
     planeFit: 1,
+    calcVersion: 0,
+    areaScale: 1,
   };
 }
 

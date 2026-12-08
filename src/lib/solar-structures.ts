@@ -11,6 +11,8 @@ import {
   round1,
   round2,
   snapWasteChoice,
+  SOLAR_MEASURE_VERSION,
+  solarMeasurementIsCurrent,
   squaresFromSqFt,
   type DerivedRoof,
   type LatLng,
@@ -248,6 +250,8 @@ export function aggregateStructureRoofs(
     const only = included[0]!.roof!;
     return {
       ...only,
+      calcVersion: only.calcVersion ?? 0,
+      areaScale: only.areaScale ?? 1,
       confidenceNotes: [
         ...only.confidenceNotes,
         ...(items.length > 1
@@ -340,6 +344,7 @@ export function aggregateStructureRoofs(
     (item.roof?.totalSquares ?? 0) > (best.roof?.totalSquares ?? 0) ? item : best,
   );
   roofType = included.length > 1 ? "Multi-structure" : largest.roof?.roofType || roofType;
+  const calcVersion = included.every((item) => solarMeasurementIsCurrent(item.roof)) ? SOLAR_MEASURE_VERSION : 0;
 
   return {
     totalSquares: round2(totalSquares),
@@ -384,6 +389,9 @@ export function aggregateStructureRoofs(
     disclaimer: largest.roof?.disclaimer || "",
     outline,
     planeFit: included.length ? planeFit / included.length : 0,
+    // Each structure was already scaled by its own building/whole-roof ratio.
+    calcVersion,
+    areaScale: 1,
   };
 }
 
