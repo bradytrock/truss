@@ -7,6 +7,7 @@ export const SYSTEM_EMAIL_KINDS = [
   "estimate_opened",
   "task_reminder",
   "file_mention",
+  "activity_mention",
   "stripe_revoke",
   "automation",
 ] as const;
@@ -89,6 +90,12 @@ export const SYSTEM_EMAIL_CATALOG: Array<{
     tokens: ["name", "company", "author", "file", "job", "code"],
   },
   {
+    kind: "activity_mention",
+    label: "Activity mention",
+    description: "Emailed when someone @mentions a teammate on a job, lead, or client activity note.",
+    tokens: ["name", "company", "author", "record", "job", "code"],
+  },
+  {
     kind: "stripe_revoke",
     label: "Stripe removal",
     description: "Emailed to company admins before Stripe keys are removed.",
@@ -153,6 +160,12 @@ export const SYSTEM_EMAIL_DEFAULTS: Record<SystemEmailKind, SystemEmailDraft> = 
     headline: "Hi, {{name}}",
     message: "{{author}} has left a comment on a file for you.",
     button: "View file & reply →",
+  },
+  activity_mention: {
+    subject: "{{author}} mentioned you on {{record}}",
+    headline: "Hi, {{name}}",
+    message: "{{author}} tagged you on an activity note.",
+    button: "View activity →",
   },
   stripe_revoke: {
     subject: "{{company}} Stripe keys will be removed in 24 hours",

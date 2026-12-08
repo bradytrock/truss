@@ -16,6 +16,7 @@ import { localYmd } from "@/lib/format";
 import { qbQueue } from "@/lib/job-financials";
 import { actionableJobCodeReviews } from "@/lib/job-code";
 import { jobRecordHref } from "@/lib/job-record";
+import { activityMentionNotices } from "@/lib/activity-mentions";
 import { itemTitle, jobDocumentHref, pmReviewNotices } from "@/lib/qb-review";
 import { allowsNotification } from "@/lib/notification-prefs";
 import { useSavedNotificationPrefs } from "@/lib/notification-prefs-client";
@@ -46,6 +47,19 @@ export default function HomePage() {
       return allowsNotification(notificationPrefs, kind, "in_app");
     });
   }, [crm.effectiveStaff, crm.expenses, crm.invoices, crm.jobs, crm.payments, crm.qbReviewComments, crm.staff, notificationPrefs]);
+
+  const mentionNotices = useMemo(() => {
+    const staff = crm.effectiveStaff;
+    if (!staff) return [];
+    if (notificationPrefs && !allowsNotification(notificationPrefs, "activity_mention", "in_app")) return [];
+    return activityMentionNotices({
+      staff,
+      roster: crm.staff,
+      activities: crm.activities,
+      jobs: crm.jobs,
+      opportunities: crm.opportunities,
+    });
+  }, [crm.activities, crm.effectiveStaff, crm.jobs, crm.opportunities, crm.staff, notificationPrefs]);
 
   const returningNotices = useMemo(() => {
     const notices = actionableReturningClientNotices(crm.returningClientLeads, crm.effectiveStaff);
@@ -107,14 +121,22 @@ export default function HomePage() {
             paymentCount: qb.paymentCount,
           }
         : null,
-      accounting: canViewProjectFinancials(viewer?.role)
-        ? reviewNotices.map((notice) => ({
-            id: `${notice.item.kind}-${notice.item.id}`,
-            title: itemTitle(notice.item),
-            detail: `${notice.reason === "tagged" ? "You were tagged." : "Sent back for a change."} ${notice.preview}`,
-            href: jobDocumentHref(notice.jobId, notice.item.kind, notice.item.id),
-          }))
-        : [],
+      accounting: [
+        ...(canViewProjectFinancials(viewer?.role)
+          ? reviewNotices.map((notice) => ({
+              id: `${notice.item.kind}-${notice.item.id}`,
+              title: itemTitle(notice.item),
+              detail: `${notice.reason === "tagged" ? "You were tagged." : "Sent back for a change."} ${notice.preview}`,
+              href: jobDocumentHref(notice.jobId, notice.item.kind, notice.item.id),
+            }))
+          : []),
+        ...mentionNotices.map((notice) => ({
+          id: `activity-${notice.activity.id}`,
+          title: notice.title,
+          detail: `You were tagged. ${notice.preview}`,
+          href: notice.href,
+        })),
+      ],
       returning: returningNotices.map((notice) => {
         const opportunity = crm.getOpportunity(notice.opportunityId);
         const job = notice.jobId ? crm.getJob(notice.jobId) : undefined;
@@ -131,7 +153,7 @@ export default function HomePage() {
         ? { id: viewer.id, name: viewer.name }
         : { id: crm.user.staffId, name: crm.user.name },
     });
-  }, [crm, jobCodeReviews, returningNotices, reviewNotices]);
+  }, [crm, jobCodeReviews, mentionNotices, returningNotices, reviewNotices]);
 
   const activity = useMemo(
     () =>

@@ -1,4 +1,10 @@
 import { localDayInRange } from "@/lib/format";
+import {
+  activeMentionQuery,
+  insertMention,
+  mentionCandidates,
+  parseMentionedStaff,
+} from "@/lib/mentions";
 import { invoiceTotal } from "@/lib/money";
 import { namesMatch } from "@/lib/seats";
 import type {
@@ -12,6 +18,8 @@ import type {
   QbSyncStatus,
   StaffMember,
 } from "@/lib/types";
+
+export { activeMentionQuery, insertMention, mentionCandidates, parseMentionedStaff };
 
 export type QbReviewItem =
   | { kind: "invoice"; id: string; invoice: Invoice }
@@ -221,46 +229,6 @@ export function isReceiptPdf(url: string) {
   return /^data:application\/pdf/i.test(url) || /\.pdf(\?|$)/i.test(url);
 }
 
-export function activeMentionQuery(body: string) {
-  const match = /(?:^|\s)@([^\n@]*)$/.exec(body);
-  if (!match) return null;
-  return match[1] ?? "";
-}
-
-export function mentionCandidates(staff: StaffMember[], query: string) {
-  const needle = query.trim().toLowerCase();
-  return staff
-    .filter((member) => !member.locked)
-    .filter((member) => {
-      if (!needle) return true;
-      return (
-        member.name.toLowerCase().includes(needle) ||
-        member.initials.toLowerCase().includes(needle) ||
-        member.title.toLowerCase().includes(needle)
-      );
-    })
-    .slice(0, 8);
-}
-
-export function insertMention(body: string, name: string) {
-  return body.replace(/(?:^|\s)@([^\n@]*)$/, (chunk) => {
-    const prefix = /^\s/.test(chunk) ? chunk[0] : "";
-    return `${prefix}@${name} `;
-  });
-}
-
-export function parseMentionedStaff(body: string, staff: StaffMember[]) {
-  const named = [...staff]
-    .filter((member) => !member.locked && member.name.trim())
-    .sort((a, b) => b.name.length - a.name.length);
-  const found = new Map<string, StaffMember>();
-  for (const member of named) {
-    const pattern = new RegExp(`@${escapeRegExp(member.name)}\\b`, "i");
-    if (pattern.test(body)) found.set(member.id, member);
-  }
-  return [...found.values()];
-}
-
 export function commentMentionedStaff(comment: QbReviewComment, staff: StaffMember[]) {
   const byId = staff.filter((member) => comment.mentionedStaffIds.includes(member.id));
   if (byId.length > 0) return byId;
@@ -348,8 +316,4 @@ export function jobFinancialDocs(jobId: string, book: { invoices: Invoice[]; exp
     ...payments.map((payment) => ({ kind: "payment" as const, id: payment.id, payment })),
   ];
   return items.sort((a, b) => itemTitle(a).localeCompare(itemTitle(b)));
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

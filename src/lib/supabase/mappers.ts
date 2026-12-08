@@ -496,6 +496,10 @@ export function mapJob(row: JobRow): Job {
 }
 
 export function mapActivity(row: ActivityRow): Activity {
+  const mentioned =
+    "mentioned_staff_ids" in row && Array.isArray(row.mentioned_staff_ids)
+      ? row.mentioned_staff_ids.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : [];
   return {
     id: row.id,
     entityType: row.entity_type,
@@ -504,6 +508,8 @@ export function mapActivity(row: ActivityRow): Activity {
     body: row.body,
     createdAt: row.created_at,
     author: row.author,
+    authorStaffId: "author_staff_id" in row ? row.author_staff_id ?? null : null,
+    mentionedStaffIds: mentioned,
   };
 }
 

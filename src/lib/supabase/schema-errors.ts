@@ -900,6 +900,7 @@ export const QBWC_CUSTOMER_ALIAS_SQL = "supabase/migrations/20260825250000_qbwc_
 export const QBWC_VENDORS_SQL = "supabase/migrations/20260825260000_qb_vendors.sql";
 export const QB_REVIEW_SQL = "supabase/migrations/20260825270000_qb_review.sql";
 export const QB_REVIEW_MENTIONS_SQL = "supabase/migrations/20260827010000_qb_review_mentions.sql";
+export const ACTIVITY_MENTIONS_SQL = "supabase/migrations/20261208190000_activity_mentions.sql";
 export const QBWC_EXPENSE_JOB_SQL = "supabase/migrations/20260827020000_qbwc_expense_job.sql";
 export const QBWC_JOB_BILL_SQL = "supabase/migrations/20260930120000_qbwc_job_bill_chart_accounts.sql";
 export const EXPENSE_CATEGORIES_SQL = "supabase/migrations/20261022160000_expense_category_accounts.sql";
@@ -946,6 +947,16 @@ export function isMissingQbReviewMentions(error: { message?: string; code?: stri
 
 export function missingQbReviewMentionsMessage() {
   return `Tagged in this browser. Run ${QB_REVIEW_MENTIONS_SQL} in the SQL editor so @mentions on review comments persist.`;
+}
+
+export function isMissingActivityMentions(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  return message.includes("mentioned_staff_ids") || message.includes("author_staff_id");
+}
+
+export function missingActivityMentionsMessage() {
+  return `Tagged in this browser. Run ${ACTIVITY_MENTIONS_SQL} in the SQL editor so @mentions on activity notes persist.`;
 }
 
 export function isMissingQbwcPgcrypto(error: { message?: string; code?: string } | null | undefined) {

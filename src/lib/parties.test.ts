@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import {
   canAddSecondHomeowner,
+  coOwnerContact,
   customerContactDetails,
   isCompanyCustomerName,
   isJobHomeowner,
+  jobHomeownersForEstimate,
   relatedContactIdsWithHomeowner,
   resolveCustomerName,
   secondHomeownerDraft,
+  shareContactsForEstimate,
+  shareContactsForInvoice,
 } from "./parties.ts";
-import type { Contact, Job } from "./types.ts";
+import type { Contact, Estimate, Invoice, Job } from "./types.ts";
 
 function contact(partial: Partial<Contact> & Pick<Contact, "id" | "name">): Contact {
   return {
@@ -167,6 +171,68 @@ assert.equal(
     },
   ),
   "Maple Street Holdings LLC",
+);
+
+// MFS-6: a related homeowner with a company link and a blank title still co-signs.
+const jenn = contact({
+  id: "jenn",
+  name: "Jenn Whitby",
+  title: "",
+  email: "jenn@home.test",
+  phone: "9405550100",
+  clientId: "household",
+});
+const arrowwood = job({
+  id: "j-arrowwood",
+  primaryContactId: dana.id,
+  relatedContactIds: [jenn.id, manager.id],
+});
+assert.equal(coOwnerContact(arrowwood, [dana, jenn, manager], dana.id)?.id, jenn.id);
+assert.deepEqual(jobHomeownersForEstimate(arrowwood, [dana, jenn, manager]), {
+  contactId: dana.id,
+  secondContactId: jenn.id,
+});
+assert.equal(canAddSecondHomeowner(arrowwood, [dana, jenn, manager]), false);
+
+const estimate = {
+  id: "est-1",
+  jobId: arrowwood.id,
+  contactId: dana.id,
+  secondContactId: null,
+  shareToken: "primary-token",
+  secondShareToken: "",
+} as Estimate;
+const shareBook = {
+  clients: [],
+  contacts: [dana, jenn, manager],
+  jobs: [arrowwood],
+  opportunities: [],
+  estimates: [estimate],
+};
+assert.deepEqual(
+  shareContactsForEstimate(estimate, shareBook).map((person) => person.id),
+  [dana.id, jenn.id],
+);
+
+const invoice = {
+  id: "inv-1",
+  jobId: arrowwood.id,
+  clientId: null,
+  estimateId: estimate.id,
+} as Invoice;
+assert.deepEqual(
+  shareContactsForInvoice(invoice, shareBook).map((person) => person.id),
+  [dana.id, jenn.id],
+);
+
+// Property managers stay off the signer list even when they sit on the job.
+assert.equal(
+  coOwnerContact(
+    job({ id: "j-pm", primaryContactId: dana.id, relatedContactIds: [manager.id] }),
+    [dana, manager],
+    dana.id,
+  ),
+  null,
 );
 
 console.log("parties.test.ts ok");
