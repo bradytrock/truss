@@ -294,10 +294,16 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
     return { ok: false, code: "no_coverage", error: "Solar has this location, but no roof planes were returned." };
   }
   const center = parsed.center ?? { lat, lng };
+  const coverage = {
+    wholeRoof: parsed.wholeRoof,
+    building: parsed.building,
+    coverageScale: parsed.coverageScale,
+  };
   let roof = deriveFromSegments(parsed.segments, {
     imageryDate: parsed.imageryDate,
     imageryQuality: parsed.imageryQuality,
     outline: "bbox",
+    ...coverage,
   });
   let image: SolarImage | null = null;
   const layersUrl = new URL("https://solar.googleapis.com/v1/dataLayers:get");
@@ -331,12 +337,14 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
               imageryDate: parsed.imageryDate,
               imageryQuality: parsed.imageryQuality,
               bounds: grid.bounds,
+              ...coverage,
             });
             roof = traced ?? deriveFromSegments(parsed.segments, {
               imageryDate: parsed.imageryDate,
               imageryQuality: parsed.imageryQuality,
               bounds: grid.bounds,
               outline: "bbox",
+              ...coverage,
             });
           }
         }
@@ -355,6 +363,7 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
         imageryQuality: parsed.imageryQuality,
         bounds,
         outline: "bbox",
+        ...coverage,
       });
     }
   }

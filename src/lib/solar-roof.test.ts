@@ -15,8 +15,11 @@ import {
   pitchLabelFromDegrees,
   pitchRiseFromDegrees,
   priceRangeForRoof,
+  roofCoverageScale,
   roofTypeLabel,
+  scaleSegmentsForCoverage,
   scoreConfidence,
+  slimBuildingInsights,
   slopedSqFtFromMeters,
   snapWasteChoice,
   sourceBadge,
@@ -168,11 +171,42 @@ assert.equal(adjusted.stories, 2);
 assert.equal(adjusted.stepFlashingLf, 24);
 assert.ok(adjusted.suggestedSquares > gable.totalSquares);
 
+assert.equal(roofCoverageScale({}), 1);
+assert.equal(
+  roofCoverageScale({
+    wholeRoof: { areaMeters2: 100, groundAreaMeters2: 90 },
+    building: { areaMeters2: 100, groundAreaMeters2: 90 },
+  }),
+  1,
+);
+assert.equal(
+  roofCoverageScale({
+    wholeRoof: { areaMeters2: 100, groundAreaMeters2: 100 },
+    building: { areaMeters2: 120, groundAreaMeters2: 111.7 },
+  }),
+  1.117,
+);
+assert.equal(
+  roofCoverageScale({
+    wholeRoof: { areaMeters2: 100, groundAreaMeters2: 100 },
+    building: { areaMeters2: 200, groundAreaMeters2: 200 },
+  }),
+  1.5,
+);
+assert.ok(
+  Math.abs(
+    (scaleSegmentsForCoverage([{ areaMeters2: 100, groundAreaMeters2: 80 } as SolarSegment], 1.1)[0]
+      ?.areaMeters2 ?? 0) - 110,
+  ) < 1e-9,
+);
+
 const sample = {
   imageryDate: { year: 2022, month: 4, day: 6 },
   imageryQuality: "HIGH",
   center: { latitude: 37.44497, longitude: -122.13915 },
   solarPotential: {
+    wholeRoofStats: { areaMeters2: 761.8732, groundAreaMeters2: 745.95 },
+    buildingStats: { areaMeters2: 800, groundAreaMeters2: 820.545 },
     roofSegmentStats: [
       {
         pitchDegrees: 11.350553,
@@ -206,18 +240,47 @@ const parsed = parseBuildingInsights(sample);
 assert.equal(parsed.segments.length, 2);
 assert.equal(parsed.imageryDate, "2022-04-06");
 assert.equal(parsed.imageryQuality, "HIGH");
+assert.ok(parsed.wholeRoof);
+assert.ok(parsed.building);
+assert.ok(Math.abs(parsed.coverageScale - 820.545 / 745.95) < 1e-9);
 const fromSample = deriveFromSegments(parsed.segments, {
   imageryDate: parsed.imageryDate,
   imageryQuality: parsed.imageryQuality,
+  wholeRoof: parsed.wholeRoof,
+  building: parsed.building,
   now: new Date("2026-12-08T00:00:00Z"),
 });
-const expectedSqFt = slopedSqFtFromMeters(452.00052 + 309.87268);
+const expectedSqFt = slopedSqFtFromMeters((452.00052 + 309.87268) * parsed.coverageScale);
 assert.ok(Math.abs(fromSample.totalAreaSqFt - Math.round(expectedSqFt)) <= 1, `sqft ${fromSample.totalAreaSqFt}`);
 assert.ok(Math.abs(fromSample.totalSquares - squaresFromSqFt(expectedSqFt)) < 0.02);
 assert.equal(fromSample.predominantPitch, "2/12");
 assert.equal(fromSample.facets, 2);
 assert.ok(fromSample.eavesLf >= 0 && fromSample.ridgesLf >= 0);
+assert.ok(fromSample.confidenceNotes.some((note) => /outside segment coverage/i.test(note.text)));
 assert.equal(parseBuildingInsights({ solarPotential: { roofSegmentStats: [] } }).segments.length, 0);
+
+const slim = slimBuildingInsights(sample);
+assert.ok(slim.wholeRoofStats);
+assert.ok(slim.buildingStats);
+assert.equal(Array.isArray(slim.roofSegmentStats) && slim.roofSegmentStats.length, 2);
+const fromSlim = parseBuildingInsights(slim);
+assert.ok(Math.abs(fromSlim.coverageScale - parsed.coverageScale) < 1e-9);
+
+// MFS-8: Whitby 100 Falcon Ct — segment sum was 53.29 sq; actual ~59.55.
+// Pitch is already in Solar areaMeters2 (495.11 / 377.33 ≈ 10/12). The shortfall
+// is unsegmented roof covered by buildingStats ground area.
+const whitbySegArea = 495.114458;
+const whitbySegGround = 377.33;
+assert.ok(Math.abs(slopedSqFtFromMeters(whitbySegArea) - 5329) < 0.5);
+// 10/12 pitch factor ≈ 1.302; Solar areaMeters2 already includes tilt.
+assert.ok(Math.abs(whitbySegArea / whitbySegGround - 1.302) < 0.02);
+const whitbyScale = roofCoverageScale({
+  wholeRoof: { areaMeters2: whitbySegArea, groundAreaMeters2: whitbySegGround },
+  building: { areaMeters2: whitbySegArea * 1.117, groundAreaMeters2: whitbySegGround * 1.117 },
+});
+assert.ok(Math.abs(whitbyScale - 1.117) < 1e-9);
+const whitbySquares = squaresFromSqFt(slopedSqFtFromMeters(whitbySegArea * whitbyScale));
+assert.ok(Math.abs(whitbySquares - 59.52) < 0.05, `whitby ${whitbySquares}`);
 
 const width = 20;
 const height = 16;

@@ -1,8 +1,10 @@
 /**
  * Pure roof math for a satellite estimate.
- * Squares and pitch come from Solar API segment stats. Edge lengths come from
- * plane adjacency (azimuth + bounding boxes) or, when a DSM is available, from
- * the labeled surface. Nothing in this file calls the network.
+ * Squares and pitch come from Solar API segment stats, scaled by the
+ * buildingStats / wholeRoofStats ground-area ratio so unsegmented roof is
+ * included (Google's recommended whole-building estimate). Edge lengths come
+ * from plane adjacency (azimuth + bounding boxes) or, when a DSM is available,
+ * from the labeled surface. Nothing in this file calls the network.
  */
 
 import {
@@ -39,6 +41,39 @@ export type SolarSegment = {
   bbox: { sw: LatLng; ne: LatLng };
   planeHeightMeters: number;
 };
+
+/** Solar `SizeAndSunshineStats` used for whole-building coverage. */
+export type SolarAreaStats = {
+  areaMeters2: number;
+  groundAreaMeters2: number;
+};
+
+/**
+ * Google recommends scaling whole-roof area by buildingGround / wholeRoofGround
+ * so parts of the roof that never got a segment still count. Cap wild ratios.
+ */
+export function roofCoverageScale(input: {
+  wholeRoof?: SolarAreaStats | null;
+  building?: SolarAreaStats | null;
+}) {
+  const wholeGround = input.wholeRoof?.groundAreaMeters2 ?? 0;
+  const buildingGround = input.building?.groundAreaMeters2 ?? 0;
+  if (!(wholeGround > 0) || !(buildingGround > 0)) return 1;
+  const ratio = buildingGround / wholeGround;
+  if (!Number.isFinite(ratio) || ratio <= 1.005) return 1;
+  return Math.min(ratio, 1.5);
+}
+
+/** Scale segment areas (and matching ground areas) by the coverage factor. */
+export function scaleSegmentsForCoverage(segments: SolarSegment[], scale: number): SolarSegment[] {
+  const safe = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  if (Math.abs(safe - 1) < 0.001) return segments;
+  return segments.map((segment) => ({
+    ...segment,
+    areaMeters2: segment.areaMeters2 * safe,
+    groundAreaMeters2: segment.groundAreaMeters2 * safe,
+  }));
+}
 
 export type DiagramPoint = { x: number; y: number };
 
@@ -820,6 +855,7 @@ function assembleDerived(input: {
   diagram: RoofDiagram;
   outline: RoofDiagram["outline"];
   planeFit: number;
+  coverageScale?: number;
   now?: Date;
 }): DerivedRoof {
   const totalSqFt = round0(input.planes.reduce((sum, plane) => sum + plane.sqFt, 0));
@@ -858,6 +894,15 @@ function assembleDerived(input: {
     planeFit: input.planeFit,
     now: input.now,
   });
+  const coverageScale = Number.isFinite(input.coverageScale) ? (input.coverageScale as number) : 1;
+  const notes = [...confidence.notes];
+  if (coverageScale > 1.005) {
+    const pct = Math.round((coverageScale - 1) * 100);
+    notes.push({
+      tone: "good",
+      text: `Includes ~${pct}% roof outside segment coverage (building footprint)`,
+    });
+  }
   const drip = round1(input.lengths.eavesLf + input.lengths.rakesLf);
   return {
     totalSquares,
@@ -881,7 +926,7 @@ function assembleDerived(input: {
     roofType,
     confidence: confidence.confidence,
     confidenceScore: confidence.score,
-    confidenceNotes: confidence.notes,
+    confidenceNotes: notes,
     imageryDate: input.imageryDate,
     imageryQuality: input.imageryQuality,
     pitchBands: bands,
@@ -904,11 +949,19 @@ export function deriveFromSegments(
     bounds?: GeoBounds | null;
     outline?: RoofDiagram["outline"];
     planeFit?: number;
+    wholeRoof?: SolarAreaStats | null;
+    building?: SolarAreaStats | null;
+    coverageScale?: number;
     now?: Date;
   } = {},
 ): DerivedRoof {
-  const origin = segmentOrigin(segments);
-  const planes = segments
+  const coverageScale =
+    options.coverageScale != null && Number.isFinite(options.coverageScale)
+      ? Math.max(1, options.coverageScale)
+      : roofCoverageScale({ wholeRoof: options.wholeRoof, building: options.building });
+  const scaled = scaleSegmentsForCoverage(segments, coverageScale);
+  const origin = segmentOrigin(scaled);
+  const planes = scaled
     .map((segment, index) => fitPlane(segment, index, origin))
     .filter((plane): plane is Plane => plane != null && plane.areaMeters2 > 0);
   const lengths = edgeLengthsFromPlanes(planes);
@@ -934,6 +987,7 @@ export function deriveFromSegments(
     diagram,
     outline,
     planeFit: options.planeFit ?? (outline === "dsm" ? 1 : 0.6),
+    coverageScale,
     now: options.now,
   });
 }
@@ -953,15 +1007,39 @@ function segmentOrigin(segments: SolarSegment[]): LatLng {
   return { lat, lng };
 }
 
+function asAreaStats(value: unknown): SolarAreaStats | null {
+  const row = asRecord(value);
+  const area = asFinite(row.areaMeters2) ?? 0;
+  const ground = asFinite(row.groundAreaMeters2) ?? 0;
+  if (area <= 0 && ground <= 0) return null;
+  return { areaMeters2: Math.max(0, area), groundAreaMeters2: Math.max(0, ground) };
+}
+
 export function parseBuildingInsights(value: unknown): {
   segments: SolarSegment[];
   imageryDate: string | null;
   imageryQuality: string;
   center: LatLng | null;
+  wholeRoof: SolarAreaStats | null;
+  building: SolarAreaStats | null;
+  coverageScale: number;
 } {
   const row = asRecord(value);
   const potential = asRecord(row.solarPotential);
-  const rawSegments = Array.isArray(potential.roofSegmentStats) ? potential.roofSegmentStats : [];
+  // Cached slim rows store stats at the top level; live Solar puts them under solarPotential.
+  const wholeRoof =
+    asAreaStats(potential.wholeRoofStats) ??
+    asAreaStats(row.wholeRoofStats) ??
+    null;
+  const building =
+    asAreaStats(potential.buildingStats) ??
+    asAreaStats(row.buildingStats) ??
+    null;
+  const rawSegments = Array.isArray(potential.roofSegmentStats)
+    ? potential.roofSegmentStats
+    : Array.isArray(row.roofSegmentStats)
+      ? row.roofSegmentStats
+      : [];
   const segments: SolarSegment[] = [];
   for (const item of rawSegments) {
     const segment = asRecord(item);
@@ -989,6 +1067,9 @@ export function parseBuildingInsights(value: unknown): {
     imageryDate: imageryDateIso(asRecord(row.imageryDate)),
     imageryQuality: typeof row.imageryQuality === "string" ? row.imageryQuality : "",
     center,
+    wholeRoof,
+    building,
+    coverageScale: roofCoverageScale({ wholeRoof, building }),
   };
 }
 
@@ -999,6 +1080,8 @@ export function slimBuildingInsights(value: unknown) {
     imageryDate: asRecord(asRecord(value).imageryDate),
     imageryQuality: parsed.imageryQuality,
     center: parsed.center,
+    wholeRoofStats: parsed.wholeRoof,
+    buildingStats: parsed.building,
     roofSegmentStats: parsed.segments.map((segment) => ({
       pitchDegrees: segment.pitchDegrees,
       azimuthDegrees: segment.azimuthDegrees,
@@ -1300,10 +1383,18 @@ export function deriveWithRaster(input: {
   imageryDate: string | null;
   imageryQuality: string;
   bounds: GeoBounds;
+  wholeRoof?: SolarAreaStats | null;
+  building?: SolarAreaStats | null;
+  coverageScale?: number;
   now?: Date;
 }): DerivedRoof | null {
+  const coverageScale =
+    input.coverageScale != null && Number.isFinite(input.coverageScale)
+      ? Math.max(1, input.coverageScale)
+      : roofCoverageScale({ wholeRoof: input.wholeRoof, building: input.building });
+  const segments = scaleSegmentsForCoverage(input.segments, coverageScale);
   const planes: RasterPlane[] = [];
-  input.segments.forEach((segment, index) => {
+  segments.forEach((segment, index) => {
     const pixel = projectLatLng(segment.center.lat, segment.center.lng, input.bounds);
     if (pixel.x < -2 || pixel.y < -2 || pixel.x > input.bounds.width + 2 || pixel.y > input.bounds.height + 2) return;
     planes.push({
@@ -1324,6 +1415,7 @@ export function deriveWithRaster(input: {
     imageryQuality: input.imageryQuality,
     bounds: input.bounds,
     outline: "bbox",
+    coverageScale,
     now: input.now,
   });
   const rasterPerimeter =
@@ -1354,7 +1446,7 @@ export function deriveWithRaster(input: {
     edges: sane && traced.edges.length ? traced.edges : fallback.diagram.edges,
   };
   return assembleDerived({
-    planes: input.segments.map((segment) => ({
+    planes: segments.map((segment) => ({
       rise: pitchRiseFromDegrees(segment.pitchDegrees),
       sqFt: slopedSqFtFromMeters(segment.areaMeters2),
       height: segment.planeHeightMeters,
@@ -1365,6 +1457,7 @@ export function deriveWithRaster(input: {
     diagram,
     outline: diagram.outline,
     planeFit: traced.planeFit,
+    coverageScale,
     now: input.now,
   });
 }
