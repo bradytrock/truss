@@ -39605,3 +39605,580 @@ $$;
 
 revoke all on function public.attribute_lead_to_email_campaign(uuid, text, text, text, text) from public;
 grant execute on function public.attribute_lead_to_email_campaign(uuid, text, text, text, text) to authenticated;
+
+-- ========== 20261208010000_insurance_scope_review.sql ==========
+-- Insurance scope review: versioned carrier scopes, company rules, and supplement items.
+-- SCOPE_REVIEW_DOWNLOAD_ONLY: this feature never emails, texts, or sends to an adjuster or carrier.
+-- The only output is a PDF the user downloads. Do not add a send, queue, or Resend path here.
+
+create table if not exists public.company_scope_rules (
+  company_id uuid primary key references public.companies (id) on delete cascade,
+  rules jsonb not null default '[]'::jsonb,
+  photo_analysis_enabled boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.insurance_scope_versions (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  job_id uuid not null references public.jobs (id) on delete cascade,
+  version_number integer not null,
+  file_name text not null default '',
+  source text not null default 'pdf' check (source in ('pdf', 'csv', 'manual', 'ai')),
+  lines jsonb not null default '[]'::jsonb,
+  totals jsonb not null default '{}'::jsonb,
+  parsed_with text not null default '',
+  created_at timestamptz not null default now(),
+  constraint insurance_scope_versions_job_version unique (job_id, version_number)
+);
+
+create index if not exists insurance_scope_versions_company_idx
+  on public.insurance_scope_versions (company_id, job_id);
+
+create table if not exists public.insurance_scope_reviews (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  job_id uuid not null references public.jobs (id) on delete cascade,
+  version_id uuid not null references public.insurance_scope_versions (id) on delete cascade,
+  prior_version_id uuid references public.insurance_scope_versions (id) on delete set null,
+  measurements jsonb not null default '{}'::jsonb,
+  report_label text not null default '',
+  summary jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists insurance_scope_reviews_job_idx
+  on public.insurance_scope_reviews (company_id, job_id, created_at desc);
+
+create table if not exists public.insurance_supplement_items (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  job_id uuid not null references public.jobs (id) on delete cascade,
+  review_id uuid not null references public.insurance_scope_reviews (id) on delete cascade,
+  rule_key text not null,
+  line_type text not null default '',
+  code text not null default '',
+  description text not null default '',
+  unit text not null default '',
+  should_qty numeric not null default 0,
+  carrier_qty numeric not null default 0,
+  requested_qty numeric not null default 0,
+  approved_qty numeric not null default 0,
+  unit_price numeric,
+  price_source text not null default 'blank' check (price_source in ('carrier', 'company', 'blank')),
+  carrier_material text not null default '',
+  expected_material text not null default '',
+  flag text not null default 'missing' check (flag in ('missing', 'short', 'wrong_material', 'ok')),
+  included boolean not null default true,
+  status text not null default 'outstanding' check (status in ('outstanding', 'partial', 'approved', 'excluded')),
+  justification text not null default '',
+  justification_origin text not null default 'template' check (justification_origin in ('template', 'ai', 'edited')),
+  citation jsonb not null default '{}'::jsonb,
+  measurement_label text not null default '',
+  measurement_detail text not null default '',
+  photo_ids jsonb not null default '[]'::jsonb,
+  photo_match text not null default 'none' check (photo_match in ('suggested', 'confirmed', 'none')),
+  requested_amount numeric,
+  approved_amount numeric,
+  recovered_amount numeric not null default 0,
+  carrier text not null default '',
+  adjuster_name text not null default '',
+  rep_name text not null default '',
+  rep_id text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists insurance_supplement_items_company_idx
+  on public.insurance_supplement_items (company_id, carrier, rule_key);
+create index if not exists insurance_supplement_items_review_idx
+  on public.insurance_supplement_items (review_id);
+
+alter table public.company_scope_rules enable row level security;
+alter table public.insurance_scope_versions enable row level security;
+alter table public.insurance_scope_reviews enable row level security;
+alter table public.insurance_supplement_items enable row level security;
+
+drop policy if exists "company isolation" on public.company_scope_rules;
+create policy "company isolation" on public.company_scope_rules
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+drop policy if exists "company isolation" on public.insurance_scope_versions;
+create policy "company isolation" on public.insurance_scope_versions
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+drop policy if exists "company isolation" on public.insurance_scope_reviews;
+create policy "company isolation" on public.insurance_scope_reviews
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+drop policy if exists "company isolation" on public.insurance_supplement_items;
+create policy "company isolation" on public.insurance_supplement_items
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select, insert, update, delete on table public.company_scope_rules to authenticated;
+grant select, insert, update, delete on table public.insurance_scope_versions to authenticated;
+grant select, insert, update, delete on table public.insurance_scope_reviews to authenticated;
+grant select, insert, update, delete on table public.insurance_supplement_items to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261208020000_job_photo_ai.sql ==========
+-- Optional per-company AI notes on job photos, including CompanyCam copies stored on job_photos.
+-- Drafts stay labeled as AI until a person accepts them. Analysis runs in a queue and does not block uploads.
+-- SCOPE_REVIEW_DOWNLOAD_ONLY: accepting a note never sends it to an adjuster or carrier.
+
+create table if not exists public.photo_analysis_runs (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  job_id uuid not null references public.jobs (id) on delete cascade,
+  status text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed')),
+  total integer not null default 0,
+  done integer not null default 0,
+  failed integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists photo_analysis_runs_job_idx
+  on public.photo_analysis_runs (company_id, job_id, created_at desc);
+
+create table if not exists public.job_photo_analyses (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  job_id uuid not null references public.jobs (id) on delete cascade,
+  photo_id uuid not null references public.job_photos (id) on delete cascade,
+  run_id uuid references public.photo_analysis_runs (id) on delete set null,
+  status text not null default 'queued' check (status in ('queued', 'running', 'draft', 'accepted', 'failed')),
+  draft_notes text not null default '',
+  accepted_notes text not null default '',
+  component text not null default '',
+  damage_types jsonb not null default '[]'::jsonb,
+  condition text not null default '',
+  tags jsonb not null default '[]'::jsonb,
+  error text not null default '',
+  model text not null default '',
+  updated_at timestamptz not null default now(),
+  constraint job_photo_analyses_photo_key unique (photo_id)
+);
+
+create index if not exists job_photo_analyses_job_idx
+  on public.job_photo_analyses (company_id, job_id, status);
+
+alter table public.photo_analysis_runs enable row level security;
+alter table public.job_photo_analyses enable row level security;
+
+drop policy if exists "company isolation" on public.photo_analysis_runs;
+create policy "company isolation" on public.photo_analysis_runs
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+drop policy if exists "company isolation" on public.job_photo_analyses;
+create policy "company isolation" on public.job_photo_analyses
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select, insert, update, delete on table public.photo_analysis_runs to authenticated;
+grant select, insert, update, delete on table public.job_photo_analyses to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261208030000_roof_accessory_counts.sql ==========
+-- Rough AI counts of roof accessories from drone or overhead photos.
+-- Drafts stay labeled as estimates until a person accepts them.
+-- Accepted counts can feed the should-be scope. Nothing here is sent to a carrier.
+-- SCOPE_REVIEW_DOWNLOAD_ONLY.
+
+create table if not exists public.roof_accessory_counts (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  job_id uuid not null references public.jobs (id) on delete cascade,
+  status text not null default 'draft' check (status in ('draft', 'accepted')),
+  source text not null default 'ai' check (source in ('ai', 'user')),
+  counts jsonb not null default '[]'::jsonb,
+  photo_ids jsonb not null default '[]'::jsonb,
+  note text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists roof_accessory_counts_job_idx
+  on public.roof_accessory_counts (company_id, job_id, created_at desc);
+
+alter table public.roof_accessory_counts enable row level security;
+
+drop policy if exists "company isolation" on public.roof_accessory_counts;
+create policy "company isolation" on public.roof_accessory_counts
+  for all to authenticated
+  using (company_id = public.current_company_id())
+  with check (company_id = public.current_company_id());
+
+grant select, insert, update, delete on table public.roof_accessory_counts to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261208120000_satellite_roof_measurements.sql ==========
+-- Satellite roof estimates (Google Solar API) plus a shared measurement record.
+-- source is eagleview | in_house | satellite_ai | manual.
+-- measurements jsonb keeps the EagleView shape (totalSquares, ridgesLf, hipsLf,
+-- valleysLf, eavesLf, rakesLf, dripEdgeLf, wastePercent, facets, pitchSummary)
+-- and a derived object for the diagram. Versions append. Nothing here is applied
+-- to an estimate until someone clicks Apply.
+
+create table if not exists public.job_measurements (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  job_id uuid not null references public.jobs (id) on delete cascade,
+  source text not null check (source in ('eagleview', 'in_house', 'satellite_ai', 'manual')),
+  version integer not null default 1 check (version >= 1),
+  status text not null default 'pending' check (status in ('pending', 'ready', 'failed')),
+  address_key text not null default '',
+  external_id text not null default '',
+  lat double precision,
+  lng double precision,
+  imagery_date date,
+  imagery_quality text not null default '',
+  confidence text not null default '',
+  confidence_score integer,
+  confidence_notes jsonb not null default '[]'::jsonb,
+  total_squares numeric,
+  total_area_sq_ft numeric,
+  waste_percent numeric,
+  suggested_waste_percent numeric,
+  suggested_squares numeric,
+  pitch_summary text not null default '',
+  predominant_pitch text not null default '',
+  pitch_range text not null default '',
+  facets integer,
+  ridges_lf numeric,
+  hips_lf numeric,
+  valleys_lf numeric,
+  eaves_lf numeric,
+  rakes_lf numeric,
+  step_flashing_lf numeric,
+  drip_edge_lf numeric,
+  stories integer,
+  layers integer,
+  roof_type text not null default '',
+  measurements jsonb not null default '{}'::jsonb,
+  segments jsonb not null default '[]'::jsonb,
+  diagram jsonb not null default '{}'::jsonb,
+  image_path text not null default '',
+  image_width integer not null default 0,
+  image_height integer not null default 0,
+  adjusted boolean not null default false,
+  error text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (job_id, source, version)
+);
+
+create index if not exists job_measurements_company_id_idx on public.job_measurements (company_id);
+create index if not exists job_measurements_job_id_idx on public.job_measurements (job_id, source, version desc);
+
+create unique index if not exists job_measurements_external_idx
+  on public.job_measurements (job_id, source, external_id)
+  where external_id <> '';
+
+comment on table public.job_measurements is
+  'One row per measurement version. source: eagleview | in_house | satellite_ai | manual. measurements jsonb matches EagleView totals plus derived diagram data.';
+
+create table if not exists public.solar_measurement_cache (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies (id) on delete cascade,
+  address_key text not null,
+  coord_key text not null default '',
+  lat double precision,
+  lng double precision,
+  insights jsonb not null default '{}'::jsonb,
+  derived jsonb not null default '{}'::jsonb,
+  image_path text not null default '',
+  image_width integer not null default 0,
+  image_height integer not null default 0,
+  not_found boolean not null default false,
+  error text not null default '',
+  fetched_at timestamptz not null default now(),
+  unique (company_id, address_key)
+);
+
+create index if not exists solar_measurement_cache_coord_idx
+  on public.solar_measurement_cache (company_id, coord_key);
+
+comment on table public.solar_measurement_cache is
+  'Company-scoped Solar API cache so the same address is not looked up twice. Not shared across companies.';
+
+create table if not exists public.company_measure_settings (
+  company_id uuid primary key references public.companies (id) on delete cascade,
+  price_per_square numeric,
+  updated_at timestamptz not null default now()
+);
+
+comment on column public.company_measure_settings.price_per_square is
+  'Optional sell price per roofing square for the instant satellite quote. The price book is used when this is empty.';
+
+alter table public.job_measurements enable row level security;
+alter table public.solar_measurement_cache enable row level security;
+alter table public.company_measure_settings enable row level security;
+
+drop policy if exists "company isolation" on public.job_measurements;
+create policy "company isolation" on public.job_measurements
+  for all to authenticated
+  using (company_id = (select public.current_company_id()))
+  with check (company_id = (select public.current_company_id()));
+
+drop policy if exists "company isolation" on public.solar_measurement_cache;
+create policy "company isolation" on public.solar_measurement_cache
+  for all to authenticated
+  using (company_id = (select public.current_company_id()))
+  with check (company_id = (select public.current_company_id()));
+
+drop policy if exists "company isolation" on public.company_measure_settings;
+create policy "company isolation" on public.company_measure_settings
+  for all to authenticated
+  using (company_id = (select public.current_company_id()))
+  with check (company_id = (select public.current_company_id()));
+
+grant select, insert, update, delete on table public.job_measurements to authenticated;
+grant select, insert, update, delete on table public.solar_measurement_cache to authenticated;
+grant select, insert, update, delete on table public.company_measure_settings to authenticated;
+
+do $$
+begin
+  execute 'alter publication supabase_realtime add table public.job_measurements';
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ========== 20261208161000_restore_shared_estimate_files.sql ==========
+-- MFS-3: guest share/sign payloads must include estimate attachments again.
+-- Later shared_estimate rewrites (from prepared-for contact through signed contract)
+-- dropped the files array added in 20260925120000_shared_estimate_files.sql.
+-- storage_share_access for estimate-files is still in place; only the payload was missing.
+
+create or replace function public.shared_estimate(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  company public.companies%rowtype;
+  contact_name text;
+  contact_phone text;
+  contact_email text;
+  second_name text;
+  second_phone text;
+  second_email text;
+  customer_name text;
+  work_market text;
+  v_token text;
+  v_role text;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return null;
+  end if;
+  v_token := trim(p_token);
+  select * into est
+  from public.estimates
+  where share_token = v_token
+     or (second_share_token <> '' and second_share_token = v_token)
+  limit 1;
+  if not found then
+    return null;
+  end if;
+
+  if est.second_contact_id is not null
+     and est.second_share_token <> ''
+     and est.second_share_token = v_token
+     and est.share_token is distinct from v_token then
+    v_role := 'second';
+  else
+    v_role := 'primary';
+  end if;
+
+  if est.status = 'sent' then
+    update public.estimates set status = 'viewed' where id = est.id;
+    est.status := 'viewed';
+  end if;
+
+  select * into company from public.companies where id = est.company_id;
+  select c.name, c.phone, c.email
+    into contact_name, contact_phone, contact_email
+  from public.contacts c
+  where c.id = coalesce(
+    est.contact_id,
+    (select j.primary_contact_id from public.jobs j where j.id = est.job_id),
+    (select o.primary_contact_id from public.opportunities o where o.id = est.opportunity_id)
+  );
+  select c.name, c.phone, c.email
+    into second_name, second_phone, second_email
+  from public.contacts c
+  where c.id = est.second_contact_id;
+  customer_name := coalesce(contact_name, 'Homeowner');
+  if second_name is not null and second_name <> '' and second_name is distinct from contact_name then
+    customer_name := customer_name || ' and ' || second_name;
+  end if;
+  select coalesce(
+    (select nullif(j.market, '') from public.jobs j where j.id = est.job_id),
+    (select nullif(o.market, '') from public.opportunities o where o.id = est.opportunity_id),
+    'residential'
+  ) into work_market;
+  return jsonb_build_object(
+    'customer', customer_name,
+    'customerPhone', coalesce(contact_phone, ''),
+    'customerEmail', coalesce(contact_email, ''),
+    'primaryCustomer', coalesce(contact_name, 'Homeowner'),
+    'secondCustomer', second_name,
+    'secondCustomerPhone', coalesce(second_phone, ''),
+    'secondCustomerEmail', coalesce(second_email, ''),
+    'viewerSigner', v_role,
+    'market', work_market,
+    'company', jsonb_build_object(
+      'name', coalesce(company.name, ''),
+      'slug', coalesce(company.slug, ''),
+      'phone', coalesce(company.phone, ''),
+      'email', coalesce(company.email, ''),
+      'website', coalesce(company.website, ''),
+      'street', coalesce(company.street, ''),
+      'city', coalesce(company.city, ''),
+      'state', coalesce(company.state, ''),
+      'postalCode', coalesce(company.postal_code, ''),
+      'licenseNumber', coalesce(company.license_number, ''),
+      'logoUrl', coalesce(company.logo_url, ''),
+      'paymentVenmo', coalesce(company.payment_venmo, ''),
+      'paymentZelle', coalesce(company.payment_zelle, ''),
+      'paymentCashapp', coalesce(company.payment_cashapp, ''),
+      'paymentPaypal', coalesce(company.payment_paypal, ''),
+      'paymentNote', coalesce(company.payment_note, '')
+    ),
+    'projectManager', public.document_project_manager(est.company_id, est.job_id, est.opportunity_id),
+    'estimate', jsonb_build_object(
+      'id', est.id,
+      'number', est.number,
+      'name', est.name,
+      'clientId', est.client_id,
+      'opportunityId', est.opportunity_id,
+      'jobId', est.job_id,
+      'contactId', est.contact_id,
+      'secondContactId', est.second_contact_id,
+      'status', est.status,
+      'notes', coalesce(est.notes, ''),
+      'validUntil', est.valid_until,
+      'sentAt', est.sent_at,
+      'acceptedAt', est.accepted_at,
+      'secondAcceptedAt', est.second_accepted_at,
+      'ownerSignedAt', est.owner_signed_at,
+      'ownerSignedName', est.owner_signed_name,
+      'ownerSignedImage', coalesce(est.owner_signed_image, ''),
+      'ownerSignedStaffId', est.owner_signed_staff_id,
+      'ownerSignedTitle', coalesce(est.owner_signed_title, ''),
+      'createdAt', est.created_at,
+      'taxRate', case when work_market = 'commercial' then est.tax_rate else 0 end,
+      'discountKind', est.discount_kind,
+      'discountValue', est.discount_value,
+      'depositKind', est.deposit_kind,
+      'depositValue', est.deposit_value,
+      'marginPercent', coalesce(est.margin_percent, 0),
+      'intro', est.intro,
+      'terms', est.terms,
+      'street', est.street,
+      'city', est.city,
+      'state', est.state,
+      'postalCode', est.postal_code,
+      'shareToken', est.share_token,
+      'secondShareToken', est.second_share_token,
+      'signatureName', coalesce(est.signature_name, ''),
+      'signatureImage', coalesce(est.signature_image, ''),
+      'secondSignatureName', coalesce(est.second_signature_name, ''),
+      'secondSignatureImage', coalesce(est.second_signature_image, ''),
+      'subtotalOverride', est.subtotal_override,
+      'hideLinePrices', coalesce(est.hide_line_prices, false),
+      'packageMode', coalesce(est.package_mode, ''),
+      'selectedPackage', coalesce(est.selected_package, 'better'),
+      'signedContractFileId', est.signed_contract_file_id,
+      'signedContractFileName', coalesce((
+        select f.name from public.job_files f where f.id = est.signed_contract_file_id
+      ), '')
+    ),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', line.id,
+        'estimateId', line.estimate_id,
+        'catalogItemId', line.catalog_item_id,
+        'title', line.title,
+        'description', line.description,
+        'quantity', line.quantity,
+        'unit', line.unit,
+        'unitCost', line.unit_cost,
+        'sortOrder', line.sort_order,
+        'groupName', line.group_name,
+        'optional', line.optional,
+        'selected', line.selected,
+        'taxable', line.taxable,
+        'package', coalesce(line.package, ''),
+        'photoIds', coalesce(line.photo_ids, '{}'::uuid[]),
+        'photos', (
+          select coalesce(jsonb_agg(
+            jsonb_build_object(
+              'id', photo.id,
+              'imageUrl', photo.image_url,
+              'caption', coalesce(photo.caption, '')
+            ) order by ord.ord
+          ), '[]'::jsonb)
+          from unnest(coalesce(line.photo_ids, '{}'::uuid[])) with ordinality as ord(id, ord)
+          join public.job_photos photo on photo.id = ord.id
+        )
+      ) order by line.sort_order)
+      from public.estimate_lines line
+      where line.estimate_id = est.id
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', payment.id,
+        'invoiceId', payment.invoice_id,
+        'jobId', payment.job_id,
+        'estimateId', payment.estimate_id,
+        'amount', payment.amount,
+        'method', payment.method,
+        'paidAt', payment.paid_at,
+        'reference', payment.reference,
+        'postingStatus', payment.posting_status
+      ) order by payment.paid_at)
+      from public.payments payment
+      where payment.estimate_id = est.id
+        and payment.posting_status in ('pending', 'posted')
+    ), '[]'::jsonb),
+    'files', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', attachment.id,
+        'name', attachment.name,
+        'mimeType', coalesce(attachment.mime_type, ''),
+        'sizeBytes', coalesce(attachment.size_bytes, 0),
+        'url', coalesce(attachment.url, ''),
+        'storagePath', coalesce(attachment.storage_path, ''),
+        'createdAt', attachment.created_at
+      ) order by attachment.created_at)
+      from public.estimate_files attachment
+      where attachment.estimate_id = est.id
+        and attachment.company_id = est.company_id
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function public.shared_estimate(text) from public;
+grant execute on function public.shared_estimate(text) to anon, authenticated;
