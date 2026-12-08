@@ -48,6 +48,7 @@ import {
   authorizationText,
   homeownerCanAnswer,
   parseApplication,
+  reservePayAtCloseApplicationToken,
   sendPayAtCloseApplication,
   type JobPayAtClose,
   type MortgageRecord,
@@ -484,6 +485,16 @@ assert.ok(messageCarriesLink(`Answer here: theroofingcrm.com/q/${code}`, `https:
 assert.ok(!messageCarriesLink("Answer here", `https://theroofingcrm.com/q/${code}`));
 
 assert.equal(applicationState(record.application), "not_sent");
+// Preview / early copy must persist the code before /q/<code> is opened (MFS-4). Reserving does
+// not start the seven-day clock or mark the file as sent.
+const reserved = reservePayAtCloseApplicationToken(record, "5UdfMbovBAws", today);
+assert.equal(reserved.application.token, "5UdfMbovBAws");
+assert.equal(reserved.application.sentAt, null);
+assert.equal(applicationState(reserved.application), "not_sent");
+assert.equal(reservePayAtCloseApplicationToken(reserved, "otherCode", today).application.token, "5UdfMbovBAws");
+assert.equal(jobPayAtClosePayload(reserved, "company").application_token, "5UdfMbovBAws");
+assert.equal(jobPayAtClosePayload(reserved, "company").application_sent_at, null);
+
 const sent = sendPayAtCloseApplication(record, "8Fk2QxVm", "(903) 555-0142", today, { askOnlyOpen: true });
 assert.equal(applicationState(sent.application), "sent");
 assert.equal(sent.application.token, "8Fk2QxVm");
@@ -491,6 +502,10 @@ assert.equal(sent.application.askOnlyOpen, true);
 assert.ok(payAtCloseActivityNote(record, sent)?.includes("Homeowner link sent to (903) 555-0142"));
 // Re-sending keeps the same code so the first link still works.
 assert.equal(sendPayAtCloseApplication(sent, "other", "jane@example.com").application.token, sent.application.token);
+// Send after reserve keeps the reserved code and starts the window.
+const sentReserved = sendPayAtCloseApplication(reserved, "ignored", "(903) 555-0142", today);
+assert.equal(sentReserved.application.token, "5UdfMbovBAws");
+assert.equal(sentReserved.application.sentAt, today.toISOString());
 // The link lives 7 days unless they already sent their answers.
 assert.equal(applicationLinkExpired(sent.application, today), false);
 assert.equal(applicationLinkExpired(sent.application, new Date("2026-11-30T12:00:00Z")), true);

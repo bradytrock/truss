@@ -22,6 +22,7 @@ import {
   homeownerCanAnswer,
   interviewAnswered,
   interviewQuestionVisible,
+  reservePayAtCloseApplicationToken,
   sendPayAtCloseApplication,
   type JobPayAtClose,
 } from "@/lib/pay-at-close";
@@ -107,6 +108,7 @@ function SendBody({
   // Null until the user edits; before that the message follows the toggle and recipient.
   const [customMessage, setCustomMessage] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [reserving, setReserving] = useState(false);
 
   // The code is minted the first time the dialog opens so the message can carry the real link.
   const [minted] = useState(() => newApplicationToken());
@@ -133,6 +135,24 @@ function SendBody({
   const jobZip = (job.postalCode ?? "").replace(/\D/g, "").slice(0, 5);
   const zipReady = jobZip.length === 5;
 
+  /**
+   * Persist the short code before any `/q/<code>` URL leaves this dialog. The public page looks the
+   * token up in Supabase; a minted-but-unsaved code always 404s (MFS-4).
+   */
+  async function ensureTokenSaved() {
+    if (!zipReady) {
+      toast.error("Add the property ZIP on the job before using the homeowner link.");
+      return null;
+    }
+    if (record.application.token) return record;
+    setReserving(true);
+    try {
+      return await onSave(reservePayAtCloseApplicationToken(record, token));
+    } finally {
+      setReserving(false);
+    }
+  }
+
   async function stamp(sentTo: string) {
     if (!zipReady) {
       toast.error("Add the property ZIP on the job before sending the homeowner link.");
@@ -149,14 +169,18 @@ function SendBody({
     }
     // Make sure the link opens before it leaves the office.
     const saved = record.application.token && record.application.sentAt ? record : await stamp(record.application.sentTo);
-    if (!saved) return;
-    const ok = await copyText(link);
+    if (!saved?.application.token) return;
+    const ok = await copyText(displayShareLink(shareUrl("q", saved.application.token)));
     if (ok) toast.success("Link copied.");
     else toast.error("Could not copy. Select the link and copy it by hand.");
   }
 
-  function preview() {
-    window.open(`${url}?preview=1`, "_blank", "noopener,noreferrer");
+  async function preview() {
+    // Preview used to open the minted URL without writing application_token, so a "fresh" link
+    // always showed "This link isn't available" (Userback MFS-4).
+    const saved = await ensureTokenSaved();
+    if (!saved?.application.token) return;
+    window.open(`${shareUrl("q", saved.application.token)}?preview=1`, "_blank", "noopener,noreferrer");
   }
 
   async function send() {
@@ -388,13 +412,13 @@ function SendBody({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 border-t px-6 py-4">
-          <Button type="button" variant="outline" className="bg-card" disabled={sending} onClick={() => void copyLink()}>
+          <Button type="button" variant="outline" className="bg-card" disabled={sending || reserving} onClick={() => void copyLink()}>
             Copy link
           </Button>
-          <Button type="button" variant="link" className="px-0" onClick={preview}>
-            Preview as homeowner
+          <Button type="button" variant="link" className="px-0" disabled={sending || reserving} onClick={() => void preview()}>
+            {reserving ? "Preparing link…" : "Preview as homeowner"}
           </Button>
-          <Button type="button" className="ml-auto" disabled={sending} onClick={() => void send()}>
+          <Button type="button" className="ml-auto" disabled={sending || reserving} onClick={() => void send()}>
             {sending ? "Sending…" : sendLabel}
           </Button>
         </div>

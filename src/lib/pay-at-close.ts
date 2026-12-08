@@ -903,6 +903,27 @@ export function jobPayAtClosePayload(record: JobPayAtClose, companyId: string) {
 }
 
 /**
+ * Write the short `/q/<code>` onto the file without marking it sent. Preview and an early copy
+ * need the token in the database before the public page can look it up; expiry still starts when
+ * `sendPayAtCloseApplication` sets `sentAt`.
+ */
+export function reservePayAtCloseApplicationToken(
+  record: JobPayAtClose,
+  token: string,
+  now = new Date(),
+): JobPayAtClose {
+  if (record.application.token) return record;
+  return {
+    ...record,
+    application: {
+      ...record.application,
+      token,
+    },
+    updatedAt: now.toISOString(),
+  };
+}
+
+/**
  * Stamp the link on the record. The code is minted once and kept; sending again restarts the
  * seven-day window. Re-sending after the homeowner answered keeps their answers.
  */

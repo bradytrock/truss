@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Check, ClipboardList, Download, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -71,7 +71,10 @@ export function JobPayAtClosePanel({ job, readOnly = false }: { job: Job; readOn
   return (
     <>
       <PayAtCloseEditor
-        key={`${saved?.id ?? "new"}:${saved?.updatedAt ?? ""}`}
+        // Key on the row id only. Including updatedAt remounted the editor on every save and
+        // unmounted the Send dialog mid-flight while it was persisting a freshly minted /q token
+        // (MFS-4). Draft sync below picks up newer saved rows.
+        key={saved?.id ?? `new-${job.id}`}
         job={job}
         saved={saved}
         readOnly={readOnly}
@@ -108,6 +111,17 @@ function PayAtCloseEditor({
   const [changingDecision, setChangingDecision] = useState(false);
   const homeowner = crm.getContact(job.primaryContactId)?.name ?? crm.customerName(job);
 
+  // When the book row moves forward (send, reserve token, review, another tab), take it. Local
+  // edits bump draft.updatedAt through persist/onSave, so in-progress typing is not wiped.
+  useEffect(() => {
+    if (!saved) return;
+    setDraft((current) => {
+      if (!current) return saved;
+      if (saved.updatedAt > current.updatedAt) return saved;
+      return current;
+    });
+  }, [saved]);
+
   async function decide(decision: "approved" | "declined") {
     if (!draft || readOnly || !canDecide || !actor) return;
     if (decision === "approved" && !canApprovePayAtCloseRecord(draft)) {
@@ -127,8 +141,12 @@ function PayAtCloseEditor({
     if (readOnly) return;
     setSaving(true);
     setDraft(next);
-    const result = await onSave(next);
-    if (!result) setSaving(false);
+    try {
+      const result = await onSave(next);
+      if (result) setDraft(result);
+    } finally {
+      setSaving(false);
+    }
   }
 
   function patch(partial: Partial<JobPayAtClose>) {
@@ -356,7 +374,9 @@ function PayAtCloseEditor({
         readOnly={readOnly}
         onSave={async (next) => {
           setDraft(next);
-          return onSave(next);
+          const result = await onSave(next);
+          if (result) setDraft(result);
+          return result;
         }}
       />
 
