@@ -322,4 +322,234 @@ assert.ok(withRaster);
 assert.equal(withRaster?.facets, 2);
 assert.ok((withRaster?.totalSquares ?? 0) > 70);
 
+const FT_PER_M = 3.280839895;
+const pitchRad = (sixTwelve * Math.PI) / 180;
+const pitchTan = Math.tan(pitchRad);
+const pitchCos = Math.cos(pitchRad);
+
+function withinPct(got: number, expected: number, pct: number, label: string) {
+  const err = Math.abs(got - expected) / Math.max(Math.abs(expected), 1e-6);
+  assert.ok(err <= pct, `${label}: got ${got.toFixed(1)} expected ${expected.toFixed(1)} (${(err * 100).toFixed(1)}%)`);
+}
+
+/** Axis-aligned gable: 40m × 20m, ridge on centerline, pitch 6/12. */
+{
+  const mpp = 0.5;
+  const W = 40;
+  const D = 20;
+  const width = Math.round(W / mpp);
+  const height = Math.round(D / mpp);
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  const ridgeRow = height / 2;
+  const H = 10;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      mask[row * width + col] = 1;
+      dsm[row * width + col] = H - Math.abs(row + 0.5 - ridgeRow) * mpp * pitchTan;
+    }
+  }
+  const gableTrace = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask, dsm },
+    [
+      {
+        id: "n",
+        col: width / 2,
+        row: height * 0.25,
+        pitchDegrees: sixTwelve,
+        azimuthDegrees: 0,
+        heightMeters: H - (D / 4) * pitchTan,
+        areaMeters2: (W * (D / 2)) / pitchCos,
+      },
+      {
+        id: "s",
+        col: width / 2,
+        row: height * 0.75,
+        pitchDegrees: sixTwelve,
+        azimuthDegrees: 180,
+        heightMeters: H - (D / 4) * pitchTan,
+        areaMeters2: (W * (D / 2)) / pitchCos,
+      },
+    ],
+  );
+  const expRidge = W * FT_PER_M;
+  const expEave = 2 * W * FT_PER_M;
+  const expRake = (4 * (D / 2)) / pitchCos * FT_PER_M;
+  // Before: plan-only rakes ~131.2'; after pitch conversion ~146.7.
+  withinPct(gableTrace.lengths.ridgesLf, expRidge, 0.05, "gable ridge");
+  withinPct(gableTrace.lengths.eavesLf, expEave, 0.05, "gable eave");
+  withinPct(gableTrace.lengths.rakesLf, expRake, 0.05, "gable rake");
+  assert.ok(gableTrace.lengths.hipsLf < 3, `gable hip ${gableTrace.lengths.hipsLf}`);
+  assert.ok(gableTrace.lengths.valleysLf < 3, `gable valley ${gableTrace.lengths.valleysLf}`);
+  assert.ok(gableTrace.edges.some((edge) => edge.kind === "ridge"));
+  assert.ok(gableTrace.edges.some((edge) => edge.kind === "eave"));
+  assert.ok(gableTrace.edges.some((edge) => edge.kind === "rake"));
+}
+
+/** Square hip roof rotated 30° from north: 20m side, pitch 6/12. */
+{
+  const mpp = 0.5;
+  const size = 20;
+  const rotDeg = 30;
+  const rot = (rotDeg * Math.PI) / 180;
+  const pad = 6;
+  const extent = size * Math.SQRT2 + pad * 2;
+  const width = Math.ceil(extent / mpp);
+  const height = Math.ceil(extent / mpp);
+  const cx = width / 2;
+  const cy = height / 2;
+  const half = size / 2;
+  const H0 = 5;
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      const e = (col + 0.5 - cx) * mpp;
+      const n = (cy - row - 0.5) * mpp;
+      const le = e * Math.cos(rot) + n * Math.sin(rot);
+      const ln = -e * Math.sin(rot) + n * Math.cos(rot);
+      if (Math.abs(le) <= half && Math.abs(ln) <= half) {
+        mask[row * width + col] = 1;
+        dsm[row * width + col] = H0 + Math.min(half - Math.abs(le), half - Math.abs(ln)) * pitchTan;
+      }
+    }
+  }
+  const hipPlanes = [
+    { localE: 0, localN: half / 2, azLocal: 0 },
+    { localE: half / 2, localN: 0, azLocal: 90 },
+    { localE: 0, localN: -half / 2, azLocal: 180 },
+    { localE: -half / 2, localN: 0, azLocal: 270 },
+  ].map((p, i) => {
+    const e = p.localE * Math.cos(rot) - p.localN * Math.sin(rot);
+    const n = p.localE * Math.sin(rot) + p.localN * Math.cos(rot);
+    return {
+      id: ["n", "e", "s", "w"][i] ?? `p${i}`,
+      col: cx + e / mpp,
+      row: cy - n / mpp,
+      pitchDegrees: sixTwelve,
+      azimuthDegrees: (((p.azLocal - rotDeg) % 360) + 360) % 360,
+      heightMeters: H0 + (half / 2) * pitchTan,
+      areaMeters2: (size * half) / pitchCos,
+    };
+  });
+  const hipTrace = traceRoofRaster({ width, height, metersPerPixel: mpp, mask, dsm }, hipPlanes);
+  const expEave = 4 * size * FT_PER_M;
+  const expHip = 4 * half * Math.sqrt(2 + pitchTan * pitchTan) * FT_PER_M;
+  // Before (pixel normals + Manhattan hips): eaves ~117, rakes ~194, hips mislabeled as valleys.
+  // After: eaves ~265, hips ~188–197, rakes near zero.
+  withinPct(hipTrace.lengths.eavesLf, expEave, 0.05, "rotated hip eave");
+  withinPct(hipTrace.lengths.hipsLf, expHip, 0.05, "rotated hip length");
+  assert.ok(hipTrace.lengths.rakesLf < expEave * 0.08, `rotated hip rake ${hipTrace.lengths.rakesLf}`);
+  assert.ok(hipTrace.lengths.valleysLf < 5, `rotated hip valley ${hipTrace.lengths.valleysLf}`);
+  assert.ok(hipTrace.edges.some((edge) => edge.kind === "hip"));
+  assert.ok(hipTrace.edges.some((edge) => edge.kind === "eave"));
+}
+
+/**
+ * L-shaped roof: 32×16m main gable + 16×24m stem gable.
+ * Valley between main-south and stem-east: run 8m → true 8*sqrt(2+tan²)=12m.
+ */
+{
+  const mpp = 0.5;
+  const width = 120;
+  const height = 120;
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  const H = 10;
+  for (let row = 20; row < 52; row += 1) {
+    for (let col = 20; col < 84; col += 1) mask[row * width + col] = 1;
+  }
+  for (let row = 52; row < 100; row += 1) {
+    for (let col = 20; col < 52; col += 1) mask[row * width + col] = 1;
+  }
+  const mainRidgeRow = 36;
+  const stemRidgeCol = 36;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if ((mask[row * width + col] ?? 0) <= 0) continue;
+      const hMain = H - Math.abs(row + 0.5 - mainRidgeRow) * mpp * pitchTan;
+      const hStem = H - Math.abs(col + 0.5 - stemRidgeCol) * mpp * pitchTan;
+      if (row < 52 && col >= 52) dsm[row * width + col] = hMain;
+      else if (row >= 52) dsm[row * width + col] = hStem;
+      else dsm[row * width + col] = Math.min(hMain, hStem);
+    }
+  }
+  const lTrace = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask, dsm },
+    [
+      { id: "mn", col: 52, row: 28, pitchDegrees: sixTwelve, azimuthDegrees: 0, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
+      { id: "ms", col: 52, row: 44, pitchDegrees: sixTwelve, azimuthDegrees: 180, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
+      { id: "sw", col: 28, row: 76, pitchDegrees: sixTwelve, azimuthDegrees: 270, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
+      { id: "se", col: 44, row: 76, pitchDegrees: sixTwelve, azimuthDegrees: 90, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
+    ],
+  );
+  const expValley = 8 * Math.sqrt(2 + pitchTan * pitchTan) * FT_PER_M;
+  // Before: valleys under-detected / mislabeled as hip or ridge on elongated joins.
+  withinPct(lTrace.lengths.valleysLf, expValley, 0.05, "L valley");
+  assert.ok(lTrace.edges.some((edge) => edge.kind === "valley"), "L valley label");
+  assert.ok(lTrace.lengths.eavesLf > 200, `L eave ${lTrace.lengths.eavesLf}`);
+}
+
+// Interior unlabeled holes (chimney) must not inflate outer eaves/rakes.
+{
+  const mpp = 1;
+  const width = 24;
+  const height = 16;
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  mask.fill(1);
+  const ridgeRow = 8;
+  const H = 8;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      dsm[row * width + col] = H - Math.abs(row + 0.5 - ridgeRow) * mpp * pitchTan;
+    }
+  }
+  // Unlabeled hole inside the mask (chimney): leave a 3×3 block unassigned by
+  // zeroing DSM fit — simulate by clearing labels via absurd heights + keeping mask.
+  for (let row = 6; row <= 8; row += 1) {
+    for (let col = 10; col <= 12; col += 1) {
+      dsm[row * width + col] = H + 20;
+    }
+  }
+  const holeTrace = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask, dsm },
+    [
+      { id: "n", col: 12, row: 4, pitchDegrees: sixTwelve, azimuthDegrees: 0, heightMeters: H - 2 * pitchTan, areaMeters2: 200 },
+      { id: "s", col: 12, row: 12, pitchDegrees: sixTwelve, azimuthDegrees: 180, heightMeters: H - 2 * pitchTan, areaMeters2: 200 },
+    ],
+  );
+  const cleanMask = new Uint8Array(mask);
+  const cleanDsm = new Float32Array(dsm);
+  for (let row = 6; row <= 8; row += 1) {
+    for (let col = 10; col <= 12; col += 1) {
+      cleanDsm[row * width + col] = H - Math.abs(row + 0.5 - ridgeRow) * mpp * pitchTan;
+    }
+  }
+  const cleanTrace = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask: cleanMask, dsm: cleanDsm },
+    [
+      { id: "n", col: 12, row: 4, pitchDegrees: sixTwelve, azimuthDegrees: 0, heightMeters: H - 2 * pitchTan, areaMeters2: 200 },
+      { id: "s", col: 12, row: 12, pitchDegrees: sixTwelve, azimuthDegrees: 180, heightMeters: H - 2 * pitchTan, areaMeters2: 200 },
+    ],
+  );
+  const holeOuter = holeTrace.lengths.eavesLf + holeTrace.lengths.rakesLf;
+  const cleanOuter = cleanTrace.lengths.eavesLf + cleanTrace.lengths.rakesLf;
+  assert.ok(
+    Math.abs(holeOuter - cleanOuter) < cleanOuter * 0.08,
+    `chimney hole inflated outer edges: hole ${holeOuter} clean ${cleanOuter}`,
+  );
+}
+
+// Fallback hip length uses diagonal formula, not rafter length D/cos(pitch).
+{
+  const hipEast = plane(6, 0, 12, 16, 90);
+  const hipNorth = plane(0, 6, 16, 12, 0);
+  const hipFallback = deriveFromSegments([hipEast, hipNorth], { imageryQuality: "HIGH" });
+  const run = Math.min(16, 12); // plane D extents after fit — assert hip > rafter-style floor
+  assert.ok(hipFallback.hipsLf > 20, `fallback hip ${hipFallback.hipsLf}`);
+  // Rafter-style min(D)/cos would understate vs diagonal sqrt(plan²+rise²) for 90° meet.
+  assert.ok(hipFallback.hipsLf > run * FT_PER_M * 0.9, `fallback hip vs run ${hipFallback.hipsLf}`);
+}
+
 console.log("solar-roof tests passed");
