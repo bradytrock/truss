@@ -163,7 +163,7 @@ export function missingEstimateMarginMessage() {
   return `Saved in this browser. Run ${ESTIMATE_MARGIN_SQL} in the SQL editor so whole-estimate margin persists.`;
 }
 
-export const DISCOUNT_DESCRIPTION_SQL = "supabase/migrations/20261208190000_discount_description.sql";
+export const DISCOUNT_DESCRIPTION_SQL = "supabase/migrations/20261208191500_discount_description.sql";
 
 export function isMissingDiscountDescription(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
