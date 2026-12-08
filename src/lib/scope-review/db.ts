@@ -16,6 +16,7 @@ export type ScopeQuery = {
   upsert: (row: Record<string, unknown>, options?: { onConflict?: string }) => ScopeQuery;
   delete: () => ScopeQuery;
   eq: (column: string, value: unknown) => ScopeQuery;
+  lt: (column: string, value: unknown) => ScopeQuery;
   in: (column: string, value: unknown[]) => ScopeQuery;
   order: (column: string, options?: { ascending?: boolean }) => ScopeQuery;
   limit: (count: number) => ScopeQuery;

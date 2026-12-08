@@ -1,6 +1,6 @@
-import { STORAGE_KINDS, type StorageKind } from "@/lib/storage/kinds";
+import { STORAGE_KINDS, type StorageKind } from "./kinds.ts";
 
-export { STORAGE_KINDS, type StorageKind, isStorageKind } from "@/lib/storage/kinds";
+export { STORAGE_KINDS, type StorageKind, isStorageKind } from "./kinds.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
