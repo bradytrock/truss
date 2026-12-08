@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { BOARD_ESTIMATE_TAG_LABELS } from "./board-estimate-tags.ts";
 import {
   boardEstimateTags,
+  discountLineLabel,
   featuredEstimateForJob,
   estimateTotals,
   invoiceLinesFromEstimate,
@@ -81,6 +82,7 @@ function estimateRow(partial: Partial<Estimate> & Pick<Estimate, "id" | "status"
     taxRate: 0,
     discountKind: "percent",
     discountValue: 0,
+    discountDescription: "",
     depositKind: "percent",
     depositValue: 0,
     intro: "",
@@ -300,5 +302,50 @@ const creditInvoice = invoiceLinesFromEstimate(
 assert.equal(creditInvoice.length, 2);
 assert.equal(creditInvoice[1]?.unitCost, -1760);
 assert.ok(!creditInvoice.some((line) => /discount/i.test(line.description)));
+
+assert.equal(discountLineLabel({ discountKind: "amount", discountValue: 100 }), "Discount");
+assert.equal(discountLineLabel({ discountKind: "percent", discountValue: 10 }), "Discount (10%)");
+assert.equal(
+  discountLineLabel({
+    discountKind: "amount",
+    discountValue: 1760,
+    discountDescription: "Contracted back to homeowner – chimney cap",
+  }),
+  "Contracted back to homeowner – chimney cap",
+);
+assert.equal(
+  discountLineLabel({ discountKind: "percent", discountValue: 15, discountDescription: "  Military discount  " }),
+  "Military discount",
+);
+
+const labeled = estimateRow({
+  id: "est_labeled",
+  status: "accepted",
+  name: "Labeled discount",
+  discountKind: "amount",
+  discountValue: 500,
+  discountDescription: "Military discount",
+});
+const labeledLines = invoiceLinesFromEstimate(labeled, [
+  {
+    id: "line_roof",
+    estimateId: labeled.id,
+    catalogItemId: null,
+    title: "Roof",
+    description: "",
+    quantity: 1,
+    unit: "LS",
+    unitCost: 10000,
+    sortOrder: 0,
+    groupName: "",
+    optional: false,
+    selected: true,
+    taxable: false,
+    package: "",
+    photoIds: [],
+  },
+]);
+assert.equal(labeledLines.at(-1)?.description, "Military discount");
+assert.equal(labeledLines.at(-1)?.unitCost, -500);
 
 console.log("estimate-totals.test.ts ok");

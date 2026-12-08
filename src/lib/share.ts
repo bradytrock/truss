@@ -214,6 +214,7 @@ export type SharedEstimatePayload = {
     taxRate: number;
     discountKind: "percent" | "amount";
     discountValue: number;
+    discountDescription?: string;
     depositKind: "percent" | "amount";
     depositValue: number;
     intro: string;
@@ -411,6 +412,7 @@ export function parseSharedEstimate(raw: unknown): SharedEstimatePayload | null 
       taxRate: asString(raw.market) === "residential" ? 0 : asNumber(estimate.taxRate),
       discountKind: estimate.discountKind === "amount" ? "amount" : "percent",
       discountValue: asNumber(estimate.discountValue),
+      discountDescription: asString(estimate.discountDescription),
       depositKind: estimate.depositKind === "amount" ? "amount" : "percent",
       depositValue: asNumber(estimate.depositValue),
       intro: asString(estimate.intro),

@@ -44,6 +44,7 @@ function estimate(partial: Partial<Estimate> & Pick<Estimate, "id" | "status">):
     taxRate: 0,
     discountKind: "percent",
     discountValue: 0,
+    discountDescription: "",
     depositKind: "percent",
     depositValue: 0,
     intro: "",
@@ -492,6 +493,7 @@ const pebbleEstimate = estimate({
   subtotalOverride: 1503.4,
   discountKind: "amount",
   discountValue: 100,
+  discountDescription: "",
 });
 const pebbleLines = [
   line({ id: "soffit", estimateId: "est1024", title: "Soffit", quantity: 1, unitCost: 0 }),

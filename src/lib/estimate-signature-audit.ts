@@ -23,6 +23,7 @@ export type EstimateDocumentSnapshot = {
   taxRate: number;
   discountKind: string;
   discountValue: number;
+  discountDescription: string;
   depositKind: string;
   depositValue: number;
   packageMode: string;
@@ -97,6 +98,7 @@ export function estimateDocumentSnapshot(
     | "taxRate"
     | "discountKind"
     | "discountValue"
+    | "discountDescription"
     | "depositKind"
     | "depositValue"
     | "packageMode"
@@ -124,6 +126,7 @@ export function estimateDocumentSnapshot(
     taxRate: estimate.taxRate,
     discountKind: estimate.discountKind,
     discountValue: estimate.discountValue,
+    discountDescription: estimate.discountDescription ?? "",
     depositKind: estimate.depositKind,
     depositValue: estimate.depositValue,
     packageMode: estimate.packageMode ?? "",

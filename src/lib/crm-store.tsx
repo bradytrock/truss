@@ -32,7 +32,7 @@ import {
 } from "@/lib/company-audit";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { retireDemoStaff, scrubNorthlineCrewFromJobs } from "@/lib/supabase/retire-demo-staff";
-import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingMaterialOrderLifecycle, missingMaterialOrderLifecycleMessage, isMissingMaterialOrderNumberTrigger, missingMaterialOrderNumberTriggerMessage, isMaterialOrderIdConflict, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, isMissingInvoiceContractType, isMissingInvoiceContractTypes, missingContractTypesMessage, missingInvoiceContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
+import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingDiscountDescription, missingDiscountDescriptionMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingMaterialOrderLifecycle, missingMaterialOrderLifecycleMessage, isMissingMaterialOrderNumberTrigger, missingMaterialOrderNumberTriggerMessage, isMaterialOrderIdConflict, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, isMissingInvoiceContractType, isMissingInvoiceContractTypes, missingContractTypesMessage, missingInvoiceContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
 import {
   eventTimesAreInvitable,
   externalInvitees,
@@ -5731,6 +5731,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         taxRate: defaultTaxRateForMarket(market) === 0 ? 0 : templateFields?.taxRate ?? defaultTaxRateForMarket(market),
         discountKind: templateFields?.discountKind,
         discountValue: templateFields?.discountValue,
+        discountDescription: templateFields?.discountDescription,
         depositKind: templateFields?.depositKind,
         depositValue: templateFields?.depositValue,
         packageMode: templateFields?.packageMode,
@@ -5780,6 +5781,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         tax_rate: estimate.taxRate,
         discount_kind: estimate.discountKind,
         discount_value: estimate.discountValue,
+        discount_description: estimate.discountDescription,
         deposit_kind: estimate.depositKind,
         deposit_value: estimate.depositValue,
         intro: estimate.intro,
@@ -5822,6 +5824,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         data = retry.data;
         error = retry.error;
         if (!error && data) toast.message(missingEstimateMarginMessage());
+      }
+      if (error && isMissingDiscountDescription(error)) {
+        const { discount_description: _desc, ...withoutDesc } = payload;
+        const retry = await supabase.from("estimates").insert(withoutDesc).select("*").single();
+        data = retry.data;
+        error = retry.error;
+        if (!error && data) toast.message(missingDiscountDescriptionMessage());
       }
       if (error && isMissingEstimateLumpSum(error)) {
         const { subtotal_override: _override, hide_line_prices: _hide, ...withoutLump } = payload;
@@ -5997,6 +6006,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       patch.taxRate !== undefined ||
       patch.discountKind !== undefined ||
       patch.discountValue !== undefined ||
+      patch.discountDescription !== undefined ||
       patch.depositKind !== undefined ||
       patch.depositValue !== undefined ||
       patch.subtotalOverride !== undefined ||
@@ -6037,6 +6047,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.message(missingEstimateMarginMessage());
         await finish();
         pushPipelineValue();
+        return;
+      }
+      if (isMissingDiscountDescription(error) && patch.discountDescription !== undefined) {
+        apply();
+        toast.message(missingDiscountDescriptionMessage());
+        await finish();
         return;
       }
       if (isMissingEstimateLumpSum(error)) {
@@ -7048,6 +7064,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         taxRate,
         discountKind: source.discountKind,
         discountValue: source.discountValue,
+        discountDescription: source.discountDescription,
         depositKind: source.depositKind,
         depositValue: source.depositValue,
         packageMode: source.packageMode,
@@ -7142,6 +7159,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         taxRate,
         discountKind: source.discountKind,
         discountValue: source.discountValue,
+        discountDescription: source.discountDescription,
         depositKind: source.depositKind,
         depositValue: source.depositValue,
         packageMode: source.packageMode,
@@ -7196,6 +7214,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         tax_rate: template.taxRate,
         discount_kind: template.discountKind,
         discount_value: template.discountValue,
+        discount_description: template.discountDescription,
         deposit_kind: template.depositKind,
         deposit_value: template.depositValue,
         package_mode: template.packageMode,
@@ -7208,6 +7227,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         data = retry.data;
         error = retry.error;
         if (!error && data) toast.message(missingEstimateTemplatePackagesMessage());
+      }
+      if (error && isMissingDiscountDescription(error)) {
+        const { discount_description: _desc, ...withoutDesc } = payload;
+        const retry = await supabase.from("estimate_templates").insert(withoutDesc).select("*").single();
+        data = retry.data;
+        error = retry.error;
+        if (!error && data) toast.message(missingDiscountDescriptionMessage());
       }
       if (error) {
         if (isMissingEstimateTemplates(error)) {
@@ -7255,6 +7281,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       if (isMissingEstimateTemplatePackages(error)) {
         apply();
         toast.message(missingEstimateTemplatePackagesMessage());
+        return;
+      }
+      if (isMissingDiscountDescription(error) && patch.discountDescription !== undefined) {
+        apply();
+        toast.message(missingDiscountDescriptionMessage());
         return;
       }
       if (isMissingEstimateTemplates(error)) {
@@ -7323,6 +7354,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         tax_rate: template.taxRate,
         discount_kind: template.discountKind,
         discount_value: template.discountValue,
+        discount_description: template.discountDescription,
         deposit_kind: template.depositKind,
         deposit_value: template.depositValue,
         package_mode: template.packageMode,
@@ -7335,6 +7367,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         data = retry.data;
         error = retry.error;
         if (!error && data) toast.message(missingEstimateTemplatePackagesMessage());
+      }
+      if (error && isMissingDiscountDescription(error)) {
+        const { discount_description: _desc, ...withoutDesc } = payload;
+        const retry = await supabase.from("estimate_templates").insert(withoutDesc).select("*").single();
+        data = retry.data;
+        error = retry.error;
+        if (!error && data) toast.message(missingDiscountDescriptionMessage());
       }
       if (error) {
         if (isMissingEstimateTemplates(error)) {

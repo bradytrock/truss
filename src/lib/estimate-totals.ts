@@ -25,6 +25,17 @@ export function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
 }
 
+/** Label for the document discount on proposals, PDFs, and converted invoice lines. */
+export function discountLineLabel(
+  estimate: Pick<Estimate, "discountKind" | "discountValue"> &
+    Partial<Pick<Estimate, "discountDescription">>,
+) {
+  const custom = (estimate.discountDescription ?? "").trim();
+  if (custom) return custom;
+  if (estimate.discountKind === "percent") return `Discount (${estimate.discountValue}%)`;
+  return "Discount";
+}
+
 export function lineAmount(line: Pick<EstimateLine, "quantity" | "unitCost">) {
   return roundMoney(line.quantity * line.unitCost);
 }
@@ -340,10 +351,7 @@ export function invoiceLinesFromEstimate(
       }));
   if (totals.discount > 0) {
     out.push({
-      description:
-        estimate.discountKind === "percent"
-          ? `Discount (${estimate.discountValue}%)`
-          : "Discount",
+      description: discountLineLabel(estimate),
       quantity: 1,
       unit: "",
       unitCost: -totals.discount,
@@ -392,6 +400,7 @@ export type EstimateDraft = Omit<
   | "taxRate"
   | "discountKind"
   | "discountValue"
+  | "discountDescription"
   | "depositKind"
   | "depositValue"
   | "intro"
@@ -428,6 +437,7 @@ export type EstimateDraft = Omit<
       | "taxRate"
       | "discountKind"
       | "discountValue"
+      | "discountDescription"
       | "depositKind"
       | "depositValue"
       | "intro"
@@ -482,6 +492,7 @@ export function fillEstimate(estimate: EstimateDraft): Estimate {
     taxRate: estimate.taxRate ?? 0,
     discountKind: estimate.discountKind ?? "percent",
     discountValue: estimate.discountValue ?? 0,
+    discountDescription: estimate.discountDescription?.trim() ?? "",
     depositKind: estimate.depositKind ?? "percent",
     depositValue: estimate.depositValue ?? 0,
     intro: estimate.intro ?? "",

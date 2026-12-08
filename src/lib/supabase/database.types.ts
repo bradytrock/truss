@@ -1001,6 +1001,7 @@ export type Database = {
           tax_rate: number;
           discount_kind: string;
           discount_value: number;
+          discount_description: string;
           deposit_kind: string;
           deposit_value: number;
           intro: string;
@@ -1049,6 +1050,7 @@ export type Database = {
           tax_rate?: number;
           discount_kind?: string;
           discount_value?: number;
+          discount_description?: string;
           deposit_kind?: string;
           deposit_value?: number;
           intro?: string;
@@ -1136,6 +1138,7 @@ export type Database = {
           tax_rate: number;
           discount_kind: string;
           discount_value: number;
+          discount_description: string;
           deposit_kind: string;
           deposit_value: number;
           package_mode: string;
@@ -1155,6 +1158,7 @@ export type Database = {
           tax_rate?: number;
           discount_kind?: string;
           discount_value?: number;
+          discount_description?: string;
           deposit_kind?: string;
           deposit_value?: number;
           package_mode?: string;

@@ -163,6 +163,18 @@ export function missingEstimateMarginMessage() {
   return `Saved in this browser. Run ${ESTIMATE_MARGIN_SQL} in the SQL editor so whole-estimate margin persists.`;
 }
 
+export const DISCOUNT_DESCRIPTION_SQL = "supabase/migrations/20261208190000_discount_description.sql";
+
+export function isMissingDiscountDescription(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = (error.message ?? "").toLowerCase();
+  return message.includes("discount_description");
+}
+
+export function missingDiscountDescriptionMessage() {
+  return `Saved in this browser. Run ${DISCOUNT_DESCRIPTION_SQL} in the SQL editor so discount labels persist.`;
+}
+
 export const SHARE_TOKEN_SQL = "supabase/migrations/20260819300000_share_tokens.sql";
 export const PROJECT_FINANCIALS_SQL = "supabase/migrations/20260819340000_project_financials.sql";
 export const ORIGINATOR_SQL = "supabase/migrations/20260820120000_opportunity_originator.sql";

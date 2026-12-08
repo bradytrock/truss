@@ -1,6 +1,6 @@
 import type { CompanySettings, Estimate, EstimateLine, EstimateSignatureEvent, Invoice, InvoiceLine, JobPhoto, Payment } from "@/lib/types";
 import { companyEstimateTermsFor, companyInvoiceTermsFor, invoiceContractForDocument } from "@/lib/contract-types";
-import { estimateTotals, groupEstimateLines, lineAmount, lineIncluded, toClientFacingProposal, totalsForPackage } from "@/lib/estimate-totals";
+import { discountLineLabel, estimateTotals, groupEstimateLines, lineAmount, lineIncluded, toClientFacingProposal, totalsForPackage } from "@/lib/estimate-totals";
 import {
   gbbPrintSections,
   isGbbEstimate,
@@ -1238,9 +1238,7 @@ export async function buildEstimatePdf(raw: {
     }
     if (totals.discount > 0) {
       summaryRows.push([
-        input.estimate.discountKind === "percent"
-          ? `Discount (${input.estimate.discountValue}%)`
-          : "Discount",
+        discountLineLabel(input.estimate),
         `-${formatMoney(totals.discount)}`,
       ]);
     }

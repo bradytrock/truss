@@ -231,6 +231,11 @@ export function TemplateWriter({ template }: { template: EstimateTemplate }) {
             onChange={(discountKind, discountValue) =>
               void crm.updateEstimateTemplate(template.id, { discountKind, discountValue })
             }
+            description={template.discountDescription}
+            descriptionPlaceholder="Label (optional) — e.g. Military discount"
+            onDescriptionChange={(discountDescription) =>
+              void crm.updateEstimateTemplate(template.id, { discountDescription })
+            }
           />
           <AdjustmentFields
             label="Deposit"

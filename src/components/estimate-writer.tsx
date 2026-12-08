@@ -611,12 +611,18 @@ export function AdjustmentFields({
   value,
   disabled,
   onChange,
+  description,
+  descriptionPlaceholder,
+  onDescriptionChange,
 }: {
   label: string;
   kind: AdjustmentKind;
   value: number;
   disabled?: boolean;
   onChange: (kind: AdjustmentKind, value: number) => void;
+  description?: string;
+  descriptionPlaceholder?: string;
+  onDescriptionChange?: (description: string) => void;
 }) {
   return (
     <div>
@@ -659,6 +665,17 @@ export function AdjustmentFields({
           />
         )}
       </div>
+      {onDescriptionChange ? (
+        <CommitInput
+          className="mt-2"
+          placeholder={descriptionPlaceholder ?? "Label (optional)"}
+          disabled={disabled}
+          value={description ?? ""}
+          onCommit={(next) => {
+            if (next !== (description ?? "")) onDescriptionChange(next);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
