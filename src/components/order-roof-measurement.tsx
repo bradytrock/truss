@@ -360,6 +360,9 @@ export function OrderRoofMeasurement({ jobId }: { jobId: string }) {
           </section>
 
           <aside className="flex flex-col gap-4">
+            <p className="rounded-2xl border border-black/8 bg-white px-4 py-3 text-sm text-muted-foreground shadow-sm">
+              Parcel lines aren&apos;t connected yet. Confirm the pin sits on the homeowner&apos;s roof before you run the measurement.
+            </p>
             <section className="rounded-2xl border border-black/8 bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold">Property</h2>

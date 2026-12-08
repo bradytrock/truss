@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { loadProfileCompany } from "@/lib/eagleview-server";
-import { lookupParcelNear, mapsConfigured, parcelConfigured, streetViewConfigured } from "@/lib/parcel-server";
+import { mapsConfigured, streetViewConfigured } from "@/lib/parcel-server";
 import { geocodeAddress } from "@/lib/geocode-server";
 import { isValidLatLng, jobSiteQuery } from "@/lib/project-map-logic";
 import { solarConfigured } from "@/lib/solar-measure-server";
@@ -78,14 +78,8 @@ export async function GET(request: Request) {
   const yearBuilt = typeof property.yearBuilt === "number" ? property.yearBuilt : null;
   const lotSqFt = typeof property.lotSqFt === "number" ? property.lotSqFt : null;
 
-  let parcel = null as Awaited<ReturnType<typeof lookupParcelNear>>;
-  if (parcelConfigured() && isValidLatLng(lat ?? Number.NaN, lng ?? Number.NaN)) {
-    parcel = await lookupParcelNear({
-      lat: lat as number,
-      lng: lng as number,
-      addressLabel: [job.street, job.city].filter(Boolean).join(", "),
-    });
-  }
+  // Parcel outlines stay off until a free source is wired. The order page explains that above Property.
+  const parcel = null;
 
   return NextResponse.json({
     job: {
@@ -113,7 +107,7 @@ export async function GET(request: Request) {
     parcel,
     features: {
       solarConfigured: solarConfigured(),
-      parcelLines: parcelConfigured(),
+      parcelLines: false,
       streetView: streetViewConfigured(),
       maps: mapsConfigured(),
     },
