@@ -1,0 +1,1639 @@
+/**
+ * Pure roof math for a satellite estimate.
+ * Squares and pitch come from Solar API segment stats. Edge lengths come from
+ * plane adjacency (azimuth + bounding boxes) or, when a DSM is available, from
+ * the labeled surface. Nothing in this file calls the network.
+ */
+
+import {
+  edgeLengthFeet,
+  facetPoints,
+  measureRoof,
+  pitchLabel,
+  polygonAreaPx,
+  slopeFactor,
+  type RoofDrawing,
+} from "./roof-measure.ts";
+
+export const MEASUREMENT_SOURCES = ["eagleview", "in_house", "satellite_ai", "manual"] as const;
+export type MeasurementSource = (typeof MEASUREMENT_SOURCES)[number];
+
+export const WASTE_CHOICES = [8, 10, 12, 15, 17] as const;
+
+export const SATELLITE_DISCLAIMER =
+  "Satellite estimate — verify before you quote. Not an EagleView report and not for insurance claims.";
+
+const M_PER_DEG_LAT = 111_320;
+const FT_PER_M = 3.280839895;
+const SQFT_PER_M2 = 10.76391041671;
+
+export type LatLng = { lat: number; lng: number };
+
+export type SolarSegment = {
+  pitchDegrees: number;
+  azimuthDegrees: number;
+  /** Sloped roof area (Solar `areaMeters2`). */
+  areaMeters2: number;
+  groundAreaMeters2: number;
+  center: LatLng;
+  bbox: { sw: LatLng; ne: LatLng };
+  planeHeightMeters: number;
+};
+
+export type DiagramPoint = { x: number; y: number };
+
+export type DiagramEdgeKind = "ridge" | "hip" | "valley" | "eave" | "rake" | "step_flashing";
+
+export type RoofDiagram = {
+  width: number;
+  height: number;
+  outline: "dsm" | "bbox" | "trace" | "none";
+  planes: Array<{
+    id: string;
+    pitch: string;
+    pitchRise: number;
+    azimuth: number;
+    sqFt: number;
+    points: DiagramPoint[];
+  }>;
+  edges: Array<{
+    kind: DiagramEdgeKind;
+    feet: number;
+    points: DiagramPoint[];
+  }>;
+};
+
+export type PitchBand = { pitch: string; rise: number; sqFt: number; percent: number };
+
+export type ConfidenceNote = { tone: "good" | "warn"; text: string };
+
+export type DerivedRoof = {
+  totalSquares: number;
+  totalAreaSqFt: number;
+  wastePercent: number;
+  suggestedWastePercent: number;
+  suggestedSquares: number;
+  pitchSummary: string;
+  predominantPitch: string;
+  pitchRange: string;
+  facets: number;
+  ridgesLf: number;
+  hipsLf: number;
+  valleysLf: number;
+  eavesLf: number;
+  rakesLf: number;
+  stepFlashingLf: number;
+  dripEdgeLf: number;
+  stories: number;
+  layers: number;
+  roofType: string;
+  confidence: "high" | "medium" | "low";
+  confidenceScore: number;
+  confidenceNotes: ConfidenceNote[];
+  imageryDate: string | null;
+  imageryQuality: string;
+  pitchBands: PitchBand[];
+  steepSqFt: number;
+  steepPercent: number;
+  steepSquares: number;
+  diagram: RoofDiagram;
+  wasteReason: string;
+  disclaimer: string;
+  outline: RoofDiagram["outline"];
+  planeFit: number;
+};
+
+export type EdgeLengths = {
+  ridgesLf: number;
+  hipsLf: number;
+  valleysLf: number;
+  eavesLf: number;
+  rakesLf: number;
+  stepFlashingLf: number;
+};
+
+export function round1(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+export function round2(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+function round0(value: number) {
+  return Math.round(value);
+}
+
+export function pitchRiseFromDegrees(degrees: number) {
+  if (!Number.isFinite(degrees)) return 0;
+  const clamped = Math.min(75, Math.max(0, degrees));
+  return 12 * Math.tan((clamped * Math.PI) / 180);
+}
+
+export function snapPitchRise(rise: number) {
+  if (!Number.isFinite(rise) || rise <= 0) return 0;
+  return Math.max(0, Math.round(rise));
+}
+
+export function pitchLabelFromRise(rise: number) {
+  return `${snapPitchRise(rise)}/12`;
+}
+
+export function pitchLabelFromDegrees(degrees: number) {
+  return pitchLabelFromRise(pitchRiseFromDegrees(degrees));
+}
+
+export function slopedSqFtFromMeters(areaMeters2: number) {
+  if (!Number.isFinite(areaMeters2) || areaMeters2 <= 0) return 0;
+  return areaMeters2 * SQFT_PER_M2;
+}
+
+export function squaresFromSqFt(sqFt: number) {
+  if (!Number.isFinite(sqFt) || sqFt <= 0) return 0;
+  return round2(sqFt / 100);
+}
+
+export function sqFtFromSquares(squares: number) {
+  if (!Number.isFinite(squares) || squares <= 0) return 0;
+  return round0(squares * 100);
+}
+
+/** 3 bundles per square, the usual architectural-shingle coverage. */
+export function bundlesForSquares(squares: number) {
+  if (!Number.isFinite(squares) || squares <= 0) return 0;
+  return Math.round(squares * 3);
+}
+
+export function orderFromWaste(squares: number, wastePercent: number) {
+  const safeSquares = Number.isFinite(squares) ? Math.max(0, squares) : 0;
+  const waste = Number.isFinite(wastePercent) ? Math.max(0, wastePercent) : 0;
+  const orderSquares = round2(safeSquares * (1 + waste / 100));
+  return {
+    orderSquares,
+    wasteSquares: round2(orderSquares - safeSquares),
+    bundles: bundlesForSquares(orderSquares),
+  };
+}
+
+export function snapWasteChoice(value: number) {
+  let best: (typeof WASTE_CHOICES)[number] = 12;
+  let distance = Infinity;
+  for (const choice of WASTE_CHOICES) {
+    const delta = Math.abs(choice - value);
+    if (delta < distance) {
+      distance = delta;
+      best = choice;
+    }
+  }
+  return best;
+}
+
+export function suggestedSatelliteWaste(input: {
+  facets: number;
+  hipsLf: number;
+  valleysLf: number;
+  squares: number;
+}) {
+  const facets = Math.max(0, input.facets);
+  let waste = 10;
+  if (facets <= 1) waste = 8;
+  else if (facets === 2) waste = 10;
+  else if (facets <= 4) waste = 12;
+  else if (facets <= 8) waste = 15;
+  else waste = 17;
+  if (input.squares > 0 && input.valleysLf / input.squares > 8) waste += 3;
+  if (input.hipsLf > 0 && facets >= 4) waste += 2;
+  return snapWasteChoice(waste);
+}
+
+export function roofTypeLabel(input: {
+  facets: number;
+  hipsLf: number;
+  valleysLf: number;
+  rakesLf: number;
+  ridgesLf: number;
+}) {
+  if (input.facets <= 1) return "Shed";
+  const hip = input.hipsLf >= 8;
+  const rake = input.rakesLf >= 8;
+  const valley = input.valleysLf >= 8;
+  if (hip && rake && !valley) return "Hip with gable wing";
+  if (hip && valley) return "Hip with valleys";
+  if (hip) return "Hip";
+  if (valley && input.facets > 4) return "Cut-up";
+  if (input.facets === 2 && input.ridgesLf > 0) return "Gable";
+  if (input.facets <= 3) return "Gable";
+  return "Complex";
+}
+
+export function storiesFromHeights(heightsMeters: number[]) {
+  const heights = heightsMeters.filter((value) => Number.isFinite(value) && value > 1);
+  if (!heights.length) return 1;
+  const sorted = [...heights].sort((a, b) => a - b);
+  const mid = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  if (mid < 5.2) return 1;
+  if (mid < 8.2) return 2;
+  return 3;
+}
+
+export function wasteReason(input: { roofType: string; facets: number; valleysLf: number }) {
+  const parts = [input.roofType.toLowerCase(), `${input.facets} facet${input.facets === 1 ? "" : "s"}`];
+  if (input.valleysLf >= 1) parts.push(`${round0(input.valleysLf)}' valleys`);
+  return parts.join(", ");
+}
+
+export function normalizeAddressKey(site: {
+  street?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  location?: string;
+}) {
+  const street = site.street?.trim() ?? "";
+  const city = site.city?.trim() ?? "";
+  const state = site.state?.trim() ?? "";
+  const postal = site.postalCode?.trim() ?? "";
+  const cityState = [city, state].filter(Boolean).join(", ");
+  const locality = [cityState, postal].filter(Boolean).join(" ");
+  const line = [street, locality].filter(Boolean).join(", ") || (site.location ?? "").trim();
+  return line.toLowerCase().replace(/[.,#]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function coordKey(lat: number, lng: number) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return "";
+  return `${lat.toFixed(4)},${lng.toFixed(4)}`;
+}
+
+export function imageryDateIso(value: { year?: number; month?: number; day?: number } | null | undefined) {
+  const year = value?.year;
+  const month = value?.month;
+  const day = value?.day;
+  if (!year || !month || !day) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export function formatMeasureDate(iso: string | null | undefined, withYear = true) {
+  if (!iso) return "";
+  const [year, month, day] = iso.slice(0, 10).split("-").map(Number);
+  if (!year || !month || !day) return "";
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(withYear ? { year: "numeric" } : {}),
+    timeZone: "UTC",
+  });
+}
+
+export function imageryAgeLabel(imageryDate: string | null, now = new Date()) {
+  if (!imageryDate) return "";
+  const [year, month, day] = imageryDate.slice(0, 10).split("-").map(Number);
+  if (!year || !month || !day) return "";
+  const then = Date.UTC(year, month - 1, day);
+  const months = (now.getUTCFullYear() - year) * 12 + (now.getUTCMonth() - (month - 1));
+  const dayAdjust = now.getUTCDate() < day ? 1 : 0;
+  const age = Math.max(0, months - dayAdjust);
+  if (Number.isNaN(then)) return "";
+  if (age <= 0) return "this month";
+  if (age === 1) return "1 month old";
+  if (age < 12) return `${age} months old`;
+  const years = Math.floor(age / 12);
+  return years === 1 ? "1 year old" : `${years} years old`;
+}
+
+export function imageryIsBefore(imageryDate: string | null, eventDate: string | null | undefined) {
+  if (!imageryDate || !eventDate) return false;
+  const imagery = imageryDate.slice(0, 10);
+  const event = eventDate.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(imagery) || !/^\d{4}-\d{2}-\d{2}$/.test(event)) return false;
+  return imagery < event;
+}
+
+export function versionNote(version: number, previousAt: string | null) {
+  if (version <= 1) return version === 1 ? "v1" : "";
+  if (!previousAt) return `v${version}`;
+  return `v${version} · replaced v${version - 1} (${formatMeasureDate(previousAt, false)})`;
+}
+
+export function sourceBadge(source: MeasurementSource, measuredAt: string) {
+  const date = formatMeasureDate(measuredAt);
+  if (source === "eagleview") return date ? `EagleView · ${date}` : "EagleView";
+  if (source === "in_house") return date ? `In-house · ${date}` : "In-house";
+  if (source === "manual") return date ? `Manual · ${date}` : "Manual";
+  return date ? `AI measured · ${date}` : "AI measured";
+}
+
+export function scoreConfidence(input: {
+  quality: string;
+  imageryDate: string | null;
+  facets: number;
+  outline: RoofDiagram["outline"];
+  planeFit: number;
+  now?: Date;
+}) {
+  const quality = input.quality.toUpperCase();
+  const notes: ConfidenceNote[] = [];
+  let score = 0;
+  if (quality === "HIGH") {
+    score += 30;
+    const month = Number(input.imageryDate?.slice(5, 7));
+    notes.push({
+      tone: "good",
+      text: month >= 11 || month <= 3 ? "Sharp, leaf-off imagery" : "Sharp aerial imagery",
+    });
+  } else if (quality === "MEDIUM") {
+    score += 20;
+    notes.push({ tone: "good", text: "Imagery is clear enough to read the planes" });
+  } else if (quality === "LOW" || quality === "BASE") {
+    score += 8;
+    notes.push({ tone: "warn", text: "Imagery quality is low — confirm pitch and edges" });
+  } else {
+    score += 12;
+  }
+
+  const now = input.now ?? new Date();
+  let ageMonths = 18;
+  if (input.imageryDate) {
+    const [year, month, day] = input.imageryDate.split("-").map(Number);
+    if (year && month) {
+      ageMonths = (now.getUTCFullYear() - year) * 12 + (now.getUTCMonth() - (month - 1));
+      if (day && now.getUTCDate() < day) ageMonths -= 1;
+    }
+  }
+  if (!input.imageryDate) score += 8;
+  else if (ageMonths <= 12) score += 20;
+  else if (ageMonths <= 24) score += 14;
+  else if (ageMonths <= 36) score += 8;
+  else {
+    score += 3;
+    notes.push({ tone: "warn", text: "Imagery is more than 3 years old" });
+  }
+
+  if (input.facets >= 1 && input.facets <= 8) score += 15;
+  else if (input.facets <= 14) score += 10;
+  else if (input.facets <= 24) score += 6;
+  else score += 3;
+
+  if (input.outline === "dsm" || input.outline === "trace") {
+    score += 20;
+    notes.push({ tone: "good", text: "Pitch from the 3D surface model" });
+  } else if (input.outline === "bbox") {
+    score += 8;
+    notes.push({ tone: "warn", text: "Outline is approximate — verify edges on the photo" });
+    notes.push({ tone: "good", text: "Pitch from roof-segment stats" });
+  } else {
+    notes.push({ tone: "warn", text: "No roof outline — numbers only" });
+    notes.push({ tone: "good", text: "Pitch from roof-segment stats" });
+  }
+
+  const fit = Number.isFinite(input.planeFit) ? input.planeFit : 1;
+  if (input.outline === "dsm") {
+    if (fit >= 0.75) score += 15;
+    else if (fit >= 0.5) {
+      score += 8;
+      notes.push({ tone: "warn", text: "Some planes don't fit the surface — verify those facets" });
+    } else {
+      score += 3;
+      notes.push({ tone: "warn", text: "Tree cover or clutter — verify the facets" });
+    }
+  } else {
+    score += 8;
+  }
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  const confidence: DerivedRoof["confidence"] = score >= 75 ? "high" : score >= 50 ? "medium" : "low";
+  if (confidence === "low") {
+    notes.push({ tone: "warn", text: "Low confidence — order EagleView before a firm quote or a claim" });
+  }
+  return { score, confidence, notes };
+}
+
+export function priceRangeForRoof(input: {
+  totalSquares: number;
+  suggestedSquares: number;
+  pricePerSquare: number | null;
+  bookUnitPrices: number[];
+}) {
+  const measured = Number.isFinite(input.totalSquares) ? Math.max(0, input.totalSquares) : 0;
+  const suggested = Number.isFinite(input.suggestedSquares) ? Math.max(measured, input.suggestedSquares) : measured;
+  const setting = input.pricePerSquare;
+  if (setting != null && Number.isFinite(setting) && setting > 0) {
+    return {
+      basis: "setting" as const,
+      low: round0(measured * setting),
+      high: round0(suggested * setting),
+      lowPerSquare: round2(setting),
+      highPerSquare: round2(setting),
+    };
+  }
+  const prices = input.bookUnitPrices.filter((price) => Number.isFinite(price) && price > 0);
+  if (!prices.length || measured <= 0) {
+    return { basis: "none" as const, low: 0, high: 0, lowPerSquare: 0, highPerSquare: 0 };
+  }
+  const lowPerSquare = Math.min(...prices);
+  const highPerSquare = Math.max(...prices);
+  return {
+    basis: "price_book" as const,
+    low: round0(measured * lowPerSquare),
+    high: round0(suggested * highPerSquare),
+    lowPerSquare: round2(lowPerSquare),
+    highPerSquare: round2(highPerSquare),
+  };
+}
+
+export function mergeEdgeHint(base: EdgeLengths, hint: Partial<EdgeLengths> | null): EdgeLengths & { usedHint: boolean } {
+  if (!hint) return { ...base, usedHint: false };
+  let used = false;
+  const next = { ...base };
+  (Object.keys(base) as Array<keyof EdgeLengths>).forEach((key) => {
+    const value = hint[key];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 4000) return;
+    const current = base[key];
+    if (current <= 0) {
+      if (value > 0 && value < 1500) {
+        next[key] = round1(value);
+        used = true;
+      }
+      return;
+    }
+    const ratio = value / current;
+    if (ratio >= 0.4 && ratio <= 2.2) {
+      next[key] = round1(value);
+      used = true;
+    }
+  });
+  return { ...next, usedHint: used };
+}
+
+type Enu = { e: number; n: number };
+
+function downslope(azimuth: number): Enu {
+  const rad = (azimuth * Math.PI) / 180;
+  return { e: Math.sin(rad), n: Math.cos(rad) };
+}
+
+function toEnu(lat: number, lng: number, originLat: number, originLng: number): Enu {
+  const cos = Math.cos((originLat * Math.PI) / 180);
+  return {
+    e: (lng - originLng) * M_PER_DEG_LAT * Math.max(0.2, cos),
+    n: (lat - originLat) * M_PER_DEG_LAT,
+  };
+}
+
+export function fromEnu(originLat: number, originLng: number, e: number, n: number): LatLng {
+  const cos = Math.cos((originLat * Math.PI) / 180);
+  return {
+    lat: originLat + n / M_PER_DEG_LAT,
+    lng: originLng + e / (M_PER_DEG_LAT * Math.max(0.2, cos)),
+  };
+}
+
+function azimuthDelta(a: number, b: number) {
+  let delta = Math.abs(a - b) % 360;
+  if (delta > 180) delta = 360 - delta;
+  return delta;
+}
+
+function toward(from: Enu, to: Enu, azimuth: number) {
+  const v = downslope(azimuth);
+  const de = to.e - from.e;
+  const dn = to.n - from.n;
+  const len = Math.hypot(de, dn) || 1;
+  return (de / len) * v.e + (dn / len) * v.n;
+}
+
+type Plane = {
+  id: string;
+  azimuth: number;
+  pitchDegrees: number;
+  rise: number;
+  areaMeters2: number;
+  ground: number;
+  height: number;
+  center: Enu;
+  u: Enu;
+  v: Enu;
+  L: number;
+  D: number;
+  slopedSide: number;
+  rect: Enu[];
+  minE: number;
+  maxE: number;
+  minN: number;
+  maxN: number;
+};
+
+function fitPlane(segment: SolarSegment, index: number, origin: LatLng): Plane | null {
+  if (!Number.isFinite(segment.center.lat) || !Number.isFinite(segment.center.lng)) return null;
+  const center = toEnu(segment.center.lat, segment.center.lng, origin.lat, origin.lng);
+  const sw = toEnu(segment.bbox.sw.lat, segment.bbox.sw.lng, origin.lat, origin.lng);
+  const ne = toEnu(segment.bbox.ne.lat, segment.bbox.ne.lng, origin.lat, origin.lng);
+  const minE = Math.min(sw.e, ne.e);
+  const maxE = Math.max(sw.e, ne.e);
+  const minN = Math.min(sw.n, ne.n);
+  const maxN = Math.max(sw.n, ne.n);
+  const corners = [
+    { e: minE, n: minN },
+    { e: maxE, n: minN },
+    { e: maxE, n: maxN },
+    { e: minE, n: maxN },
+  ];
+  const azimuth = Number.isFinite(segment.azimuthDegrees) ? segment.azimuthDegrees : 0;
+  const v = downslope(azimuth);
+  const u = { e: v.n, n: -v.e };
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const corner of corners) {
+    const pu = corner.e * u.e + corner.n * u.n;
+    const pv = corner.e * v.e + corner.n * v.n;
+    minU = Math.min(minU, pu);
+    maxU = Math.max(maxU, pu);
+    minV = Math.min(minV, pv);
+    maxV = Math.max(maxV, pv);
+  }
+  const pitchDegrees = Number.isFinite(segment.pitchDegrees) ? Math.min(75, Math.max(0, segment.pitchDegrees)) : 0;
+  const pitchRad = (pitchDegrees * Math.PI) / 180;
+  const area = Number.isFinite(segment.areaMeters2) ? Math.max(0, segment.areaMeters2) : 0;
+  const ground =
+    segment.groundAreaMeters2 > 0
+      ? segment.groundAreaMeters2
+      : area * Math.cos(pitchRad);
+  const extentU = Math.max(0.5, maxU - minU);
+  const extentV = Math.max(0.5, maxV - minV);
+  const scale = Math.min(1.25, Math.sqrt(Math.max(ground, 0.01) / (extentU * extentV)));
+  const L = extentU * scale;
+  const D = extentV * scale;
+  const slopedSide = D / Math.max(0.25, Math.cos(pitchRad));
+  const halfL = L / 2;
+  const halfD = D / 2;
+  const at = (alongU: number, alongV: number): Enu => ({
+    e: center.e + u.e * alongU + v.e * alongV,
+    n: center.n + u.n * alongU + v.n * alongV,
+  });
+  return {
+    id: `p${index + 1}`,
+    azimuth,
+    pitchDegrees,
+    rise: pitchRiseFromDegrees(pitchDegrees),
+    areaMeters2: area,
+    ground,
+    height: Number.isFinite(segment.planeHeightMeters) ? segment.planeHeightMeters : 0,
+    center,
+    u,
+    v,
+    L,
+    D,
+    slopedSide,
+    rect: [at(-halfL, -halfD), at(halfL, -halfD), at(halfL, halfD), at(-halfL, halfD)],
+    minE,
+    maxE,
+    minN,
+    maxN,
+  };
+}
+
+function boxesTouch(a: Plane, b: Plane) {
+  const gap = 2;
+  return a.minE - gap <= b.maxE && a.maxE + gap >= b.minE && a.minN - gap <= b.maxN && a.maxN + gap >= b.minN;
+}
+
+function intervalOverlap(a0: number, a1: number, b0: number, b1: number) {
+  return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+}
+
+type LengthDraft = {
+  ridgeM: number;
+  hipM: number;
+  valleyM: number;
+  eaveM: number;
+  rakeM: number;
+  shared: Array<{ kind: DiagramEdgeKind; a: Enu; b: Enu; meters: number }>;
+};
+
+function edgeLengthsFromPlanes(planes: Plane[]): LengthDraft {
+  const highLeft = planes.map((plane) => plane.L);
+  const lowLeft = planes.map((plane) => plane.L);
+  const rakeLeft = planes.map((plane) => plane.slopedSide * 2);
+  let ridgeM = 0;
+  let hipM = 0;
+  let valleyM = 0;
+  const shared: LengthDraft["shared"] = [];
+
+  for (let i = 0; i < planes.length; i += 1) {
+    for (let j = i + 1; j < planes.length; j += 1) {
+      const a = planes[i];
+      const b = planes[j];
+      if (!a || !b || !boxesTouch(a, b)) continue;
+      const delta = azimuthDelta(a.azimuth, b.azimuth);
+      const towardA = toward(a.center, b.center, a.azimuth);
+      const towardB = toward(b.center, a.center, b.azimuth);
+      const high = towardA < -0.15 && towardB < -0.15;
+      const low = towardA > 0.15 && towardB > 0.15;
+      if (!high && !low) continue;
+      if (delta >= 150) {
+        const axis = a.u;
+        const a0 = a.center.e * axis.e + a.center.n * axis.n;
+        const b0 = b.center.e * axis.e + b.center.n * axis.n;
+        const overlap = intervalOverlap(a0 - a.L / 2, a0 + a.L / 2, b0 - b.L / 2, b0 + b.L / 2);
+        if (overlap < 0.4) continue;
+        const meters = Math.min(overlap, a.L, b.L);
+        if (high) {
+          ridgeM += meters;
+          highLeft[i] = Math.max(0, (highLeft[i] ?? 0) - meters);
+          highLeft[j] = Math.max(0, (highLeft[j] ?? 0) - meters);
+          shared.push({ kind: "ridge", a: a.rect[0], b: a.rect[1], meters });
+        } else {
+          valleyM += meters;
+          lowLeft[i] = Math.max(0, (lowLeft[i] ?? 0) - meters);
+          lowLeft[j] = Math.max(0, (lowLeft[j] ?? 0) - meters);
+          shared.push({ kind: "valley", a: a.rect[3], b: a.rect[2], meters });
+        }
+      } else if (delta >= 50 && delta <= 130) {
+        const pitch = ((a.pitchDegrees + b.pitchDegrees) / 2) * (Math.PI / 180);
+        const meters = Math.min(a.D, b.D) / Math.max(0.25, Math.cos(pitch));
+        if (high) {
+          hipM += meters;
+          rakeLeft[i] = Math.max(0, (rakeLeft[i] ?? 0) - meters);
+          rakeLeft[j] = Math.max(0, (rakeLeft[j] ?? 0) - meters);
+          shared.push({ kind: "hip", a: a.rect[1], b: a.rect[2], meters });
+        } else {
+          valleyM += meters;
+          rakeLeft[i] = Math.max(0, (rakeLeft[i] ?? 0) - meters);
+          rakeLeft[j] = Math.max(0, (rakeLeft[j] ?? 0) - meters);
+          shared.push({ kind: "valley", a: a.rect[1], b: a.rect[2], meters });
+        }
+      }
+    }
+  }
+
+  let eaveM = 0;
+  let rakeM = 0;
+  let leftoverHigh = 0;
+  planes.forEach((plane, index) => {
+    const low = lowLeft[index] ?? 0;
+    const high = highLeft[index] ?? 0;
+    eaveM += low;
+    rakeM += rakeLeft[index] ?? 0;
+    if (plane.pitchDegrees < 2) eaveM += high;
+    else leftoverHigh += high;
+  });
+  ridgeM += leftoverHigh;
+  return { ridgeM, hipM, valleyM, eaveM, rakeM, shared };
+}
+
+function metersToFeet(meters: number) {
+  return round1(meters * FT_PER_M);
+}
+
+export type GeoBounds = { west: number; south: number; east: number; north: number; width: number; height: number };
+
+export function projectLatLng(lat: number, lng: number, bounds: GeoBounds): DiagramPoint {
+  const width = Math.max(1, bounds.east - bounds.west);
+  const height = Math.max(1, bounds.north - bounds.south);
+  return {
+    x: ((lng - bounds.west) / width) * bounds.width,
+    y: ((bounds.north - lat) / height) * bounds.height,
+  };
+}
+
+function fitProjector(points: Enu[], size = 640, pad = 48) {
+  if (!points.length) {
+    return () => ({ x: size / 2, y: size / 2 });
+  }
+  let minE = Infinity;
+  let maxE = -Infinity;
+  let minN = Infinity;
+  let maxN = -Infinity;
+  for (const point of points) {
+    minE = Math.min(minE, point.e);
+    maxE = Math.max(maxE, point.e);
+    minN = Math.min(minN, point.n);
+    maxN = Math.max(maxN, point.n);
+  }
+  const spanE = Math.max(1, maxE - minE);
+  const spanN = Math.max(1, maxN - minN);
+  const scale = (size - pad * 2) / Math.max(spanE, spanN);
+  return (point: Enu) => ({
+    x: pad + (point.e - minE) * scale,
+    y: pad + (maxN - point.n) * scale,
+  });
+}
+
+function diagramFromPlanes(
+  planes: Plane[],
+  shared: LengthDraft["shared"],
+  origin: LatLng,
+  bounds: GeoBounds | null,
+  outline: RoofDiagram["outline"],
+): RoofDiagram {
+  const all = planes.flatMap((plane) => plane.rect);
+  const projectEnu = bounds
+    ? (point: Enu) => {
+        const ll = fromEnu(origin.lat, origin.lng, point.e, point.n);
+        return projectLatLng(ll.lat, ll.lng, bounds);
+      }
+    : fitProjector(all);
+  const width = bounds?.width ?? 640;
+  const height = bounds?.height ?? 640;
+  const edges: RoofDiagram["edges"] = [];
+  planes.forEach((plane) => {
+    const low = [plane.rect[3], plane.rect[2]];
+    const high = [plane.rect[0], plane.rect[1]];
+    const sideA = [plane.rect[1], plane.rect[2]];
+    const sideB = [plane.rect[0], plane.rect[3]];
+    if (low[0] && low[1]) {
+      edges.push({
+        kind: "eave",
+        feet: metersToFeet(plane.L),
+        points: [projectEnu(low[0]), projectEnu(low[1])],
+      });
+    }
+    if (plane.pitchDegrees >= 2 && high[0] && high[1]) {
+      edges.push({
+        kind: "ridge",
+        feet: metersToFeet(plane.L),
+        points: [projectEnu(high[0]), projectEnu(high[1])],
+      });
+    }
+    if (sideA[0] && sideA[1]) {
+      edges.push({
+        kind: "rake",
+        feet: metersToFeet(plane.slopedSide),
+        points: [projectEnu(sideA[0]), projectEnu(sideA[1])],
+      });
+    }
+    if (sideB[0] && sideB[1]) {
+      edges.push({
+        kind: "rake",
+        feet: metersToFeet(plane.slopedSide),
+        points: [projectEnu(sideB[0]), projectEnu(sideB[1])],
+      });
+    }
+  });
+  for (const edge of shared) {
+    edges.push({
+      kind: edge.kind,
+      feet: metersToFeet(edge.meters),
+      points: [projectEnu(edge.a), projectEnu(edge.b)],
+    });
+  }
+  return {
+    width,
+    height,
+    outline,
+    planes: planes.map((plane) => ({
+      id: plane.id,
+      pitch: pitchLabelFromRise(plane.rise),
+      pitchRise: snapPitchRise(plane.rise),
+      azimuth: plane.azimuth,
+      sqFt: round0(slopedSqFtFromMeters(plane.areaMeters2)),
+      points: plane.rect.map(projectEnu),
+    })),
+    edges,
+  };
+}
+
+function pitchBandsFromPlanes(planes: Array<{ rise: number; sqFt: number }>, totalSqFt: number): PitchBand[] {
+  const groups = new Map<number, number>();
+  for (const plane of planes) {
+    const rise = snapPitchRise(plane.rise);
+    groups.set(rise, (groups.get(rise) ?? 0) + plane.sqFt);
+  }
+  const bands = [...groups.entries()]
+    .map(([rise, sqFt]) => ({
+      pitch: `${rise}/12`,
+      rise,
+      sqFt: round0(sqFt),
+      percent: totalSqFt > 0 ? Math.round((sqFt / totalSqFt) * 100) : 0,
+    }))
+    .sort((a, b) => b.sqFt - a.sqFt);
+  return bands;
+}
+
+function assembleDerived(input: {
+  planes: Array<{ rise: number; sqFt: number; height: number }>;
+  lengths: EdgeLengths;
+  imageryDate: string | null;
+  imageryQuality: string;
+  diagram: RoofDiagram;
+  outline: RoofDiagram["outline"];
+  planeFit: number;
+  now?: Date;
+}): DerivedRoof {
+  const totalSqFt = round0(input.planes.reduce((sum, plane) => sum + plane.sqFt, 0));
+  const totalSquares = squaresFromSqFt(totalSqFt);
+  const bands = pitchBandsFromPlanes(input.planes, totalSqFt);
+  const predominant = bands[0];
+  const significant = bands.filter((band) => band.percent >= 8);
+  const rises = (significant.length ? significant : bands).map((band) => band.rise);
+  const minRise = rises.length ? Math.min(...rises) : 0;
+  const maxRise = rises.length ? Math.max(...rises) : 0;
+  const predominantPitch = predominant?.pitch ?? "0/12";
+  const pitchRange = minRise === maxRise ? predominantPitch : `${minRise}/12–${maxRise}/12`;
+  const steepSqFt = round0(
+    input.planes.filter((plane) => snapPitchRise(plane.rise) >= 8).reduce((sum, plane) => sum + plane.sqFt, 0),
+  );
+  const facets = input.planes.length;
+  const roofType = roofTypeLabel({
+    facets,
+    hipsLf: input.lengths.hipsLf,
+    valleysLf: input.lengths.valleysLf,
+    rakesLf: input.lengths.rakesLf,
+    ridgesLf: input.lengths.ridgesLf,
+  });
+  const waste = suggestedSatelliteWaste({
+    facets,
+    hipsLf: input.lengths.hipsLf,
+    valleysLf: input.lengths.valleysLf,
+    squares: totalSquares,
+  });
+  const order = orderFromWaste(totalSquares, waste);
+  const confidence = scoreConfidence({
+    quality: input.imageryQuality,
+    imageryDate: input.imageryDate,
+    facets,
+    outline: input.outline,
+    planeFit: input.planeFit,
+    now: input.now,
+  });
+  const drip = round1(input.lengths.eavesLf + input.lengths.rakesLf);
+  return {
+    totalSquares,
+    totalAreaSqFt: totalSqFt,
+    wastePercent: waste,
+    suggestedWastePercent: waste,
+    suggestedSquares: order.orderSquares,
+    pitchSummary: pitchRange,
+    predominantPitch,
+    pitchRange,
+    facets,
+    ridgesLf: input.lengths.ridgesLf,
+    hipsLf: input.lengths.hipsLf,
+    valleysLf: input.lengths.valleysLf,
+    eavesLf: input.lengths.eavesLf,
+    rakesLf: input.lengths.rakesLf,
+    stepFlashingLf: input.lengths.stepFlashingLf,
+    dripEdgeLf: drip,
+    stories: storiesFromHeights(input.planes.map((plane) => plane.height)),
+    layers: 1,
+    roofType,
+    confidence: confidence.confidence,
+    confidenceScore: confidence.score,
+    confidenceNotes: confidence.notes,
+    imageryDate: input.imageryDate,
+    imageryQuality: input.imageryQuality,
+    pitchBands: bands,
+    steepSqFt,
+    steepPercent: totalSqFt > 0 ? Math.round((steepSqFt / totalSqFt) * 100) : 0,
+    steepSquares: squaresFromSqFt(steepSqFt),
+    diagram: input.diagram,
+    wasteReason: wasteReason({ roofType, facets, valleysLf: input.lengths.valleysLf }),
+    disclaimer: SATELLITE_DISCLAIMER,
+    outline: input.outline,
+    planeFit: input.planeFit,
+  };
+}
+
+export function deriveFromSegments(
+  segments: SolarSegment[],
+  options: {
+    imageryDate?: string | null;
+    imageryQuality?: string;
+    bounds?: GeoBounds | null;
+    outline?: RoofDiagram["outline"];
+    planeFit?: number;
+    now?: Date;
+  } = {},
+): DerivedRoof {
+  const origin = segmentOrigin(segments);
+  const planes = segments
+    .map((segment, index) => fitPlane(segment, index, origin))
+    .filter((plane): plane is Plane => plane != null && plane.areaMeters2 > 0);
+  const lengths = edgeLengthsFromPlanes(planes);
+  const edgeFeet: EdgeLengths = {
+    ridgesLf: metersToFeet(lengths.ridgeM),
+    hipsLf: metersToFeet(lengths.hipM),
+    valleysLf: metersToFeet(lengths.valleyM),
+    eavesLf: metersToFeet(lengths.eaveM),
+    rakesLf: metersToFeet(lengths.rakeM),
+    stepFlashingLf: 0,
+  };
+  const outline = options.outline ?? "bbox";
+  const diagram = diagramFromPlanes(planes, lengths.shared, origin, options.bounds ?? null, outline);
+  return assembleDerived({
+    planes: planes.map((plane) => ({
+      rise: plane.rise,
+      sqFt: slopedSqFtFromMeters(plane.areaMeters2),
+      height: plane.height,
+    })),
+    lengths: edgeFeet,
+    imageryDate: options.imageryDate ?? null,
+    imageryQuality: options.imageryQuality ?? "",
+    diagram,
+    outline,
+    planeFit: options.planeFit ?? (outline === "dsm" ? 1 : 0.6),
+    now: options.now,
+  });
+}
+
+export function metersPerPixel(bounds: GeoBounds) {
+  const lat = ((bounds.north + bounds.south) / 2) * (Math.PI / 180);
+  const mppX =
+    (Math.abs(bounds.east - bounds.west) * M_PER_DEG_LAT * Math.cos(lat)) / Math.max(1, bounds.width);
+  const mppY = (Math.abs(bounds.north - bounds.south) * M_PER_DEG_LAT) / Math.max(1, bounds.height);
+  return (mppX + mppY) / 2 || 0.25;
+}
+
+function segmentOrigin(segments: SolarSegment[]): LatLng {
+  if (!segments.length) return { lat: 0, lng: 0 };
+  const lat = segments.reduce((sum, segment) => sum + segment.center.lat, 0) / segments.length;
+  const lng = segments.reduce((sum, segment) => sum + segment.center.lng, 0) / segments.length;
+  return { lat, lng };
+}
+
+export function parseBuildingInsights(value: unknown): {
+  segments: SolarSegment[];
+  imageryDate: string | null;
+  imageryQuality: string;
+  center: LatLng | null;
+} {
+  const row = asRecord(value);
+  const potential = asRecord(row.solarPotential);
+  const rawSegments = Array.isArray(potential.roofSegmentStats) ? potential.roofSegmentStats : [];
+  const segments: SolarSegment[] = [];
+  for (const item of rawSegments) {
+    const segment = asRecord(item);
+    const stats = asRecord(segment.stats);
+    const center = asLatLng(segment.center);
+    const box = asRecord(segment.boundingBox);
+    const sw = asLatLng(box.sw);
+    const ne = asLatLng(box.ne);
+    if (!center || !sw || !ne) continue;
+    const area = asFinite(stats.areaMeters2) ?? 0;
+    if (area <= 0) continue;
+    segments.push({
+      pitchDegrees: asFinite(segment.pitchDegrees) ?? 0,
+      azimuthDegrees: asFinite(segment.azimuthDegrees) ?? 0,
+      areaMeters2: area,
+      groundAreaMeters2: asFinite(stats.groundAreaMeters2) ?? 0,
+      center,
+      bbox: { sw, ne },
+      planeHeightMeters: asFinite(segment.planeHeightAtCenterMeters) ?? 0,
+    });
+  }
+  const center = asLatLng(row.center);
+  return {
+    segments,
+    imageryDate: imageryDateIso(asRecord(row.imageryDate)),
+    imageryQuality: typeof row.imageryQuality === "string" ? row.imageryQuality : "",
+    center,
+  };
+}
+
+/** Drop panel layouts and financials so the cache row stays a roof measurement. */
+export function slimBuildingInsights(value: unknown) {
+  const parsed = parseBuildingInsights(value);
+  return {
+    imageryDate: asRecord(asRecord(value).imageryDate),
+    imageryQuality: parsed.imageryQuality,
+    center: parsed.center,
+    roofSegmentStats: parsed.segments.map((segment) => ({
+      pitchDegrees: segment.pitchDegrees,
+      azimuthDegrees: segment.azimuthDegrees,
+      planeHeightAtCenterMeters: segment.planeHeightMeters,
+      center: segment.center,
+      boundingBox: segment.bbox,
+      stats: { areaMeters2: segment.areaMeters2, groundAreaMeters2: segment.groundAreaMeters2 },
+    })),
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  return {};
+}
+
+function asFinite(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  return null;
+}
+
+function asLatLng(value: unknown): LatLng | null {
+  const row = asRecord(value);
+  const lat = asFinite(row.latitude ?? row.lat);
+  const lng = asFinite(row.longitude ?? row.lng);
+  if (lat == null || lng == null) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng };
+}
+
+export type RasterGrid = {
+  width: number;
+  height: number;
+  metersPerPixel: number;
+  mask: Uint8Array;
+  dsm: Float32Array | null;
+};
+
+export type RasterPlane = {
+  id: string;
+  col: number;
+  row: number;
+  pitchDegrees: number;
+  azimuthDegrees: number;
+  heightMeters: number;
+  areaMeters2: number;
+};
+
+export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
+  const { width, height, metersPerPixel: mpp } = grid;
+  const labels = new Int16Array(width * height);
+  labels.fill(-1);
+  if (!planes.length || width < 2 || height < 2) {
+    return {
+      labels,
+      planeFit: 0,
+      polygons: [] as DiagramPoint[][],
+      edges: [] as RoofDiagram["edges"],
+      lengths: { ridgesLf: 0, hipsLf: 0, valleysLf: 0, eavesLf: 0, rakesLf: 0, stepFlashingLf: 0 },
+    };
+  }
+  let maskCount = 0;
+  let fitCount = 0;
+  const tolerance = grid.dsm ? 1.75 : 0;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      const index = row * width + col;
+      if ((grid.mask[index] ?? 0) <= 0) continue;
+      maskCount += 1;
+      let best = -1;
+      let bestScore = Infinity;
+      let bestErr = Infinity;
+      for (let planeIndex = 0; planeIndex < planes.length; planeIndex += 1) {
+        const plane = planes[planeIndex];
+        if (!plane) continue;
+        const east = (col - plane.col) * mpp;
+        const north = (plane.row - row) * mpp;
+        const distance = Math.hypot(east, north);
+        if (grid.dsm) {
+          const v = downslope(plane.azimuthDegrees);
+          const along = east * v.e + north * v.n;
+          const pitch = (Math.min(75, Math.max(0, plane.pitchDegrees)) * Math.PI) / 180;
+          const expected = plane.heightMeters - along * Math.tan(pitch);
+          const height = grid.dsm[index] ?? 0;
+          const err = Math.abs(height - expected);
+          const score = err + distance * 0.01;
+          if (score < bestScore) {
+            bestScore = score;
+            bestErr = err;
+            best = planeIndex;
+          }
+        } else if (distance < bestScore) {
+          bestScore = distance;
+          best = planeIndex;
+        }
+      }
+      if (best < 0) continue;
+      if (grid.dsm && bestErr > tolerance) continue;
+      labels[index] = best;
+      fitCount += 1;
+    }
+  }
+  const planeFit = maskCount > 0 ? fitCount / maskCount : 0;
+  const polygons: DiagramPoint[][] = [];
+  const edges: RoofDiagram["edges"] = [];
+  const lengths = { ridge: 0, hip: 0, valley: 0, eave: 0, rake: 0 };
+  for (let planeIndex = 0; planeIndex < planes.length; planeIndex += 1) {
+    const outline = outlineLabel(labels, width, height, planeIndex);
+    const simplified = simplifyClosed(outline, 1.35);
+    polygons.push(simplified);
+    const plane = planes[planeIndex];
+    if (!plane) continue;
+    const grouped = new Map<string, Array<{ a: DiagramPoint; b: DiagramPoint }>>();
+    for (const edge of boundaryEdges(labels, width, height, planeIndex)) {
+      const kind = edge.neighbor < 0 ? classifyOuterEdge(edge.a, edge.b, plane) : `shared:${edge.neighbor}`;
+      const list = grouped.get(kind) ?? [];
+      list.push({ a: edge.a, b: edge.b });
+      grouped.set(kind, list);
+    }
+    for (const [key, segs] of grouped) {
+      const polylines = stitchSegments(segs);
+      for (const line of polylines) {
+        const meters = polylineMeters(line, mpp);
+        if (meters < 0.35) continue;
+        const feet = metersToFeet(meters);
+        if (key === "eave" || key === "rake" || key === "ridge") {
+          lengths[key] += feet;
+          edges.push({ kind: key, feet, points: line });
+        } else if (key.startsWith("shared:") && planeIndex < Number(key.slice(7))) {
+          const other = planes[Number(key.slice(7))];
+          if (!other) continue;
+          const kind = classifyShared(plane, other);
+          if (kind === "ridge") lengths.ridge += feet;
+          else if (kind === "hip") lengths.hip += feet;
+          else lengths.valley += feet;
+          edges.push({ kind, feet, points: line });
+        }
+      }
+    }
+  }
+  return {
+    labels,
+    planeFit,
+    polygons,
+    edges,
+    lengths: {
+      ridgesLf: round1(lengths.ridge),
+      hipsLf: round1(lengths.hip),
+      valleysLf: round1(lengths.valley),
+      eavesLf: round1(lengths.eave),
+      rakesLf: round1(lengths.rake),
+      stepFlashingLf: 0,
+    } satisfies EdgeLengths,
+  };
+}
+
+function classifyShared(a: RasterPlane, b: RasterPlane): "ridge" | "hip" | "valley" {
+  const delta = azimuthDelta(a.azimuthDegrees, b.azimuthDegrees);
+  const from = { e: a.col, n: -a.row };
+  const to = { e: b.col, n: -b.row };
+  const towardA = toward(from, to, a.azimuthDegrees);
+  const towardB = toward(to, from, b.azimuthDegrees);
+  const low = towardA > 0.15 && towardB > 0.15;
+  if (low) return "valley";
+  if (delta >= 150) return "ridge";
+  if (delta >= 50 && delta <= 130) return "hip";
+  return low ? "valley" : "ridge";
+}
+
+function classifyOuterEdge(a: DiagramPoint, b: DiagramPoint, plane: RasterPlane): "eave" | "rake" | "ridge" {
+  let outward: Enu;
+  if (a.y === b.y) outward = b.x > a.x ? { e: 0, n: 1 } : { e: 0, n: -1 };
+  else outward = b.y > a.y ? { e: 1, n: 0 } : { e: -1, n: 0 };
+  const v = downslope(plane.azimuthDegrees);
+  const dot = outward.e * v.e + outward.n * v.n;
+  if (dot > 0.45) return "eave";
+  if (dot < -0.45) return "ridge";
+  return "rake";
+}
+
+function polylineMeters(line: DiagramPoint[], mpp: number) {
+  let meters = 0;
+  for (let i = 1; i < line.length; i += 1) {
+    const a = line[i - 1];
+    const b = line[i];
+    if (!a || !b) continue;
+    meters += Math.hypot(b.x - a.x, b.y - a.y) * mpp;
+  }
+  return meters;
+}
+
+function boundaryEdges(labels: Int16Array, width: number, height: number, label: number) {
+  const edges: Array<{ a: DiagramPoint; b: DiagramPoint; neighbor: number }> = [];
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if (labels[row * width + col] !== label) continue;
+      const north = row === 0 ? -1 : (labels[(row - 1) * width + col] ?? -1);
+      const south = row === height - 1 ? -1 : (labels[(row + 1) * width + col] ?? -1);
+      const west = col === 0 ? -1 : (labels[row * width + col - 1] ?? -1);
+      const east = col === width - 1 ? -1 : (labels[row * width + col + 1] ?? -1);
+      if (north !== label) edges.push({ a: { x: col, y: row }, b: { x: col + 1, y: row }, neighbor: north });
+      if (east !== label) edges.push({ a: { x: col + 1, y: row }, b: { x: col + 1, y: row + 1 }, neighbor: east });
+      if (south !== label) edges.push({ a: { x: col + 1, y: row + 1 }, b: { x: col, y: row + 1 }, neighbor: south });
+      if (west !== label) edges.push({ a: { x: col, y: row + 1 }, b: { x: col, y: row }, neighbor: west });
+    }
+  }
+  return edges;
+}
+
+function stitchSegments(segments: Array<{ a: DiagramPoint; b: DiagramPoint }>) {
+  const next = new Map<string, DiagramPoint[]>();
+  const key = (point: DiagramPoint) => `${point.x},${point.y}`;
+  for (const segment of segments) {
+    const list = next.get(key(segment.a)) ?? [];
+    list.push(segment.b);
+    next.set(key(segment.a), list);
+  }
+  const used = new Set<string>();
+  const lines: DiagramPoint[][] = [];
+  for (const segment of segments) {
+    const startKey = `${key(segment.a)}>${key(segment.b)}`;
+    if (used.has(startKey)) continue;
+    const line = [segment.a];
+    let current = segment.b;
+    used.add(startKey);
+    line.push(current);
+    for (let guard = 0; guard < segments.length + 2; guard += 1) {
+      const options = next.get(key(current));
+      if (!options?.length) break;
+      let picked: DiagramPoint | null = null;
+      for (const option of options) {
+        const hop = `${key(current)}>${key(option)}`;
+        if (used.has(hop)) continue;
+        used.add(hop);
+        picked = option;
+        break;
+      }
+      if (!picked) break;
+      current = picked;
+      line.push(current);
+    }
+    if (line.length >= 2) lines.push(line);
+  }
+  return lines;
+}
+
+function outlineLabel(labels: Int16Array, width: number, height: number, label: number) {
+  const edges = boundaryEdges(labels, width, height, label).filter((edge) => edge.neighbor !== label);
+  const lines = stitchSegments(edges);
+  lines.sort((a, b) => polylineMeters(b, 1) - polylineMeters(a, 1));
+  return lines[0] ?? [];
+}
+
+function simplifyClosed(points: DiagramPoint[], epsilon: number) {
+  if (points.length < 5) return points;
+  const open = points[0] && points[points.length - 1] && points[0].x === points[points.length - 1]?.x && points[0].y === points[points.length - 1]?.y
+    ? points.slice(0, -1)
+    : points;
+  const simplified = rdp(open, epsilon);
+  if (simplified.length && simplified[0]) simplified.push(simplified[0]);
+  return simplified;
+}
+
+function rdp(points: DiagramPoint[], epsilon: number): DiagramPoint[] {
+  if (points.length < 3) return points.slice();
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return points.slice();
+  let maxDist = -1;
+  let index = 0;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const point = points[i];
+    if (!point) continue;
+    const dist = pointLineDistance(point, first, last);
+    if (dist > maxDist) {
+      maxDist = dist;
+      index = i;
+    }
+  }
+  if (maxDist > epsilon) {
+    const left = rdp(points.slice(0, index + 1), epsilon);
+    const right = rdp(points.slice(index), epsilon);
+    return left.slice(0, -1).concat(right);
+  }
+  return [first, last];
+}
+
+function pointLineDistance(point: DiagramPoint, a: DiagramPoint, b: DiagramPoint) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return Math.abs((point.x - a.x) * dy - (point.y - a.y) * dx) / len;
+}
+
+export function deriveWithRaster(input: {
+  segments: SolarSegment[];
+  grid: RasterGrid;
+  imageryDate: string | null;
+  imageryQuality: string;
+  bounds: GeoBounds;
+  now?: Date;
+}): DerivedRoof | null {
+  const planes: RasterPlane[] = [];
+  input.segments.forEach((segment, index) => {
+    const pixel = projectLatLng(segment.center.lat, segment.center.lng, input.bounds);
+    if (pixel.x < -2 || pixel.y < -2 || pixel.x > input.bounds.width + 2 || pixel.y > input.bounds.height + 2) return;
+    planes.push({
+      id: `p${index + 1}`,
+      col: pixel.x,
+      row: pixel.y,
+      pitchDegrees: segment.pitchDegrees,
+      azimuthDegrees: segment.azimuthDegrees,
+      heightMeters: segment.planeHeightMeters,
+      areaMeters2: segment.areaMeters2,
+    });
+  });
+  if (planes.length < 1) return null;
+  const traced = traceRoofRaster(input.grid, planes);
+  if (traced.planeFit < 0.35) return null;
+  const fallback = deriveFromSegments(input.segments, {
+    imageryDate: input.imageryDate,
+    imageryQuality: input.imageryQuality,
+    bounds: input.bounds,
+    outline: "bbox",
+    now: input.now,
+  });
+  const rasterPerimeter =
+    traced.lengths.ridgesLf + traced.lengths.hipsLf + traced.lengths.valleysLf + traced.lengths.eavesLf + traced.lengths.rakesLf;
+  const bboxPerimeter =
+    fallback.ridgesLf + fallback.hipsLf + fallback.valleysLf + fallback.eavesLf + fallback.rakesLf;
+  const sane = bboxPerimeter <= 0 || (rasterPerimeter > bboxPerimeter * 0.35 && rasterPerimeter < bboxPerimeter * 3);
+  const lengths = sane ? traced.lengths : {
+    ridgesLf: fallback.ridgesLf,
+    hipsLf: fallback.hipsLf,
+    valleysLf: fallback.valleysLf,
+    eavesLf: fallback.eavesLf,
+    rakesLf: fallback.rakesLf,
+    stepFlashingLf: 0,
+  };
+  const diagram: RoofDiagram = {
+    width: input.bounds.width,
+    height: input.bounds.height,
+    outline: sane ? "dsm" : "bbox",
+    planes: planes.map((plane, index) => ({
+      id: plane.id,
+      pitch: pitchLabelFromDegrees(plane.pitchDegrees),
+      pitchRise: snapPitchRise(pitchRiseFromDegrees(plane.pitchDegrees)),
+      azimuth: plane.azimuthDegrees,
+      sqFt: round0(slopedSqFtFromMeters(plane.areaMeters2)),
+      points: traced.polygons[index]?.length ? traced.polygons[index] : fallback.diagram.planes[index]?.points ?? [],
+    })),
+    edges: sane && traced.edges.length ? traced.edges : fallback.diagram.edges,
+  };
+  return assembleDerived({
+    planes: input.segments.map((segment) => ({
+      rise: pitchRiseFromDegrees(segment.pitchDegrees),
+      sqFt: slopedSqFtFromMeters(segment.areaMeters2),
+      height: segment.planeHeightMeters,
+    })),
+    lengths,
+    imageryDate: input.imageryDate,
+    imageryQuality: input.imageryQuality,
+    diagram,
+    outline: diagram.outline,
+    planeFit: traced.planeFit,
+    now: input.now,
+  });
+}
+
+export function diagramFromDrawing(drawing: RoofDrawing, width: number, height: number): RoofDiagram {
+  const scale = drawing.feetPerPixel;
+  return {
+    width: width || 640,
+    height: height || 640,
+    outline: "trace",
+    planes: drawing.facets.map((facet) => {
+      const points = facetPoints(drawing, facet);
+      const plan = scale && scale > 0 ? polygonAreaPx(points) * scale * scale : 0;
+      const sqFt = plan * slopeFactor(facet.pitchRise);
+      return {
+        id: facet.id,
+        pitch: pitchLabel(facet.pitchRise),
+        pitchRise: snapPitchRise(facet.pitchRise),
+        azimuth: 0,
+        sqFt: round0(sqFt),
+        points: points.map((point) => ({ x: point.x, y: point.y })),
+      };
+    }),
+    edges: drawing.edges.flatMap((edge) => {
+      const a = drawing.points.find((point) => point.id === edge.a);
+      const b = drawing.points.find((point) => point.id === edge.b);
+      if (!a || !b) return [];
+      const kind = toDiagramKind(edge.kind);
+      if (!kind) return [];
+      return [{ kind, feet: round1(edgeLengthFeet(drawing, edge)), points: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }] }];
+    }),
+  };
+}
+
+function toDiagramKind(kind: string): DiagramEdgeKind | null {
+  if (kind === "ridge" || kind === "hip" || kind === "valley" || kind === "eave" || kind === "rake" || kind === "step_flashing") {
+    return kind;
+  }
+  if (kind === "drip") return "eave";
+  return null;
+}
+
+export function measurementFromDrawing(drawing: RoofDrawing, width: number, height: number): DerivedRoof {
+  const totals = measureRoof(drawing);
+  const diagram = diagramFromDrawing(drawing, width, height);
+  const bands = pitchBandsFromPlanes(
+    diagram.planes.map((plane) => ({ rise: plane.pitchRise, sqFt: plane.sqFt })),
+    totals.surfaceSqFt,
+  );
+  const rises = bands.map((band) => band.rise);
+  const minRise = rises.length ? Math.min(...rises) : 0;
+  const maxRise = rises.length ? Math.max(...rises) : 0;
+  const predominantPitch = bands[0]?.pitch || totals.predominantPitch || "0/12";
+  const pitchRange = !rises.length || minRise === maxRise ? predominantPitch : `${minRise}/12–${maxRise}/12`;
+  const steepSqFt = round0(diagram.planes.filter((plane) => plane.pitchRise >= 8).reduce((sum, plane) => sum + plane.sqFt, 0));
+  const waste = snapWasteChoice(drawing.wastePercent || 15);
+  const squares = totals.squares;
+  return {
+    totalSquares: squares,
+    totalAreaSqFt: round0(totals.surfaceSqFt),
+    wastePercent: waste,
+    suggestedWastePercent: waste,
+    suggestedSquares: orderFromWaste(squares, waste).orderSquares,
+    pitchSummary: pitchRange,
+    predominantPitch,
+    pitchRange,
+    facets: totals.facetCount,
+    ridgesLf: round1(totals.lengths.ridge),
+    hipsLf: round1(totals.lengths.hip),
+    valleysLf: round1(totals.lengths.valley),
+    eavesLf: round1(totals.lengths.eave),
+    rakesLf: round1(totals.lengths.rake),
+    stepFlashingLf: round1(totals.lengths.step_flashing),
+    dripEdgeLf: round1(totals.lengths.drip > 0 ? totals.lengths.drip : totals.lengths.eave + totals.lengths.rake),
+    stories: 1,
+    layers: 1,
+    roofType: roofTypeLabel({
+      facets: totals.facetCount,
+      hipsLf: totals.lengths.hip,
+      valleysLf: totals.lengths.valley,
+      rakesLf: totals.lengths.rake,
+      ridgesLf: totals.lengths.ridge,
+    }),
+    confidence: "high",
+    confidenceScore: 90,
+    confidenceNotes: [{ tone: "good", text: "Traced on an aerial photo and scaled by the estimator" }],
+    imageryDate: null,
+    imageryQuality: "",
+    pitchBands: bands,
+    steepSqFt,
+    steepPercent: totals.surfaceSqFt > 0 ? Math.round((steepSqFt / totals.surfaceSqFt) * 100) : 0,
+    steepSquares: squaresFromSqFt(steepSqFt),
+    diagram,
+    wasteReason: "in-house trace",
+    disclaimer: "In-house trace. Confirm the scale before you quote.",
+    outline: "trace",
+    planeFit: 1,
+  };
+}
+
+export type MeasurementAdjustments = {
+  totalSquares?: number;
+  predominantPitch?: string;
+  facets?: number;
+  ridgesLf?: number;
+  hipsLf?: number;
+  valleysLf?: number;
+  eavesLf?: number;
+  rakesLf?: number;
+  stepFlashingLf?: number;
+  stories?: number;
+  layers?: number;
+  roofType?: string;
+  wastePercent?: number;
+};
+
+export function applyMeasurementAdjustments(base: DerivedRoof, patch: MeasurementAdjustments): DerivedRoof {
+  const next = { ...base };
+  if (patch.totalSquares != null && Number.isFinite(patch.totalSquares)) {
+    const squares = Math.max(0, patch.totalSquares);
+    const ratio = base.totalSquares > 0 ? squares / base.totalSquares : 1;
+    next.totalSquares = round2(squares);
+    next.totalAreaSqFt = sqFtFromSquares(next.totalSquares);
+    next.pitchBands = base.pitchBands.map((band) => ({
+      ...band,
+      sqFt: round0(band.sqFt * ratio),
+    }));
+    next.steepSqFt = round0(base.steepSqFt * ratio);
+    next.steepSquares = squaresFromSqFt(next.steepSqFt);
+    next.steepPercent = next.totalAreaSqFt > 0 ? Math.round((next.steepSqFt / next.totalAreaSqFt) * 100) : 0;
+  }
+  if (patch.predominantPitch?.trim()) next.predominantPitch = patch.predominantPitch.trim();
+  if (patch.facets != null && Number.isFinite(patch.facets)) next.facets = Math.max(0, Math.round(patch.facets));
+  if (patch.ridgesLf != null) next.ridgesLf = round1(Math.max(0, patch.ridgesLf));
+  if (patch.hipsLf != null) next.hipsLf = round1(Math.max(0, patch.hipsLf));
+  if (patch.valleysLf != null) next.valleysLf = round1(Math.max(0, patch.valleysLf));
+  if (patch.eavesLf != null) next.eavesLf = round1(Math.max(0, patch.eavesLf));
+  if (patch.rakesLf != null) next.rakesLf = round1(Math.max(0, patch.rakesLf));
+  if (patch.stepFlashingLf != null) next.stepFlashingLf = round1(Math.max(0, patch.stepFlashingLf));
+  if (patch.stories != null) next.stories = Math.min(6, Math.max(1, Math.round(patch.stories)));
+  if (patch.layers != null) next.layers = Math.min(6, Math.max(1, Math.round(patch.layers)));
+  if (patch.roofType?.trim()) next.roofType = patch.roofType.trim();
+  if (patch.wastePercent != null && Number.isFinite(patch.wastePercent)) {
+    next.wastePercent = snapWasteChoice(patch.wastePercent);
+  }
+  next.dripEdgeLf = round1(next.eavesLf + next.rakesLf);
+  next.suggestedSquares = orderFromWaste(next.totalSquares, next.wastePercent).orderSquares;
+  next.pitchSummary = next.pitchRange || next.predominantPitch;
+  return next;
+}
+
+export function derivedFromLengths(input: {
+  totalSquares?: number | null;
+  totalAreaSqFt?: number | null;
+  wastePercent?: number | null;
+  pitchSummary?: string | null;
+  ridgesLf?: number | null;
+  hipsLf?: number | null;
+  valleysLf?: number | null;
+  eavesLf?: number | null;
+  rakesLf?: number | null;
+  stepFlashingLf?: number | null;
+  dripEdgeLf?: number | null;
+  facets?: number | null;
+  stories?: number | null;
+  layers?: number | null;
+  roofType?: string | null;
+  disclaimer: string;
+  note: string;
+  confidence?: DerivedRoof["confidence"];
+  confidenceScore?: number;
+}): DerivedRoof {
+  const squares = round2(input.totalSquares ?? (input.totalAreaSqFt ? input.totalAreaSqFt / 100 : 0));
+  const area = input.totalAreaSqFt && input.totalAreaSqFt > 0 ? round0(input.totalAreaSqFt) : sqFtFromSquares(squares);
+  const pitches = [...(input.pitchSummary ?? "").matchAll(/(\d+)\s*\/\s*12/g)].map((match) => Number(match[1]));
+  const predominantPitch = pitches.length ? `${pitches[0]}/12` : input.pitchSummary?.trim() || "—";
+  const pitchRange =
+    pitches.length > 1 ? `${Math.min(...pitches)}/12–${Math.max(...pitches)}/12` : predominantPitch;
+  const waste = snapWasteChoice(input.wastePercent ?? 10);
+  const ridgesLf = round1(input.ridgesLf ?? 0);
+  const hipsLf = round1(input.hipsLf ?? 0);
+  const valleysLf = round1(input.valleysLf ?? 0);
+  const eavesLf = round1(input.eavesLf ?? 0);
+  const rakesLf = round1(input.rakesLf ?? 0);
+  const facets = input.facets ?? 0;
+  const roofType =
+    input.roofType?.trim() ||
+    roofTypeLabel({ facets, hipsLf, valleysLf, rakesLf, ridgesLf });
+  const bands: PitchBand[] = pitches.length
+    ? [
+        {
+          pitch: predominantPitch,
+          rise: pitches[0] ?? 0,
+          sqFt: area,
+          percent: 100,
+        },
+      ]
+    : [];
+  return {
+    totalSquares: squares,
+    totalAreaSqFt: area,
+    wastePercent: waste,
+    suggestedWastePercent: waste,
+    suggestedSquares: orderFromWaste(squares, waste).orderSquares,
+    pitchSummary: pitchRange,
+    predominantPitch,
+    pitchRange,
+    facets,
+    ridgesLf,
+    hipsLf,
+    valleysLf,
+    eavesLf,
+    rakesLf,
+    stepFlashingLf: round1(input.stepFlashingLf ?? 0),
+    dripEdgeLf: round1(input.dripEdgeLf ?? eavesLf + rakesLf),
+    stories: input.stories ?? 1,
+    layers: input.layers ?? 1,
+    roofType,
+    confidence: input.confidence ?? "high",
+    confidenceScore: input.confidenceScore ?? 90,
+    confidenceNotes: [{ tone: "good", text: input.note }],
+    imageryDate: null,
+    imageryQuality: "",
+    pitchBands: bands,
+    steepSqFt: 0,
+    steepPercent: 0,
+    steepSquares: 0,
+    diagram: { width: 0, height: 0, outline: "none", planes: [], edges: [] },
+    wasteReason: input.note,
+    disclaimer: input.disclaimer,
+    outline: "none",
+    planeFit: 1,
+  };
+}
+
+export function eagleviewShape(roof: Pick<
+  DerivedRoof,
+  | "totalSquares"
+  | "totalAreaSqFt"
+  | "wastePercent"
+  | "suggestedSquares"
+  | "pitchSummary"
+  | "ridgesLf"
+  | "hipsLf"
+  | "valleysLf"
+  | "eavesLf"
+  | "rakesLf"
+  | "dripEdgeLf"
+  | "stepFlashingLf"
+  | "facets"
+  | "disclaimer"
+>) {
+  return {
+    totalSquares: roof.totalSquares,
+    totalAreaSqFt: roof.totalAreaSqFt,
+    wastePercent: roof.wastePercent,
+    suggestedSquares: roof.suggestedSquares,
+    pitchSummary: roof.pitchSummary,
+    ridgesLf: roof.ridgesLf,
+    hipsLf: roof.hipsLf,
+    valleysLf: roof.valleysLf,
+    eavesLf: roof.eavesLf,
+    rakesLf: roof.rakesLf,
+    dripEdgeLf: roof.dripEdgeLf,
+    stepFlashingLf: roof.stepFlashingLf,
+    flashingLf: 0,
+    parapetWallsLf: 0,
+    facets: roof.facets,
+    notes: roof.disclaimer,
+    source: "satellite_ai" as const,
+  };
+}

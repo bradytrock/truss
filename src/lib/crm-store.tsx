@@ -61,6 +61,7 @@ import {
 } from "@/lib/realtor-portal";
 import { newShareToken, shareUrl } from "@/lib/share";
 import { fillJobRecord, jobAddress, jobDraftFromOpportunity, jobsFromOpenLeads, parseLocation, type JobDraft, dedupeJobsByOpportunity, duplicateLeadJobs, remapDroppedJobId, jobInsertPayload, jobsFilledFromLeads, jobPatchFromLead, leadOverviewBackfill } from "@/lib/job-record";
+import { addressFieldsChanged, queueSatelliteMeasurement } from "@/lib/solar-measure-client";
 import { livePhotos } from "@/lib/photo-trash";
 import {
   amountForEstimate,
@@ -3591,6 +3592,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
               type: "note",
               body: "Job opened from the pipeline. Costs and receipts post to this job.",
             });
+            queueSatelliteMeasurement(createdJob.id, createdJob);
           }
         }
       }
@@ -3675,6 +3677,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         const jobError = (await supabase.from("jobs").update(jobPatch(jobUpdates)).eq("id", linked.id)).error;
         if (jobError && !isMissingJobOverview(jobError) && !isMissingMarketColumn(jobError)) {
           toast.error(jobError.message);
+        } else if (!jobError && addressFieldsChanged(linked, jobUpdates)) {
+          queueSatelliteMeasurement(linked.id, { ...linked, ...jobUpdates });
         }
       }
       apply();
@@ -3790,6 +3794,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       return false;
     }
     apply();
+    if (before && addressFieldsChanged(before, patch)) {
+      queueSatelliteMeasurement(id, { ...before, ...patch });
+    }
     return finish(true);
   }, [recordCompanyAudit, state.jobs]);
 
@@ -4268,6 +4275,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         relatedJobId: pipelineJob?.id ?? null,
       });
       if (leadAssignNeedsEmail(opportunity)) void requestLeadAssignNotification(opportunity.id);
+      if (leadJobPersisted && pipelineJob) queueSatelliteMeasurement(pipelineJob.id, pipelineJob);
       queueLeadCreated(opportunity, leadJobPersisted ? pipelineJob : null);
       return Object.assign(opportunity, { costingJob: pipelineJob });
     },
@@ -4689,6 +4697,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         relatedOpportunityId: mapped.opportunityId,
       });
       enqueueAutomationEventRef.current({ kind: "job_created", jobId: mapped.id });
+      queueSatelliteMeasurement(mapped.id, mapped);
       return mapped;
     },
     [addActivity, recordCompanyAudit, state.jobs, state.opportunities, state.staff, user.companyId, user.name, user.staffId]

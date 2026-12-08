@@ -1,0 +1,991 @@
+import { catalogSellUnitPrice, effectiveCatalogMargin } from "@/lib/catalog-margin";
+import { parseEagleviewMeasurements, type EagleviewMeasurements } from "@/lib/eagleview";
+import { geocodeAddress } from "@/lib/geocode-server";
+import { isValidLatLng, jobSiteQuery } from "@/lib/project-map-logic";
+import { parseRoofDrawing } from "@/lib/roof-measure";
+import { SATELLITE_CSS_SIZE, SATELLITE_ZOOM } from "@/lib/roof-measure-satellite";
+import { fetchSatelliteImage } from "@/lib/roof-measure-satellite-server";
+import { rateLimit } from "@/lib/share-rate-limit";
+import { gridFromSolarLayers } from "@/lib/solar-imagery";
+import {
+  applyMeasurementAdjustments,
+  coordKey,
+  derivedFromLengths,
+  deriveFromSegments,
+  deriveWithRaster,
+  eagleviewShape,
+  measurementFromDrawing,
+  mergeEdgeHint,
+  normalizeAddressKey,
+  parseBuildingInsights,
+  priceRangeForRoof,
+  SATELLITE_DISCLAIMER,
+  slimBuildingInsights,
+  versionNote,
+  type DerivedRoof,
+  type GeoBounds,
+  type MeasurementAdjustments,
+  type MeasurementSource,
+} from "@/lib/solar-roof";
+import { isStorageConfigured, uploadObject } from "@/lib/storage/object-store";
+import type { Database, Json } from "@/lib/supabase/database.types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+export const MEASUREMENT_MIGRATION = "supabase/migrations/20261208120000_satellite_roof_measurements.sql";
+const FRESH_MS = 30 * 24 * 60 * 60 * 1000;
+const PENDING_STALE_MS = 3 * 60 * 1000;
+
+type Client = SupabaseClient<Database>;
+type MeasurementRow = Database["public"]["Tables"]["job_measurements"]["Row"];
+type CacheRow = Database["public"]["Tables"]["solar_measurement_cache"]["Row"];
+
+export type MeasurementView = {
+  id: string;
+  jobId: string;
+  source: MeasurementSource;
+  version: number;
+  status: "pending" | "ready" | "failed";
+  externalId: string;
+  addressKey: string;
+  createdAt: string;
+  updatedAt: string;
+  adjusted: boolean;
+  error: string;
+  imageUrl: string;
+  imageWidth: number;
+  imageHeight: number;
+  versionNote: string;
+  roof: DerivedRoof | null;
+};
+
+type SolarImage = { bytes: Buffer; contentType: string; width: number; height: number };
+
+type SolarFetch =
+  | { ok: true; roof: DerivedRoof; insights: Json; image: SolarImage | null; segments: Json }
+  | { ok: false; code: "no_coverage" | "upstream" | "missing_key"; error: string };
+
+const inflight = new Map<string, Promise<SolarFetch>>();
+
+export function solarApiKey() {
+  return (process.env.GOOGLE_SOLAR_API_KEY || process.env.GOOGLE_MAPS_API_KEY || "").trim();
+}
+
+export function solarConfigured() {
+  return Boolean(solarApiKey());
+}
+
+export function isMissingMeasurementTable(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205") {
+    const message = (error.message ?? "").toLowerCase();
+    if (!message) return error.code === "42P01";
+    return (
+      message.includes("job_measurements") ||
+      message.includes("solar_measurement_cache") ||
+      message.includes("company_measure_settings") ||
+      error.code === "42P01"
+    );
+  }
+  const message = (error.message ?? "").toLowerCase();
+  return (
+    message.includes("job_measurements") ||
+    message.includes("solar_measurement_cache") ||
+    message.includes("company_measure_settings")
+  );
+}
+
+export function missingMeasurementMessage() {
+  return `Run ${MEASUREMENT_MIGRATION} in the Supabase SQL editor to save satellite measurements. EagleView and in-house traces still show here.`;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  return {};
+}
+
+function num(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  return null;
+}
+
+function isSource(value: string): value is MeasurementSource {
+  return value === "eagleview" || value === "in_house" || value === "satellite_ai" || value === "manual";
+}
+
+function isFresh(iso: string) {
+  const at = Date.parse(iso);
+  return Number.isFinite(at) && Date.now() - at < FRESH_MS;
+}
+
+function stripKey(text: string, key: string) {
+  return (key ? text.replaceAll(key, "…") : text).slice(0, 240);
+}
+
+export function roofFromRow(row: MeasurementRow): DerivedRoof | null {
+  const stored = asRecord(asRecord(row.measurements).derived);
+  if (stored.totalSquares != null || stored.diagram) return stored as unknown as DerivedRoof;
+  if (row.status !== "ready") return null;
+  const source = isSource(row.source) ? row.source : "manual";
+  return derivedFromLengths({
+    totalSquares: num(row.total_squares),
+    totalAreaSqFt: num(row.total_area_sq_ft),
+    wastePercent: num(row.waste_percent),
+    pitchSummary: row.pitch_summary || row.predominant_pitch,
+    ridgesLf: num(row.ridges_lf),
+    hipsLf: num(row.hips_lf),
+    valleysLf: num(row.valleys_lf),
+    eavesLf: num(row.eaves_lf),
+    rakesLf: num(row.rakes_lf),
+    stepFlashingLf: num(row.step_flashing_lf),
+    dripEdgeLf: num(row.drip_edge_lf),
+    facets: row.facets,
+    stories: row.stories,
+    layers: row.layers,
+    roofType: row.roof_type,
+    disclaimer:
+      source === "satellite_ai"
+        ? SATELLITE_DISCLAIMER
+        : source === "eagleview"
+          ? "EagleView report."
+          : source === "in_house"
+            ? "In-house trace. Confirm the scale before you quote."
+            : "Manual measurement.",
+    note: row.roof_type || source,
+    confidence: row.confidence === "high" || row.confidence === "medium" || row.confidence === "low" ? row.confidence : "medium",
+    confidenceScore: row.confidence_score ?? undefined,
+  });
+}
+
+export function viewFromRow(row: MeasurementRow, previousAt: string | null): MeasurementView {
+  const source = isSource(row.source) ? row.source : "manual";
+  const status = row.status === "ready" || row.status === "failed" ? row.status : "pending";
+  return {
+    id: row.id,
+    jobId: row.job_id,
+    source,
+    version: row.version,
+    status,
+    externalId: row.external_id,
+    addressKey: row.address_key,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    adjusted: row.adjusted,
+    error: row.error,
+    imageUrl: row.image_path,
+    imageWidth: row.image_width,
+    imageHeight: row.image_height,
+    versionNote: versionNote(row.version, previousAt),
+    roof: status === "ready" ? roofFromRow(row) : null,
+  };
+}
+
+function columnsFromRoof(roof: DerivedRoof, source: MeasurementSource) {
+  const shape = eagleviewShape(roof);
+  return {
+    imagery_date: roof.imageryDate,
+    imagery_quality: roof.imageryQuality,
+    confidence: roof.confidence,
+    confidence_score: roof.confidenceScore,
+    confidence_notes: roof.confidenceNotes as unknown as Json,
+    total_squares: roof.totalSquares,
+    total_area_sq_ft: roof.totalAreaSqFt,
+    waste_percent: roof.wastePercent,
+    suggested_waste_percent: roof.suggestedWastePercent,
+    suggested_squares: roof.suggestedSquares,
+    pitch_summary: roof.pitchSummary,
+    predominant_pitch: roof.predominantPitch,
+    pitch_range: roof.pitchRange,
+    facets: roof.facets,
+    ridges_lf: roof.ridgesLf,
+    hips_lf: roof.hipsLf,
+    valleys_lf: roof.valleysLf,
+    eaves_lf: roof.eavesLf,
+    rakes_lf: roof.rakesLf,
+    step_flashing_lf: roof.stepFlashingLf,
+    drip_edge_lf: roof.dripEdgeLf,
+    stories: roof.stories,
+    layers: roof.layers,
+    roof_type: roof.roofType,
+    measurements: { ...shape, source, derived: roof } as unknown as Json,
+    diagram: roof.diagram as unknown as Json,
+    status: "ready" as const,
+    error: "",
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export function staticMapBounds(lat: number, lng: number, width: number, height: number): GeoBounds {
+  const world = 256 * 2 ** SATELLITE_ZOOM;
+  const half = SATELLITE_CSS_SIZE / 2;
+  const x = ((lng + 180) / 360) * world;
+  const latRad = (lat * Math.PI) / 180;
+  const merc = Math.log(Math.tan(Math.PI / 4 + latRad / 2));
+  const y = world * (0.5 - merc / (2 * Math.PI));
+  const west = ((x - half) / world) * 360 - 180;
+  const east = ((x + half) / world) * 360 - 180;
+  const north = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y - half)) / world))) * 180) / Math.PI;
+  const south = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + half)) / world))) * 180) / Math.PI;
+  return { west, south, east, north, width, height };
+}
+
+function withKey(url: string, key: string) {
+  const next = new URL(url);
+  if (!next.searchParams.get("key")) next.searchParams.set("key", key);
+  return next.toString();
+}
+
+async function fetchBuffer(url: string, key: string) {
+  const response = await fetch(withKey(url, key), { cache: "no-store", signal: AbortSignal.timeout(25000) });
+  if (!response.ok) return null;
+  const length = Number(response.headers.get("content-length") ?? 0);
+  if (length > 20_000_000) return null;
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > 20_000_000) return null;
+  return bytes;
+}
+
+async function fetchBuildingInsights(lat: number, lng: number, key: string) {
+  const url = new URL("https://solar.googleapis.com/v1/buildingInsights:findClosest");
+  url.searchParams.set("location.latitude", String(lat));
+  url.searchParams.set("location.longitude", String(lng));
+  url.searchParams.set("requiredQuality", "LOW");
+  url.searchParams.set("key", key);
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+  const text = await response.text();
+  if (response.status === 404 || text.includes("NOT_FOUND")) {
+    return { ok: false as const, code: "no_coverage" as const, error: "No building within about 50 meters of this address." };
+  }
+  if (!response.ok) {
+    const denied = response.status === 403 || text.includes("PERMISSION_DENIED") || text.toLowerCase().includes("solar");
+    return {
+      ok: false as const,
+      code: "upstream" as const,
+      error: denied
+        ? "Enable the Solar API for this Google key, and allow the Solar API on the key restrictions."
+        : `Solar lookup failed (${response.status}). ${stripKey(text, key)}`,
+    };
+  }
+  try {
+    return { ok: true as const, body: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false as const, code: "upstream" as const, error: "Solar returned a response this app could not read." };
+  }
+}
+
+function coverageRadius(segments: ReturnType<typeof parseBuildingInsights>["segments"], center: { lat: number; lng: number }) {
+  let farthest = 30;
+  const cos = Math.cos((center.lat * Math.PI) / 180);
+  for (const segment of segments) {
+    for (const point of [segment.center, segment.bbox.sw, segment.bbox.ne]) {
+      const north = (point.lat - center.lat) * 111_320;
+      const east = (point.lng - center.lng) * 111_320 * cos;
+      farthest = Math.max(farthest, Math.hypot(north, east));
+    }
+  }
+  return Math.min(100, Math.ceil(farthest + 8));
+}
+
+async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<SolarFetch> {
+  const insights = await fetchBuildingInsights(lat, lng, key);
+  if (!insights.ok) return insights;
+  const parsed = parseBuildingInsights(insights.body);
+  if (!parsed.segments.length) {
+    return { ok: false, code: "no_coverage", error: "Solar has this location, but no roof planes were returned." };
+  }
+  const center = parsed.center ?? { lat, lng };
+  let roof = deriveFromSegments(parsed.segments, {
+    imageryDate: parsed.imageryDate,
+    imageryQuality: parsed.imageryQuality,
+    outline: "bbox",
+  });
+  let image: SolarImage | null = null;
+  const layersUrl = new URL("https://solar.googleapis.com/v1/dataLayers:get");
+  layersUrl.searchParams.set("location.latitude", String(center.lat));
+  layersUrl.searchParams.set("location.longitude", String(center.lng));
+  layersUrl.searchParams.set("radiusMeters", String(coverageRadius(parsed.segments, center)));
+  layersUrl.searchParams.set("view", "IMAGERY_LAYERS");
+  layersUrl.searchParams.set("requiredQuality", "LOW");
+  layersUrl.searchParams.set("pixelSizeMeters", "0.25");
+  layersUrl.searchParams.set("key", key);
+  try {
+    const layersResponse = await fetch(layersUrl, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+    if (layersResponse.ok) {
+      const layers = asRecord(await layersResponse.json());
+      const rgbUrl = typeof layers.rgbUrl === "string" ? layers.rgbUrl : "";
+      const maskUrl = typeof layers.maskUrl === "string" ? layers.maskUrl : "";
+      const dsmUrl = typeof layers.dsmUrl === "string" ? layers.dsmUrl : "";
+      if (rgbUrl && maskUrl && dsmUrl) {
+        const [rgb, mask, dsm] = await Promise.all([
+          fetchBuffer(rgbUrl, key),
+          fetchBuffer(maskUrl, key),
+          fetchBuffer(dsmUrl, key),
+        ]);
+        if (rgb && mask && dsm) {
+          const grid = await gridFromSolarLayers({ rgb, mask, dsm });
+          if (grid) {
+            image = { bytes: grid.png, contentType: "image/png", width: grid.bounds.width, height: grid.bounds.height };
+            const traced = deriveWithRaster({
+              segments: parsed.segments,
+              grid: grid.grid,
+              imageryDate: parsed.imageryDate,
+              imageryQuality: parsed.imageryQuality,
+              bounds: grid.bounds,
+            });
+            roof = traced ?? deriveFromSegments(parsed.segments, {
+              imageryDate: parsed.imageryDate,
+              imageryQuality: parsed.imageryQuality,
+              bounds: grid.bounds,
+              outline: "bbox",
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    // Data layers are optional. The segment totals still stand.
+  }
+  if (!image) {
+    const photo = await fetchSatelliteImage(center.lat, center.lng);
+    if (photo.ok) {
+      const bounds = staticMapBounds(center.lat, center.lng, photo.width, photo.height);
+      image = { bytes: Buffer.from(photo.bytes), contentType: photo.contentType, width: photo.width, height: photo.height };
+      roof = deriveFromSegments(parsed.segments, {
+        imageryDate: parsed.imageryDate,
+        imageryQuality: parsed.imageryQuality,
+        bounds,
+        outline: "bbox",
+      });
+    }
+  }
+  roof = await maybeRefineEdges(image, roof);
+  return {
+    ok: true,
+    roof,
+    insights: slimBuildingInsights(insights.body) as unknown as Json,
+    image,
+    segments: asRecord(slimBuildingInsights(insights.body)).roofSegmentStats as Json,
+  };
+}
+
+async function maybeRefineEdges(image: SolarImage | null, roof: DerivedRoof) {
+  if (process.env.SOLAR_EDGE_AI !== "1" || !image || roof.outline === "dsm" || roof.outline === "trace") return roof;
+  const key = process.env.OPENAI_API_KEY?.trim();
+  if (!key) return roof;
+  try {
+    const dataUrl = `data:${image.contentType};base64,${image.bytes.toString("base64")}`;
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(20000),
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        temperature: 0,
+        max_tokens: 300,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: "Estimate roof edge lengths in feet for the centered house. Return JSON {ridgesLf,hipsLf,valleysLf,eavesLf,rakesLf}. Use 0 when an edge type is not visible.",
+              },
+              { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!response.ok) return roof;
+    const body = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const parsed = JSON.parse(body.choices?.[0]?.message?.content ?? "{}") as Record<string, unknown>;
+    const hint = mergeEdgeHint(
+      {
+        ridgesLf: roof.ridgesLf,
+        hipsLf: roof.hipsLf,
+        valleysLf: roof.valleysLf,
+        eavesLf: roof.eavesLf,
+        rakesLf: roof.rakesLf,
+        stepFlashingLf: roof.stepFlashingLf,
+      },
+      {
+        ridgesLf: num(parsed.ridgesLf) ?? undefined,
+        hipsLf: num(parsed.hipsLf) ?? undefined,
+        valleysLf: num(parsed.valleysLf) ?? undefined,
+        eavesLf: num(parsed.eavesLf) ?? undefined,
+        rakesLf: num(parsed.rakesLf) ?? undefined,
+      },
+    );
+    if (!hint.usedHint) return roof;
+    const next = applyMeasurementAdjustments(roof, hint);
+    next.confidenceNotes = [...roof.confidenceNotes, { tone: "good", text: "Edge lengths checked against the aerial photo" }];
+    return next;
+  } catch {
+    return roof;
+  }
+}
+
+function fetchOnce(companyId: string, addressKey: string, lat: number, lng: number, key: string) {
+  const token = `${companyId}:${addressKey}`;
+  const existing = inflight.get(token);
+  if (existing) return existing;
+  const promise = fetchSolarRoof(lat, lng, key).finally(() => inflight.delete(token));
+  inflight.set(token, promise);
+  return promise;
+}
+
+async function storeImage(companyId: string, jobId: string, measurementId: string, image: SolarImage | null) {
+  if (!image || !isStorageConfigured()) return { path: "", width: image?.width ?? 0, height: image?.height ?? 0 };
+  try {
+    const ext = image.contentType.includes("png") ? "png" : "jpg";
+    const uploaded = await uploadObject({
+      companyId,
+      kind: "job-files",
+      path: `measurements/${jobId}/${measurementId}.${ext}`,
+      body: image.bytes,
+      contentType: image.contentType,
+    });
+    return { path: uploaded.url, width: image.width, height: image.height };
+  } catch {
+    return { path: "", width: image.width, height: image.height };
+  }
+}
+
+async function readCache(supabase: Client, companyId: string, addressKey: string) {
+  const { data, error } = await supabase
+    .from("solar_measurement_cache")
+    .select("*")
+    .eq("company_id", companyId)
+    .eq("address_key", addressKey)
+    .maybeSingle();
+  if (error) return { error, row: null as CacheRow | null };
+  return { error: null, row: data };
+}
+
+async function writeCache(supabase: Client, input: {
+  companyId: string;
+  addressKey: string;
+  coord: string;
+  lat: number;
+  lng: number;
+  result: SolarFetch;
+  imagePath: string;
+  imageWidth: number;
+  imageHeight: number;
+}) {
+  const found = input.result.ok;
+  await supabase.from("solar_measurement_cache").upsert(
+    {
+      company_id: input.companyId,
+      address_key: input.addressKey,
+      coord_key: input.coord,
+      lat: input.lat,
+      lng: input.lng,
+      insights: found ? input.result.insights : {},
+      derived: found ? (input.result.roof as unknown as Json) : {},
+      image_path: input.imagePath,
+      image_width: input.imageWidth,
+      image_height: input.imageHeight,
+      not_found: !found && input.result.code === "no_coverage",
+      error: found ? "" : input.result.error,
+      fetched_at: new Date().toISOString(),
+    },
+    { onConflict: "company_id,address_key" },
+  );
+}
+
+async function locateJob(supabase: Client, companyId: string, jobId: string) {
+  const { data: job, error } = await supabase
+    .from("jobs")
+    .select("id, company_id, street, city, state, postal_code, location, lat, lng, deleted_at")
+    .eq("id", jobId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error || !job) return { ok: false as const, error: error?.message || "That job was not found." };
+  const site = {
+    street: job.street,
+    city: job.city,
+    state: job.state,
+    postalCode: job.postal_code,
+    location: job.location,
+  };
+  const addressKey = normalizeAddressKey(site);
+  let lat = job.lat;
+  let lng = job.lng;
+  if (!isValidLatLng(lat ?? Number.NaN, lng ?? Number.NaN)) {
+    const query = jobSiteQuery(site);
+    const hit = query ? await geocodeAddress(query) : null;
+    if (!hit) {
+      return { ok: false as const, error: "Add a street address before measuring this roof." };
+    }
+    lat = hit.lat;
+    lng = hit.lng;
+    await supabase
+      .from("jobs")
+      .update({ lat, lng, geocoded_at: new Date().toISOString(), geocode_query: query })
+      .eq("id", jobId)
+      .eq("company_id", companyId);
+  }
+  if (addressKey.length < 8 && !isValidLatLng(lat ?? Number.NaN, lng ?? Number.NaN)) {
+    return { ok: false as const, error: "Add a street address before measuring this roof." };
+  }
+  return {
+    ok: true as const,
+    job,
+    addressKey: addressKey || `coord:${coordKey(lat as number, lng as number)}`,
+    lat: lat as number,
+    lng: lng as number,
+  };
+}
+
+async function nextVersion(supabase: Client, jobId: string, source: MeasurementSource) {
+  const { data } = await supabase
+    .from("job_measurements")
+    .select("version")
+    .eq("job_id", jobId)
+    .eq("source", source)
+    .order("version", { ascending: false })
+    .limit(1);
+  return (data?.[0]?.version ?? 0) + 1;
+}
+
+export async function listJobMeasurements(supabase: Client, companyId: string, jobId: string) {
+  await syncExternalMeasurements(supabase, companyId, jobId);
+  const { data, error } = await supabase
+    .from("job_measurements")
+    .select("*")
+    .eq("company_id", companyId)
+    .eq("job_id", jobId)
+    .order("created_at", { ascending: true });
+  if (error) return { error, measurements: [] as MeasurementView[] };
+  const rows = data ?? [];
+  const previous = new Map<string, string>();
+  const views = rows.map((row) => {
+    const key = `${row.source}:${row.version - 1}`;
+    const prior = rows.find((item) => item.source === row.source && item.version === row.version - 1);
+    const note = viewFromRow(row, prior?.created_at ?? previous.get(key) ?? null);
+    previous.set(`${row.source}:${row.version}`, row.created_at);
+    return note;
+  });
+  return { error: null, measurements: views };
+}
+
+async function syncExternalMeasurements(supabase: Client, companyId: string, jobId: string) {
+  const { data: orders, error: orderError } = await supabase
+    .from("eagleview_orders")
+    .select("id, status, total_squares, waste_percent, pitch_summary, measurements, updated_at, created_at")
+    .eq("company_id", companyId)
+    .eq("job_id", jobId);
+  if (orderError) return;
+  for (const order of orders ?? []) {
+    const parsed = parseEagleviewMeasurements(order.measurements);
+    const squares = parsed.totalSquares ?? num(order.total_squares);
+    if (order.status !== "ready" && !(squares && squares > 0)) continue;
+    if (!squares) continue;
+    await upsertSnapshot(supabase, {
+      companyId,
+      jobId,
+      source: "eagleview",
+      externalId: order.id,
+      measuredAt: order.updated_at || order.created_at,
+      roof: roofFromEagleview({
+        ...parsed,
+        totalSquares: squares,
+        wastePercent: parsed.wastePercent ?? num(order.waste_percent) ?? undefined,
+        pitchSummary: parsed.pitchSummary || order.pitch_summary,
+      }),
+    });
+  }
+  const { data: report, error: reportError } = await supabase
+    .from("roof_reports")
+    .select("*")
+    .eq("company_id", companyId)
+    .eq("job_id", jobId)
+    .maybeSingle();
+  if (reportError || !report || report.status !== "ready") return;
+  const drawing = parseRoofDrawing({
+    points: report.points,
+    edges: report.edges,
+    facets: report.facets,
+    feetPerPixel: report.feet_per_pixel,
+    wastePercent: report.waste_percent,
+  });
+  if (!drawing.facets.length) return;
+  const roof = measurementFromDrawing(drawing, report.image_width || 0, report.image_height || 0);
+  await upsertSnapshot(supabase, {
+    companyId,
+    jobId,
+    source: "in_house",
+    externalId: report.id,
+    measuredAt: report.updated_at,
+    roof,
+    imagePath: report.image_path,
+    imageWidth: report.image_width,
+    imageHeight: report.image_height,
+  });
+}
+
+function roofFromEagleview(measurements: EagleviewMeasurements): DerivedRoof {
+  return derivedFromLengths({
+    totalSquares: measurements.totalSquares,
+    totalAreaSqFt: measurements.totalAreaSqFt,
+    wastePercent: measurements.wastePercent,
+    pitchSummary: measurements.pitchSummary,
+    ridgesLf: measurements.ridgesLf,
+    hipsLf: measurements.hipsLf,
+    valleysLf: measurements.valleysLf,
+    eavesLf: measurements.eavesLf,
+    rakesLf: measurements.rakesLf,
+    stepFlashingLf: measurements.stepFlashingLf,
+    dripEdgeLf: measurements.dripEdgeLf,
+    facets: measurements.facets,
+    disclaimer: "EagleView report.",
+    note: "EagleView report",
+    confidence: "high",
+    confidenceScore: 95,
+  });
+}
+
+async function upsertSnapshot(supabase: Client, input: {
+  companyId: string;
+  jobId: string;
+  source: MeasurementSource;
+  externalId: string;
+  measuredAt: string;
+  roof: DerivedRoof;
+  imagePath?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+}) {
+  const { data: existing } = await supabase
+    .from("job_measurements")
+    .select("id, adjusted, updated_at, version")
+    .eq("job_id", input.jobId)
+    .eq("source", input.source)
+    .eq("external_id", input.externalId)
+    .maybeSingle();
+  const columns = {
+    ...columnsFromRoof(input.roof, input.source),
+    image_path: input.imagePath ?? "",
+    image_width: input.imageWidth ?? 0,
+    image_height: input.imageHeight ?? 0,
+  };
+  if (!existing) {
+    const version = await nextVersion(supabase, input.jobId, input.source);
+    await supabase.from("job_measurements").insert({
+      company_id: input.companyId,
+      job_id: input.jobId,
+      source: input.source,
+      version,
+      external_id: input.externalId,
+      address_key: "",
+      ...columns,
+      created_at: input.measuredAt,
+    });
+    return;
+  }
+  if (existing.adjusted) return;
+  if (Date.parse(existing.updated_at) >= Date.parse(input.measuredAt)) return;
+  await supabase.from("job_measurements").update(columns).eq("id", existing.id);
+}
+
+export async function startSatelliteMeasurement(supabase: Client, input: {
+  companyId: string;
+  jobId: string;
+  refresh?: boolean;
+  reason?: string;
+}) {
+  const located = await locateJob(supabase, input.companyId, input.jobId);
+  if (!located.ok) return { ok: false as const, status: 400, error: located.error };
+  const { data: rows, error } = await supabase
+    .from("job_measurements")
+    .select("*")
+    .eq("company_id", input.companyId)
+    .eq("job_id", input.jobId)
+    .eq("source", "satellite_ai")
+    .order("version", { ascending: false });
+  if (error) {
+    if (isMissingMeasurementTable(error)) {
+      return { ok: false as const, status: 400, error: missingMeasurementMessage(), missing: true };
+    }
+    return { ok: false as const, status: 400, error: error.message };
+  }
+  const sameAddress = (rows ?? []).filter((row) => row.address_key === located.addressKey);
+  const pending = sameAddress.find((row) => row.status === "pending");
+  const pendingFresh = pending && Date.now() - Date.parse(pending.updated_at) < PENDING_STALE_MS;
+  if (pendingFresh) return { ok: true as const, row: pending, started: false };
+  const ready = sameAddress.find((row) => row.status === "ready");
+  if (!input.refresh && ready) return { ok: true as const, row: ready, started: false };
+  if (!input.refresh && pending) {
+    return { ok: true as const, row: pending, started: true };
+  }
+  if (!solarConfigured()) {
+    if (input.reason === "address") {
+      return { ok: true as const, row: ready ?? pending ?? null, started: false, skipped: true };
+    }
+    return {
+      ok: false as const,
+      status: 400,
+      error: "Add GOOGLE_SOLAR_API_KEY on the host to measure from satellite.",
+    };
+  }
+  const version = (rows?.[0]?.version ?? 0) + 1;
+  const inserted = await supabase
+    .from("job_measurements")
+    .insert({
+      company_id: input.companyId,
+      job_id: input.jobId,
+      source: "satellite_ai",
+      version,
+      status: "pending",
+      address_key: located.addressKey,
+      lat: located.lat,
+      lng: located.lng,
+    })
+    .select("*")
+    .single();
+  if (inserted.error || !inserted.data) {
+    return { ok: false as const, status: 400, error: inserted.error?.message || "Could not start the measurement." };
+  }
+  return { ok: true as const, row: inserted.data, started: true };
+}
+
+export async function completeSatelliteMeasurement(input: { supabase: Client; companyId: string; measurementId: string }) {
+  const { supabase, companyId, measurementId } = input;
+  const { data: row } = await supabase
+    .from("job_measurements")
+    .select("*")
+    .eq("id", measurementId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (!row || row.status === "ready") return;
+  await supabase.from("job_measurements").update({ updated_at: new Date().toISOString(), error: "" }).eq("id", row.id);
+  const key = solarApiKey();
+  if (!key || row.lat == null || row.lng == null) {
+    await failMeasurement(supabase, row.id, "Add GOOGLE_SOLAR_API_KEY on the host to measure from satellite.");
+    return;
+  }
+  const addressKey = row.address_key || `coord:${coordKey(row.lat, row.lng)}`;
+  const cached = await readCache(supabase, companyId, addressKey);
+  if (cached.error && isMissingMeasurementTable(cached.error)) {
+    await failMeasurement(supabase, row.id, missingMeasurementMessage());
+    return;
+  }
+  if (cached.row && isFresh(cached.row.fetched_at)) {
+    await applyCached(supabase, row, cached.row);
+    return;
+  }
+  const limited = rateLimit(`solar-lookup:${companyId}`, 40, 60 * 60 * 1000);
+  if (!limited.ok) {
+    await failMeasurement(supabase, row.id, "Too many satellite lookups this hour. Try again in a little while.");
+    return;
+  }
+  let result: SolarFetch;
+  try {
+    result = await fetchOnce(companyId, addressKey, row.lat, row.lng, key);
+  } catch (error) {
+    await failMeasurement(supabase, row.id, error instanceof Error ? error.message : "Solar lookup failed.");
+    return;
+  }
+  const stored = result.ok ? await storeImage(companyId, row.job_id, row.id, result.image) : { path: "", width: 0, height: 0 };
+  await writeCache(supabase, {
+    companyId,
+    addressKey,
+    coord: coordKey(row.lat, row.lng),
+    lat: row.lat,
+    lng: row.lng,
+    result,
+    imagePath: stored.path,
+    imageWidth: stored.width,
+    imageHeight: stored.height,
+  });
+  if (!result.ok) {
+    await failMeasurement(supabase, row.id, result.error);
+    return;
+  }
+  await supabase
+    .from("job_measurements")
+    .update({
+      ...columnsFromRoof(result.roof, "satellite_ai"),
+      segments: result.segments ?? [],
+      image_path: stored.path,
+      image_width: stored.width,
+      image_height: stored.height,
+      lat: row.lat,
+      lng: row.lng,
+    })
+    .eq("id", row.id);
+}
+
+async function applyCached(supabase: Client, row: MeasurementRow, cache: CacheRow) {
+  if (cache.not_found || !asRecord(cache.derived).totalSquares) {
+    await failMeasurement(supabase, row.id, cache.error || "No building within about 50 meters of this address.");
+    return;
+  }
+  const roof = cache.derived as unknown as DerivedRoof;
+  await supabase
+    .from("job_measurements")
+    .update({
+      ...columnsFromRoof(roof, "satellite_ai"),
+      image_path: cache.image_path,
+      image_width: cache.image_width,
+      image_height: cache.image_height,
+    })
+    .eq("id", row.id);
+}
+
+async function failMeasurement(supabase: Client, id: string, error: string) {
+  await supabase
+    .from("job_measurements")
+    .update({ status: "failed", error: error.slice(0, 400), updated_at: new Date().toISOString() })
+    .eq("id", id);
+}
+
+export async function adjustMeasurement(supabase: Client, input: {
+  companyId: string;
+  measurementId: string;
+  patch: MeasurementAdjustments;
+}) {
+  const { data: row, error } = await supabase
+    .from("job_measurements")
+    .select("*")
+    .eq("id", input.measurementId)
+    .eq("company_id", input.companyId)
+    .maybeSingle();
+  if (error || !row) return { ok: false as const, error: error?.message || "That measurement was not found." };
+  const roof = roofFromRow(row);
+  if (!roof || row.status !== "ready") return { ok: false as const, error: "This measurement is not ready to edit." };
+  const next = applyMeasurementAdjustments(roof, input.patch);
+  const source = isSource(row.source) ? row.source : "manual";
+  const { error: updateError } = await supabase
+    .from("job_measurements")
+    .update({ ...columnsFromRoof(next, source), adjusted: true })
+    .eq("id", row.id);
+  if (updateError) return { ok: false as const, error: updateError.message };
+  return { ok: true as const, roof: next };
+}
+
+export async function pricePerSquareFor(supabase: Client, companyId: string) {
+  const { data, error } = await supabase
+    .from("company_measure_settings")
+    .select("price_per_square")
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error) return { error, price: null as number | null };
+  return { error: null, price: num(data?.price_per_square) };
+}
+
+export async function bookSquarePrices(supabase: Client, companyId: string) {
+  const { data: company } = await supabase
+    .from("companies")
+    .select("minimum_margin_percent")
+    .eq("id", companyId)
+    .maybeSingle();
+  const { data: lists } = await supabase
+    .from("price_lists")
+    .select("id")
+    .eq("company_id", companyId)
+    .is("outdated_at", null)
+    .order("effective_on", { ascending: false })
+    .limit(1);
+  const listId = lists?.[0]?.id;
+  if (!listId) return [];
+  const { data: items } = await supabase
+    .from("catalog_items")
+    .select("unit, unit_cost, margin_percent")
+    .eq("company_id", companyId)
+    .eq("price_list_id", listId);
+  const prices: number[] = [];
+  for (const item of items ?? []) {
+    const unit = item.unit.trim().toLowerCase();
+    if (unit !== "sq" && unit !== "square" && unit !== "squares") continue;
+    prices.push(
+      catalogSellUnitPrice(item.unit_cost, effectiveCatalogMargin(item.margin_percent, company?.minimum_margin_percent)),
+    );
+  }
+  return prices;
+}
+
+export async function quoteRoofAtAddress(input: {
+  supabase: Client;
+  companyId: string;
+  address: string;
+  lat?: number | null;
+  lng?: number | null;
+}) {
+  const limited = rateLimit(`solar-quote:${input.companyId}`, 20, 10 * 60 * 1000);
+  if (!limited.ok) {
+    return { ok: false as const, status: 429, error: "Too many quote lookups. Try again in a few minutes." };
+  }
+  const addressKey = normalizeAddressKey({ location: input.address });
+  if (addressKey.length < 8 && !isValidLatLng(input.lat ?? Number.NaN, input.lng ?? Number.NaN)) {
+    return { ok: false as const, status: 400, error: "Enter a street address." };
+  }
+  let lat = input.lat ?? null;
+  let lng = input.lng ?? null;
+  if (!isValidLatLng(lat ?? Number.NaN, lng ?? Number.NaN)) {
+    const hit = await geocodeAddress(input.address);
+    if (!hit) return { ok: false as const, status: 400, error: "That address could not be located." };
+    lat = hit.lat;
+    lng = hit.lng;
+  }
+  const keyName = addressKey || `coord:${coordKey(lat as number, lng as number)}`;
+  const key = solarApiKey();
+  if (!key) {
+    return { ok: false as const, status: 400, error: "Add GOOGLE_SOLAR_API_KEY on the host to quote from satellite." };
+  }
+  const cached = await readCache(input.supabase, input.companyId, keyName);
+  let roof: DerivedRoof | null = null;
+  let cachedHit = false;
+  if (cached.row && isFresh(cached.row.fetched_at)) {
+    cachedHit = true;
+    if (cached.row.not_found) {
+      return { ok: false as const, status: 404, error: cached.row.error || "No building within about 50 meters of this address." };
+    }
+    roof = cached.row.derived as unknown as DerivedRoof;
+  } else {
+    const lookup = rateLimit(`solar-lookup:${input.companyId}`, 40, 60 * 60 * 1000);
+    if (!lookup.ok) {
+      return { ok: false as const, status: 429, error: "Too many satellite lookups this hour." };
+    }
+    let result: SolarFetch;
+    try {
+      result = await fetchOnce(input.companyId, keyName, lat as number, lng as number, key);
+    } catch (error) {
+      return {
+        ok: false as const,
+        status: 502,
+        error: error instanceof Error ? error.message : "Solar lookup failed.",
+      };
+    }
+    await writeCache(input.supabase, {
+      companyId: input.companyId,
+      addressKey: keyName,
+      coord: coordKey(lat as number, lng as number),
+      lat: lat as number,
+      lng: lng as number,
+      result,
+      imagePath: "",
+      imageWidth: 0,
+      imageHeight: 0,
+    });
+    if (!result.ok) return { ok: false as const, status: result.code === "no_coverage" ? 404 : 502, error: result.error };
+    roof = result.roof;
+  }
+  if (!roof?.totalSquares) {
+    return { ok: false as const, status: 404, error: "No roof measurement came back for that address." };
+  }
+  const setting = await pricePerSquareFor(input.supabase, input.companyId);
+  const range = priceRangeForRoof({
+    totalSquares: roof.totalSquares,
+    suggestedSquares: roof.suggestedSquares,
+    pricePerSquare: setting.price,
+    bookUnitPrices: await bookSquarePrices(input.supabase, input.companyId),
+  });
+  return { ok: true as const, roof, priceRange: range, cached: cachedHit, lat, lng };
+}
+
+export function measurementsForApply(roof: DerivedRoof): EagleviewMeasurements {
+  return eagleviewShape(roof);
+}

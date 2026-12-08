@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, Plus, Search, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { RoofMeasurementsCard } from "@/components/job-eagleview";
+import { JobMeasurementsSection } from "@/components/job-measurements";
 import { JobFilesPanel } from "@/components/job-files";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -201,10 +202,19 @@ export function JobFilesTab({
         </div>
       </div>
 
-      {show("measurements") || show("pages") ? (
-        <div className={cn("grid gap-4", show("measurements") && show("pages") && "@3xl:grid-cols-2")}>
-          {show("measurements") ? <RoofMeasurementsCard jobId={job.id} disabled={deleted} className="@container" /> : null}
-          {show("pages") ? (
+      {show("measurements") ? (
+        <div className="space-y-4">
+          <JobMeasurementsSection jobId={job.id} disabled={deleted} />
+          <details className="rounded-xl border bg-card px-4 py-3">
+            <summary className="cursor-pointer text-sm font-medium">Order EagleView, trace, or upload a report</summary>
+            <div className="pt-3">
+              <RoofMeasurementsCard jobId={job.id} disabled={deleted} className="@container" />
+            </div>
+          </details>
+        </div>
+      ) : null}
+
+      {show("pages") ? (
             <Card
               title="Pages you send out"
               count={filter === "pages" ? reports.length : undefined}
@@ -269,8 +279,6 @@ export function JobFilesTab({
                 )
               ) : null}
             </Card>
-          ) : null}
-        </div>
       ) : null}
 
       {show("uploads") ? <JobFilesPanel jobId={job.id} disabled={deleted} openPicker={uploadTick} search={search} /> : null}
