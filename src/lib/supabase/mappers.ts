@@ -734,6 +734,7 @@ export function mapEstimate(row: EstimateRow): Estimate {
     taxRate: Number(row.tax_rate ?? 0),
     discountKind: adjustmentKind(row.discount_kind),
     discountValue: Number(row.discount_value ?? 0),
+    discountDescription: "discount_description" in row ? String(row.discount_description ?? "") : "",
     depositKind: adjustmentKind(row.deposit_kind),
     depositValue: Number(row.deposit_value ?? 0),
     intro: row.intro ?? "",
@@ -836,6 +837,7 @@ export function mapEstimateTemplate(row: EstimateTemplateRow): EstimateTemplate 
     taxRate: Number(row.tax_rate ?? 0),
     discountKind: adjustmentKind(row.discount_kind),
     discountValue: Number(row.discount_value ?? 0),
+    discountDescription: "discount_description" in row ? String(row.discount_description ?? "") : "",
     depositKind: adjustmentKind(row.deposit_kind),
     depositValue: Number(row.deposit_value ?? 0),
     packageMode: parseEstimatePackageMode("package_mode" in row ? String(row.package_mode ?? "") : ""),
@@ -883,6 +885,7 @@ export function estimateTemplatePatch(patch: Partial<EstimateTemplate>) {
   if (patch.taxRate !== undefined) row.tax_rate = patch.taxRate;
   if (patch.discountKind !== undefined) row.discount_kind = patch.discountKind;
   if (patch.discountValue !== undefined) row.discount_value = patch.discountValue;
+  if (patch.discountDescription !== undefined) row.discount_description = patch.discountDescription;
   if (patch.depositKind !== undefined) row.deposit_kind = patch.depositKind;
   if (patch.depositValue !== undefined) row.deposit_value = patch.depositValue;
   if (patch.packageMode !== undefined) row.package_mode = patch.packageMode;
@@ -934,6 +937,7 @@ export function estimatePatch(patch: Partial<Estimate>) {
   if (patch.taxRate !== undefined) row.tax_rate = patch.taxRate;
   if (patch.discountKind !== undefined) row.discount_kind = patch.discountKind;
   if (patch.discountValue !== undefined) row.discount_value = patch.discountValue;
+  if (patch.discountDescription !== undefined) row.discount_description = patch.discountDescription;
   if (patch.depositKind !== undefined) row.deposit_kind = patch.depositKind;
   if (patch.depositValue !== undefined) row.deposit_value = patch.depositValue;
   if (patch.intro !== undefined) row.intro = patch.intro;

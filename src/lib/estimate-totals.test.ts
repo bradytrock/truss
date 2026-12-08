@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { BOARD_ESTIMATE_TAG_LABELS } from "./board-estimate-tags.ts";
 import {
   boardEstimateTags,
+  discountLineLabel,
   featuredEstimateForJob,
   estimateTotals,
   invoiceLinesFromEstimate,
@@ -81,6 +82,7 @@ function estimateRow(partial: Partial<Estimate> & Pick<Estimate, "id" | "status"
     taxRate: 0,
     discountKind: "percent",
     discountValue: 0,
+    discountDescription: "",
     depositKind: "percent",
     depositValue: 0,
     intro: "",
@@ -211,5 +213,139 @@ assert.equal(
   ),
   0,
 );
+
+// Negative unit prices are credits (e.g. contracted back to homeowner), not document discounts.
+const creditEstimate = {
+  taxRate: 0,
+  discountKind: "percent" as const,
+  discountValue: 0,
+  depositKind: "percent" as const,
+  depositValue: 0,
+  marginPercent: 0,
+  subtotalOverride: null as number | null,
+};
+const creditLines = [
+  {
+    quantity: 1,
+    unitCost: 32995.71,
+    optional: false,
+    selected: true,
+    taxable: false,
+    package: "" as const,
+  },
+  {
+    quantity: 1,
+    unitCost: -1760,
+    optional: false,
+    selected: true,
+    taxable: false,
+    package: "" as const,
+  },
+];
+const credited = estimateTotals(creditEstimate, creditLines);
+assert.equal(credited.lineSubtotal, 31235.71);
+assert.equal(credited.discount, 0);
+assert.equal(credited.total, 31235.71);
+
+const onlyCredits = estimateTotals(creditEstimate, [
+  { quantity: 1, unitCost: -500, optional: false, selected: true, taxable: true, package: "" as const },
+  { quantity: 2, unitCost: -100, optional: false, selected: true, taxable: true, package: "" as const },
+]);
+assert.equal(onlyCredits.lineSubtotal, -700);
+assert.equal(onlyCredits.total, 0);
+
+const creditInvoice = invoiceLinesFromEstimate(
+  estimateRow({
+    id: "est_credit",
+    status: "accepted",
+    name: "Credit back",
+    discountKind: "amount",
+    discountValue: 0,
+  }),
+  [
+    {
+      id: "line_work",
+      estimateId: "est_credit",
+      catalogItemId: null,
+      title: "Roof",
+      description: "",
+      quantity: 1,
+      unit: "LS",
+      unitCost: 10000,
+      sortOrder: 0,
+      groupName: "Scope",
+      optional: false,
+      selected: true,
+      taxable: false,
+      package: "",
+      photoIds: [],
+    },
+    {
+      id: "line_credit",
+      estimateId: "est_credit",
+      catalogItemId: null,
+      title: "Chimney Cap",
+      description: "Contracted back to homeowner",
+      quantity: 1,
+      unit: "LS",
+      unitCost: -1760,
+      sortOrder: 1,
+      groupName: "Contracted back to homeowner",
+      optional: false,
+      selected: true,
+      taxable: false,
+      package: "",
+      photoIds: [],
+    },
+  ],
+);
+assert.equal(creditInvoice.length, 2);
+assert.equal(creditInvoice[1]?.unitCost, -1760);
+assert.ok(!creditInvoice.some((line) => /discount/i.test(line.description)));
+
+assert.equal(discountLineLabel({ discountKind: "amount", discountValue: 100 }), "Discount");
+assert.equal(discountLineLabel({ discountKind: "percent", discountValue: 10 }), "Discount (10%)");
+assert.equal(
+  discountLineLabel({
+    discountKind: "amount",
+    discountValue: 1760,
+    discountDescription: "Contracted back to homeowner – chimney cap",
+  }),
+  "Contracted back to homeowner – chimney cap",
+);
+assert.equal(
+  discountLineLabel({ discountKind: "percent", discountValue: 15, discountDescription: "  Military discount  " }),
+  "Military discount",
+);
+
+const labeled = estimateRow({
+  id: "est_labeled",
+  status: "accepted",
+  name: "Labeled discount",
+  discountKind: "amount",
+  discountValue: 500,
+  discountDescription: "Military discount",
+});
+const labeledLines = invoiceLinesFromEstimate(labeled, [
+  {
+    id: "line_roof",
+    estimateId: labeled.id,
+    catalogItemId: null,
+    title: "Roof",
+    description: "",
+    quantity: 1,
+    unit: "LS",
+    unitCost: 10000,
+    sortOrder: 0,
+    groupName: "",
+    optional: false,
+    selected: true,
+    taxable: false,
+    package: "",
+    photoIds: [],
+  },
+]);
+assert.equal(labeledLines.at(-1)?.description, "Military discount");
+assert.equal(labeledLines.at(-1)?.unitCost, -500);
 
 console.log("estimate-totals.test.ts ok");

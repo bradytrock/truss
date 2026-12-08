@@ -32,6 +32,7 @@ function estimate(patch: Partial<Estimate> & Pick<Estimate, "id" | "status">): E
     taxRate: 0,
     discountKind: "amount",
     discountValue: 0,
+    discountDescription: "",
     depositKind: "amount",
     depositValue: 0,
     notes: "",
