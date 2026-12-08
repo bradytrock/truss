@@ -66,6 +66,7 @@ function crm(log: string[]): LeadFollowUpCrm {
     },
     addActivity: async (input) => {
       log.push(`activity:${input.entityType}:${input.type}:${input.body}`);
+      return true;
     },
   };
 }

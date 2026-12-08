@@ -506,6 +506,10 @@ export interface Activity {
   body: string;
   createdAt: string;
   author: string;
+  /** Seat that logged the note. Blank on older rows. */
+  authorStaffId?: string | null;
+  /** Staff tagged with @ in the note body. */
+  mentionedStaffIds?: string[];
 }
 
 export interface Task {

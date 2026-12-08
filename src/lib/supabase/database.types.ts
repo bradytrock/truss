@@ -703,6 +703,8 @@ export type Database = {
           type: Database["public"]["Enums"]["activity_type"];
           body: string;
           author: string;
+          author_staff_id: string | null;
+          mentioned_staff_ids: string[];
           created_at: string;
         };
         Insert: {
@@ -713,6 +715,8 @@ export type Database = {
           type: Database["public"]["Enums"]["activity_type"];
           body: string;
           author: string;
+          author_staff_id?: string | null;
+          mentioned_staff_ids?: string[];
           created_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["activities"]["Insert"]>;
