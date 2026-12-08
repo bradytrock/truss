@@ -365,6 +365,8 @@ export function scoreConfidence(input: {
   outline: RoofDiagram["outline"];
   planeFit: number;
   now?: Date;
+  /** Shared seams that could not be labeled ridge/hip/valley. */
+  unknownEdgeLf?: number;
 }) {
   const quality = input.quality.toUpperCase();
   const notes: ConfidenceNote[] = [];
@@ -433,6 +435,15 @@ export function scoreConfidence(input: {
     }
   } else {
     score += 8;
+  }
+
+  const unknownLf = Number.isFinite(input.unknownEdgeLf) ? Math.max(0, input.unknownEdgeLf ?? 0) : 0;
+  if (unknownLf > 8) {
+    score -= unknownLf > 40 ? 14 : 8;
+    notes.push({
+      tone: "warn",
+      text: "Some roof seams couldn't be labeled — verify ridges, hips, and valleys",
+    });
   }
 
   score = Math.max(0, Math.min(100, Math.round(score)));
@@ -686,8 +697,14 @@ function edgeLengthsFromPlanes(planes: Plane[]): LengthDraft {
           shared.push({ kind: "valley", a: a.rect[3], b: a.rect[2], meters });
         }
       } else if (delta >= 50 && delta <= 130) {
+        // Hip/valley is diagonal in plan — not a rafter. Plan length from the
+        // common run and meeting angle; true length = sqrt(plan² + rise²).
         const pitch = ((a.pitchDegrees + b.pitchDegrees) / 2) * (Math.PI / 180);
-        const meters = Math.min(a.D, b.D) / Math.max(0.25, Math.cos(pitch));
+        const run = Math.min(a.D, b.D);
+        const half = ((delta * Math.PI) / 180) / 2;
+        const plan = run / Math.max(0.35, Math.sin(half));
+        const rise = run * Math.tan(pitch);
+        const meters = Math.hypot(plan, rise);
         if (high) {
           hipM += meters;
           rakeLeft[i] = Math.max(0, (rakeLeft[i] ?? 0) - meters);
@@ -856,6 +873,7 @@ function assembleDerived(input: {
   outline: RoofDiagram["outline"];
   planeFit: number;
   coverageScale?: number;
+  unknownEdgeLf?: number;
   now?: Date;
 }): DerivedRoof {
   const totalSqFt = round0(input.planes.reduce((sum, plane) => sum + plane.sqFt, 0));
@@ -893,6 +911,7 @@ function assembleDerived(input: {
     outline: input.outline,
     planeFit: input.planeFit,
     now: input.now,
+    unknownEdgeLf: input.unknownEdgeLf,
   });
   const coverageScale = Number.isFinite(input.coverageScale) ? (input.coverageScale as number) : 1;
   const notes = [...confidence.notes];
@@ -1142,6 +1161,7 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
       polygons: [] as DiagramPoint[][],
       edges: [] as RoofDiagram["edges"],
       lengths: { ridgesLf: 0, hipsLf: 0, valleysLf: 0, eavesLf: 0, rakesLf: 0, stepFlashingLf: 0 },
+      unknownEdgeLf: 0,
     };
   }
   let maskCount = 0;
@@ -1162,10 +1182,7 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
         const north = (plane.row - row) * mpp;
         const distance = Math.hypot(east, north);
         if (grid.dsm) {
-          const v = downslope(plane.azimuthDegrees);
-          const along = east * v.e + north * v.n;
-          const pitch = (Math.min(75, Math.max(0, plane.pitchDegrees)) * Math.PI) / 180;
-          const expected = plane.heightMeters - along * Math.tan(pitch);
+          const expected = planeHeightAt(plane, { x: col + 0.5, y: row + 0.5 }, mpp);
           const height = grid.dsm[index] ?? 0;
           const err = Math.abs(height - expected);
           const score = err + distance * 0.01;
@@ -1189,38 +1206,68 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
   const polygons: DiagramPoint[][] = [];
   const edges: RoofDiagram["edges"] = [];
   const lengths = { ridge: 0, hip: 0, valley: 0, eave: 0, rake: 0 };
+  let unknownMeters = 0;
   for (let planeIndex = 0; planeIndex < planes.length; planeIndex += 1) {
-    const outline = outlineLabel(labels, width, height, planeIndex);
+    const outline = outlineLabel(labels, grid.mask, width, height, planeIndex);
     const simplified = simplifyClosed(outline, 1.35);
     polygons.push(simplified);
     const plane = planes[planeIndex];
     if (!plane) continue;
+    // Group by neighbor only — classify outer edges after RDP so diagonal
+    // hips/rakes get a fitted angle instead of N/S/E/W pixel normals.
     const grouped = new Map<string, Array<{ a: DiagramPoint; b: DiagramPoint }>>();
-    for (const edge of boundaryEdges(labels, width, height, planeIndex)) {
-      const kind = edge.neighbor < 0 ? classifyOuterEdge(edge.a, edge.b, plane) : `shared:${edge.neighbor}`;
-      const list = grouped.get(kind) ?? [];
+    for (const edge of boundaryEdges(labels, grid.mask, width, height, planeIndex)) {
+      const key = edge.neighbor < 0 ? "outer" : `shared:${edge.neighbor}`;
+      const list = grouped.get(key) ?? [];
       list.push({ a: edge.a, b: edge.b });
-      grouped.set(kind, list);
+      grouped.set(key, list);
     }
     for (const [key, segs] of grouped) {
-      const polylines = stitchSegments(segs);
-      for (const line of polylines) {
-        const meters = polylineMeters(line, mpp);
-        if (meters < 0.35) continue;
-        const feet = metersToFeet(meters);
-        if (key === "eave" || key === "rake" || key === "ridge") {
-          lengths[key] += feet;
-          edges.push({ kind: key, feet, points: line });
-        } else if (key.startsWith("shared:") && planeIndex < Number(key.slice(7))) {
-          const other = planes[Number(key.slice(7))];
-          if (!other) continue;
-          const kind = classifyShared(plane, other);
-          if (kind === "ridge") lengths.ridge += feet;
-          else if (kind === "hip") lengths.hip += feet;
-          else lengths.valley += feet;
-          edges.push({ kind, feet, points: line });
+      if (key === "outer") {
+        const polylines = stitchSegments(segs);
+        for (const raw of polylines) {
+          const line = simplifyOpen(raw, 1);
+          if (line.length < 2) continue;
+          for (let i = 1; i < line.length; i += 1) {
+            const a = line[i - 1];
+            const b = line[i];
+            if (!a || !b) continue;
+            const kind = classifyOuterSegment(a, b, plane, mpp);
+            const plan = segmentPlanMeters(a, b, mpp);
+            if (plan < 0.35) continue;
+            const meters = trueEdgeMeters(kind, plan, a, b, plane, null, mpp, grid);
+            const feet = metersToFeet(meters);
+            lengths[kind] += feet;
+            edges.push({ kind, feet, points: [a, b] });
+          }
         }
+        continue;
       }
+      if (!key.startsWith("shared:") || planeIndex >= Number(key.slice(7))) continue;
+      const other = planes[Number(key.slice(7))];
+      if (!other) continue;
+      // Stairstep shared boundaries fragment when stitched; measure the seam as
+      // the farthest vertex pair (true plan length of a straight hip/valley/ridge).
+      const ends = farthestPair(segs);
+      if (!ends) continue;
+      const [a0, b0] = ends;
+      const plan = segmentPlanMeters(a0, b0, mpp);
+      if (plan < 0.35) continue;
+      const sampleLine = [a0, ...segs.map((segment) => ({
+        x: (segment.a.x + segment.b.x) / 2,
+        y: (segment.a.y + segment.b.y) / 2,
+      })), b0];
+      const kind = classifySharedBoundary(sampleLine, plane, other, grid);
+      if (kind === "unknown") {
+        unknownMeters += plan;
+        continue;
+      }
+      const meters = trueEdgeMeters(kind, plan, a0, b0, plane, other, mpp, grid);
+      const feet = metersToFeet(meters);
+      if (kind === "ridge") lengths.ridge += feet;
+      else if (kind === "hip") lengths.hip += feet;
+      else lengths.valley += feet;
+      edges.push({ kind, feet, points: [a0, b0] });
     }
   }
   return {
@@ -1236,31 +1283,70 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
       rakesLf: round1(lengths.rake),
       stepFlashingLf: 0,
     } satisfies EdgeLengths,
+    unknownEdgeLf: round1(metersToFeet(unknownMeters)),
   };
 }
 
-function classifyShared(a: RasterPlane, b: RasterPlane): "ridge" | "hip" | "valley" {
-  const delta = azimuthDelta(a.azimuthDegrees, b.azimuthDegrees);
-  const from = { e: a.col, n: -a.row };
-  const to = { e: b.col, n: -b.row };
-  const towardA = toward(from, to, a.azimuthDegrees);
-  const towardB = toward(to, from, b.azimuthDegrees);
-  const low = towardA > 0.15 && towardB > 0.15;
-  if (low) return "valley";
-  if (delta >= 150) return "ridge";
-  if (delta >= 50 && delta <= 130) return "hip";
-  return low ? "valley" : "ridge";
+function planeHeightAt(plane: RasterPlane, point: DiagramPoint, mpp: number) {
+  const east = (point.x - plane.col) * mpp;
+  const north = (plane.row - point.y) * mpp;
+  const v = downslope(plane.azimuthDegrees);
+  const along = east * v.e + north * v.n;
+  const pitch = (Math.min(75, Math.max(0, plane.pitchDegrees)) * Math.PI) / 180;
+  return plane.heightMeters - along * Math.tan(pitch);
 }
 
-function classifyOuterEdge(a: DiagramPoint, b: DiagramPoint, plane: RasterPlane): "eave" | "rake" | "ridge" {
-  let outward: Enu;
-  if (a.y === b.y) outward = b.x > a.x ? { e: 0, n: 1 } : { e: 0, n: -1 };
-  else outward = b.y > a.y ? { e: 1, n: 0 } : { e: -1, n: 0 };
-  const v = downslope(plane.azimuthDegrees);
-  const dot = outward.e * v.e + outward.n * v.n;
-  if (dot > 0.45) return "eave";
-  if (dot < -0.45) return "ridge";
-  return "rake";
+function sampleDsmHeight(grid: RasterGrid, point: DiagramPoint): number | null {
+  if (!grid.dsm) return null;
+  const candidates = [
+    [Math.floor(point.x), Math.floor(point.y)],
+    [Math.floor(point.x - 1e-6), Math.floor(point.y - 1e-6)],
+    [Math.round(point.x - 0.5), Math.round(point.y - 0.5)],
+  ];
+  for (const pair of candidates) {
+    const col = pair[0] ?? 0;
+    const row = pair[1] ?? 0;
+    if (col < 0 || row < 0 || col >= grid.width || row >= grid.height) continue;
+    if ((grid.mask[row * grid.width + col] ?? 0) <= 0) continue;
+    const value = grid.dsm[row * grid.width + col];
+    if (value == null || !Number.isFinite(value)) continue;
+    return value;
+  }
+  return null;
+}
+
+function segmentPlanMeters(a: DiagramPoint, b: DiagramPoint, mpp: number) {
+  return Math.hypot(b.x - a.x, b.y - a.y) * mpp;
+}
+
+function farthestPair(segments: Array<{ a: DiagramPoint; b: DiagramPoint }>): [DiagramPoint, DiagramPoint] | null {
+  const points: DiagramPoint[] = [];
+  const seen = new Set<string>();
+  for (const segment of segments) {
+    for (const point of [segment.a, segment.b]) {
+      const key = `${point.x},${point.y}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      points.push(point);
+    }
+  }
+  if (points.length < 2) return null;
+  let best = -1;
+  let pair: [DiagramPoint, DiagramPoint] | null = null;
+  for (let i = 0; i < points.length; i += 1) {
+    const a = points[i];
+    if (!a) continue;
+    for (let j = i + 1; j < points.length; j += 1) {
+      const b = points[j];
+      if (!b) continue;
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (dist > best) {
+        best = dist;
+        pair = [a, b];
+      }
+    }
+  }
+  return pair;
 }
 
 function polylineMeters(line: DiagramPoint[], mpp: number) {
@@ -1269,24 +1355,253 @@ function polylineMeters(line: DiagramPoint[], mpp: number) {
     const a = line[i - 1];
     const b = line[i];
     if (!a || !b) continue;
-    meters += Math.hypot(b.x - a.x, b.y - a.y) * mpp;
+    meters += segmentPlanMeters(a, b, mpp);
   }
   return meters;
 }
 
-function boundaryEdges(labels: Int16Array, width: number, height: number, label: number) {
+function trueEdgeMeters(
+  kind: "ridge" | "hip" | "valley" | "eave" | "rake",
+  planMeters: number,
+  a: DiagramPoint,
+  b: DiagramPoint,
+  plane: RasterPlane,
+  other: RasterPlane | null,
+  mpp: number,
+  grid: RasterGrid,
+) {
+  if (kind === "eave" || kind === "ridge") return planMeters;
+  if (kind === "rake") {
+    const pitch = (Math.min(75, Math.max(0, plane.pitchDegrees)) * Math.PI) / 180;
+    return planMeters / Math.max(0.25, Math.cos(pitch));
+  }
+  // Hip / valley: true length from plan run and height change along the seam.
+  const rise = hipValleyRise(planMeters, a, b, plane, other, mpp, grid);
+  return Math.hypot(planMeters, rise);
+}
+
+function hipValleyRise(
+  planMeters: number,
+  a: DiagramPoint,
+  b: DiagramPoint,
+  plane: RasterPlane,
+  other: RasterPlane | null,
+  mpp: number,
+  grid: RasterGrid,
+) {
+  const dsmRise = Math.abs(edgeEndpointRise(a, b, plane, other, mpp, grid));
+  const delta = other ? azimuthDelta(plane.azimuthDegrees, other.azimuthDegrees) : 90;
+  // Opposite planes meet in a horizontal ridge/valley (along strike) — trust DSM
+  // even when rise ≈ 0. Angled hips/valleys slope; fall back to pitch geometry
+  // when endpoint DSM samples are unreliable.
+  if (delta >= 150) return dsmRise;
+  const pitch =
+    ((((plane.pitchDegrees + (other?.pitchDegrees ?? plane.pitchDegrees)) / 2) * Math.PI) / 180);
+  const half = Math.max(0.35, ((delta * Math.PI) / 180) / 2);
+  // plan ≈ run / sin(half) → run = plan * sin(half); rise ≈ run * tan(pitch)
+  const expected = planMeters * Math.sin(half) * Math.tan(pitch);
+  if (expected <= 0.05) return dsmRise;
+  if (dsmRise > expected * 0.25 && dsmRise < expected * 2.5) return dsmRise;
+  return expected;
+}
+
+function edgeEndpointRise(
+  a: DiagramPoint,
+  b: DiagramPoint,
+  plane: RasterPlane,
+  other: RasterPlane | null,
+  mpp: number,
+  grid: RasterGrid,
+) {
+  // Nudge endpoints slightly toward the seam midpoint so pixel-edge vertices
+  // that sit on the exterior of the mask still sample roof DSM / plane height.
+  const aIn = nudgeToward(a, b, 0.35);
+  const bIn = nudgeToward(b, a, 0.35);
+  const dsmA = sampleDsmHeight(grid, aIn);
+  const dsmB = sampleDsmHeight(grid, bIn);
+  if (dsmA != null && dsmB != null) return dsmB - dsmA;
+  const ha = planeHeightAt(plane, aIn, mpp);
+  const hb = planeHeightAt(plane, bIn, mpp);
+  if (!other) return hb - ha;
+  const ha2 = planeHeightAt(other, aIn, mpp);
+  const hb2 = planeHeightAt(other, bIn, mpp);
+  return (hb + hb2) / 2 - (ha + ha2) / 2;
+}
+
+function nudgeToward(from: DiagramPoint, to: DiagramPoint, pixels: number) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const t = Math.min(pixels, len * 0.45) / len;
+  return { x: from.x + dx * t, y: from.y + dy * t };
+}
+
+/** Classify an outer edge from its fitted direction vs the plane downslope. */
+function classifyOuterSegment(
+  a: DiagramPoint,
+  b: DiagramPoint,
+  plane: RasterPlane,
+  mpp: number,
+): "eave" | "rake" | "ridge" {
+  const de = (b.x - a.x) * mpp;
+  const dn = (a.y - b.y) * mpp; // image y grows south → north decreases
+  const edgeLen = Math.hypot(de, dn) || 1;
+  const edgeE = de / edgeLen;
+  const edgeN = dn / edgeLen;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const midE = (mid.x - plane.col) * mpp;
+  const midN = (plane.row - mid.y) * mpp;
+  // Outward normal: rotate edge 90° and keep the side away from the plane center.
+  let outE = -edgeN;
+  let outN = edgeE;
+  // midE/midN is center→edge; if outward points back toward center, flip it.
+  if (outE * midE + outN * midN < 0) {
+    outE = -outE;
+    outN = -outN;
+  }
+  const v = downslope(plane.azimuthDegrees);
+  const alongSlope = Math.abs(edgeE * v.e + edgeN * v.n);
+  const outwardDot = outE * v.e + outN * v.n;
+  // Prefer low/high side (eave/ridge) over rake when the outward normal is clear —
+  // pixel corners on rotated hips are slightly skewed and would otherwise become rakes.
+  if (outwardDot > 0.35) return "eave";
+  if (outwardDot < -0.35) return "ridge";
+  if (alongSlope > 0.5) return "rake";
+  if (outwardDot > 0.12) return "eave";
+  if (outwardDot < -0.12) return "ridge";
+  return "rake";
+}
+
+type SharedKind = "ridge" | "hip" | "valley" | "unknown";
+
+function classifySharedBoundary(
+  line: DiagramPoint[],
+  a: RasterPlane,
+  b: RasterPlane,
+  grid: RasterGrid,
+): SharedKind {
+  const delta = azimuthDelta(a.azimuthDegrees, b.azimuthDegrees);
+  const samples = samplePolyline(line, 7);
+  const stepPx = Math.max(2, 2 / Math.max(0.25, grid.metersPerPixel));
+  let maxVotes = 0;
+  let minVotes = 0;
+  for (const point of samples) {
+    const hEdge = heightAtSample(grid, point, a, b);
+    // Ridge/hip: step downslope of each plane (toward its eave) — height drops.
+    // Valley: step opposite downslope (upslope toward eaves) — height rises.
+    // Toward-center alone fails on hips (level contours along the seam).
+    const downA = stepAlongAzimuth(point, a.azimuthDegrees, stepPx);
+    const downB = stepAlongAzimuth(point, b.azimuthDegrees, stepPx);
+    const upA = stepAlongAzimuth(point, a.azimuthDegrees + 180, stepPx);
+    const upB = stepAlongAzimuth(point, b.azimuthDegrees + 180, stepPx);
+    const hDownA = heightAtSample(grid, downA, a, null);
+    const hDownB = heightAtSample(grid, downB, b, null);
+    const hUpA = heightAtSample(grid, upA, a, null);
+    const hUpB = heightAtSample(grid, upB, b, null);
+    const margin = Math.max(0.06, grid.metersPerPixel * 0.15);
+    if (hEdge > hDownA + margin && hEdge > hDownB + margin) maxVotes += 1;
+    else if (hUpA > hEdge + margin && hUpB > hEdge + margin) minVotes += 1;
+  }
+
+  if (minVotes > maxVotes && minVotes > 0) return "valley";
+  if (maxVotes > minVotes && maxVotes > 0) {
+    if (delta >= 150) return "ridge";
+    if (delta >= 50 && delta <= 130) return "hip";
+    if (delta >= 140) return "ridge";
+    if (delta >= 40) return "hip";
+    return "unknown";
+  }
+
+  // DSM inconclusive — fall back to plane geometry, but never invent a ridge.
+  const from = { e: a.col, n: -a.row };
+  const to = { e: b.col, n: -b.row };
+  const towardA = toward(from, to, a.azimuthDegrees);
+  const towardB = toward(to, from, b.azimuthDegrees);
+  if (towardA > 0.15 && towardB > 0.15) return "valley";
+  if (towardA < -0.15 && towardB < -0.15) {
+    if (delta >= 150) return "ridge";
+    if (delta >= 50 && delta <= 130) return "hip";
+  }
+  return "unknown";
+}
+
+function stepAlongAzimuth(point: DiagramPoint, azimuthDegrees: number, pixels: number) {
+  const v = downslope(azimuthDegrees);
+  return {
+    x: point.x + v.e * pixels,
+    y: point.y - v.n * pixels,
+  };
+}
+
+function samplePolyline(line: DiagramPoint[], count: number): DiagramPoint[] {
+  if (line.length < 2) return line.slice();
+  const total = polylineMeters(line, 1);
+  if (total <= 0) return [line[0]!];
+  const out: DiagramPoint[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const target = (total * (i + 0.5)) / count;
+    let walked = 0;
+    for (let j = 1; j < line.length; j += 1) {
+      const a = line[j - 1]!;
+      const b = line[j]!;
+      const seg = Math.hypot(b.x - a.x, b.y - a.y);
+      if (walked + seg >= target || j === line.length - 1) {
+        const t = seg > 0 ? Math.min(1, Math.max(0, (target - walked) / seg)) : 0;
+        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        break;
+      }
+      walked += seg;
+    }
+  }
+  return out;
+}
+
+function heightAtSample(
+  grid: RasterGrid,
+  point: DiagramPoint,
+  primary: RasterPlane,
+  secondary: RasterPlane | null,
+) {
+  const dsm = sampleDsmHeight(grid, point);
+  if (dsm != null) return dsm;
+  const h1 = planeHeightAt(primary, point, grid.metersPerPixel);
+  if (!secondary) return h1;
+  return (h1 + planeHeightAt(secondary, point, grid.metersPerPixel)) / 2;
+}
+
+/**
+ * Boundary edges of a labeled plane. Neighbor -1 is only the true exterior
+ * (off-grid or mask=0). Unlabeled pixels still inside the building mask are
+ * treated as non-edges so chimneys/dormers/noise don't inflate eaves/rakes.
+ */
+function boundaryEdges(
+  labels: Int16Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  label: number,
+) {
   const edges: Array<{ a: DiagramPoint; b: DiagramPoint; neighbor: number }> = [];
+  const neighborAt = (row: number, col: number): number | null => {
+    if (row < 0 || col < 0 || row >= height || col >= width) return -1;
+    const index = row * width + col;
+    const other = labels[index] ?? -1;
+    if (other === label) return null;
+    if (other >= 0) return other;
+    if ((mask[index] ?? 0) <= 0) return -1;
+    return null;
+  };
   for (let row = 0; row < height; row += 1) {
     for (let col = 0; col < width; col += 1) {
       if (labels[row * width + col] !== label) continue;
-      const north = row === 0 ? -1 : (labels[(row - 1) * width + col] ?? -1);
-      const south = row === height - 1 ? -1 : (labels[(row + 1) * width + col] ?? -1);
-      const west = col === 0 ? -1 : (labels[row * width + col - 1] ?? -1);
-      const east = col === width - 1 ? -1 : (labels[row * width + col + 1] ?? -1);
-      if (north !== label) edges.push({ a: { x: col, y: row }, b: { x: col + 1, y: row }, neighbor: north });
-      if (east !== label) edges.push({ a: { x: col + 1, y: row }, b: { x: col + 1, y: row + 1 }, neighbor: east });
-      if (south !== label) edges.push({ a: { x: col + 1, y: row + 1 }, b: { x: col, y: row + 1 }, neighbor: south });
-      if (west !== label) edges.push({ a: { x: col, y: row + 1 }, b: { x: col, y: row }, neighbor: west });
+      const north = neighborAt(row - 1, col);
+      const south = neighborAt(row + 1, col);
+      const west = neighborAt(row, col - 1);
+      const east = neighborAt(row, col + 1);
+      if (north != null) edges.push({ a: { x: col, y: row }, b: { x: col + 1, y: row }, neighbor: north });
+      if (east != null) edges.push({ a: { x: col + 1, y: row }, b: { x: col + 1, y: row + 1 }, neighbor: east });
+      if (south != null) edges.push({ a: { x: col + 1, y: row + 1 }, b: { x: col, y: row + 1 }, neighbor: south });
+      if (west != null) edges.push({ a: { x: col, y: row + 1 }, b: { x: col, y: row }, neighbor: west });
     }
   }
   return edges;
@@ -1329,11 +1644,22 @@ function stitchSegments(segments: Array<{ a: DiagramPoint; b: DiagramPoint }>) {
   return lines;
 }
 
-function outlineLabel(labels: Int16Array, width: number, height: number, label: number) {
-  const edges = boundaryEdges(labels, width, height, label).filter((edge) => edge.neighbor !== label);
+function outlineLabel(
+  labels: Int16Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  label: number,
+) {
+  const edges = boundaryEdges(labels, mask, width, height, label);
   const lines = stitchSegments(edges);
   lines.sort((a, b) => polylineMeters(b, 1) - polylineMeters(a, 1));
   return lines[0] ?? [];
+}
+
+function simplifyOpen(points: DiagramPoint[], epsilon: number) {
+  if (points.length < 3) return points.slice();
+  return rdp(points, epsilon);
 }
 
 function simplifyClosed(points: DiagramPoint[], epsilon: number) {
@@ -1458,6 +1784,7 @@ export function deriveWithRaster(input: {
     outline: diagram.outline,
     planeFit: traced.planeFit,
     coverageScale,
+    unknownEdgeLf: sane ? traced.unknownEdgeLf : 0,
     now: input.now,
   });
 }
