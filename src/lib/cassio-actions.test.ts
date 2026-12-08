@@ -150,4 +150,39 @@ const draftedGroup = await runCassioAction({
 assert.match(draftedGroup, /EST-1042/);
 assert.doesNotMatch(draftedGroup, /\$/);
 
+const lead = await runCassioAction({
+  name: "create_lead",
+  args: { firstName: "Bryce", lastName: "Jones", phone: "5125550100", source: "phone" },
+  token: "token",
+  audience: "owner_dm",
+  latestText: "New lead Bryce Jones 5125550100, he called",
+  seedChatId: "",
+  rpc: async (name, args) => {
+    assert.equal(name, "cassio_action_remember");
+    assert.equal(args.p_kind, "lead");
+    return { ok: true, summary: args.p_summary };
+  },
+  sendSeed: async () => false,
+  readBook: async () => "unused",
+});
+assert.match(lead, /Reply YES/);
+assert.match(lead, /Bryce Jones/);
+
+const lookedUp = await runCassioAction({
+  name: "get_job",
+  args: { job: "Jones" },
+  token: "token",
+  audience: "seeds",
+  latestText: "Where is the Jones job?",
+  seedChatId: "iMessage;+;chat1",
+  rpc: async (name) => {
+    assert.equal(name, "cassio_crm_read");
+    return { ok: true, action: "job", code: "BJ081926-A", name: "Jones", column: "lead", soldFor: 8400 };
+  },
+  sendSeed: async () => false,
+  readBook: async () => "unused",
+});
+assert.match(lookedUp, /BJ081926-A/);
+assert.doesNotMatch(lookedUp, /\$/);
+
 console.log("cassio-actions.test.ts ok");

@@ -163,8 +163,8 @@ export default function CassioLineSettingsPage() {
           <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
             <li>Subscribe in the ZeroSettle console, then mint an API token there.</li>
             <li>Paste it here on the live site and press Connect. If it is already connected, leave the token blank and press Update {ASSISTANT_NAME}.</li>
-            <li>Text that number from your own phone. Ask whether a homeowner opened an estimate.</li>
-            <li>Book questions are answered in that private text and in the verified Seeds group. Any other group stays quiet. Dollar amounts stay in the private text.</li>
+            <li>Text that number from your own phone. Ask about a job, open a lead, move a card, or log a cost. Reply YES when it repeats the change.</li>
+            <li>Book questions are answered in that private text and in the verified Seeds group. Changes are saved only from that private text. Any other group stays quiet. Dollar amounts stay in the private text.</li>
           </ol>
         </div>
 
