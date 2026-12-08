@@ -6,6 +6,7 @@
 import {
   applyMeasurementAdjustments,
   coordKey,
+  derivedFromLengths,
   orderFromWaste,
   round1,
   round2,
@@ -34,6 +35,8 @@ export type MeasuredStructure = MeasurementStructurePin & {
   roof: DerivedRoof | null;
   error: string;
   buildingId: string;
+  /** Same key means the same roof component, so it is counted once. */
+  dedupeKey?: string;
   imageUrl?: string;
   imageWidth?: number;
   imageHeight?: number;
@@ -147,6 +150,92 @@ export function pinCheckDistanceLabel(meters: number | null) {
   if (meters < 1) return "<1 m from address";
   if (meters < 1000) return `${Math.round(meters)} m from address`;
   return `${(meters / 1000).toFixed(1)} km from address`;
+}
+
+export type StructureRoofInput = {
+  name: string;
+  included: boolean;
+  roof: DerivedRoof | null;
+  buildingId?: string;
+  dedupeKey?: string;
+};
+
+/**
+ * Included roofs that should add into the job total.
+ * Two pins on the same Solar building and the same footprint count once.
+ * Two different roofs — even from the same building id — both count.
+ */
+export function roofsForCombinedTotal(items: StructureRoofInput[]): StructureRoofInput[] {
+  const seen = new Set<string>();
+  const out: StructureRoofInput[] = [];
+  for (const item of items) {
+    if (!item.included || !item.roof) continue;
+    const key =
+      item.dedupeKey ||
+      (item.buildingId ? `${item.buildingId}|${Math.round(item.roof.totalAreaSqFt)}` : "");
+    if (key) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+export function combinedRoofFromStructures(items: StructureRoofInput[]): DerivedRoof | null {
+  const included = roofsForCombinedTotal(items);
+  if (!included.length) return null;
+  return aggregateStructureRoofs(included);
+}
+
+/**
+ * The number written on the measurement row. Prefer the sum of included
+ * structure roofs when the stored derived roof is only the main structure.
+ * A manual adjustment keeps the edited roof.
+ */
+export function resolveStoredRoof(input: {
+  adjusted?: boolean;
+  derived: DerivedRoof | null;
+  structures: StructureRoofInput[];
+}): DerivedRoof | null {
+  const summed = combinedRoofFromStructures(input.structures);
+  if (input.adjusted) return input.derived ?? summed;
+  if (!summed) return input.derived;
+  const storedSquares = input.derived?.totalSquares ?? 0;
+  if (summed.totalSquares > storedSquares + 0.05) return summed;
+  return input.derived ?? summed;
+}
+
+/** Fields copied onto job_measurements when a multi-structure run finishes. */
+export function persistedTotalsFromStructures(items: StructureRoofInput[]) {
+  const roof = combinedRoofFromStructures(items);
+  if (!roof) return null;
+  return {
+    totalSquares: roof.totalSquares,
+    totalAreaSqFt: roof.totalAreaSqFt,
+    ridgesLf: roof.ridgesLf,
+    hipsLf: roof.hipsLf,
+    valleysLf: roof.valleysLf,
+    eavesLf: roof.eavesLf,
+    rakesLf: roof.rakesLf,
+    stepFlashingLf: roof.stepFlashingLf,
+    dripEdgeLf: roof.dripEdgeLf,
+    facets: roof.facets,
+    wastePercent: roof.wastePercent,
+    suggestedSquares: roof.suggestedSquares,
+    derived: roof,
+  };
+}
+
+/** Rebuild a roof when the row kept approx squares but dropped the roof object. */
+export function roofFromApproxSquares(squares: number, name: string): DerivedRoof | null {
+  if (!Number.isFinite(squares) || squares <= 0) return null;
+  return derivedFromLengths({
+    totalSquares: squares,
+    totalAreaSqFt: squares * 100,
+    disclaimer: "Per-structure squares",
+    note: name || "Structure",
+  });
 }
 
 /** Weighted waste by squares across included roofs; lengths and areas sum. */

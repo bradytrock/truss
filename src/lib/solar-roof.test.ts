@@ -4,6 +4,7 @@ import {
   bundlesForSquares,
   coordKey,
   deriveFromSegments,
+  derivePinnedRoof,
   deriveWithRaster,
   formatMeasureDate,
   fromEnu,
@@ -579,6 +580,57 @@ function withinPct(got: number, expected: number, pct: number, label: string) {
   assert.equal(right, 0, "neighbor roof must be cleared");
   assert.equal(maskHasRoofAt(mask, width, height, 2, 3), true);
   assert.equal(maskHasRoofAt(mask, width, height, 11, 7, 1), false);
+}
+
+// Two roofs in one Solar building: each pin's squares are only the roof under that pin.
+{
+  const width = 100;
+  const height = 100;
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  dsm.fill(6);
+  for (let row = 10; row <= 30; row += 1) {
+    for (let col = 10; col <= 30; col += 1) mask[row * width + col] = 1;
+    for (let col = 70; col <= 90; col += 1) mask[row * width + col] = 1;
+  }
+  const bounds: GeoBounds = { west: -97.1, south: 32.9, east: -97.0, north: 33.0, width, height };
+  const segmentAt = (lng: number, lat: number, area: number): SolarSegment => ({
+    pitchDegrees: 0,
+    azimuthDegrees: 0,
+    areaMeters2: area,
+    groundAreaMeters2: area,
+    center: { lat, lng },
+    bbox: { sw: { lat: lat - 0.001, lng: lng - 0.001 }, ne: { lat: lat + 0.001, lng: lng + 0.001 } },
+    planeHeightMeters: 6,
+  });
+  const house = segmentAt(-97.08, 32.98, 400);
+  const garage = segmentAt(-97.02, 32.98, 100);
+  const grid: RasterGrid = { width, height, metersPerPixel: 0.5, mask, dsm };
+  const pinned = {
+    grid,
+    bounds,
+    imageryDate: null,
+    imageryQuality: "HIGH",
+    buildingId: "buildings/1",
+    segments: [house, garage],
+  };
+  const houseRoof = derivePinnedRoof({ ...pinned, seed: { lat: 32.98, lng: -97.08 } });
+  const garageRoof = derivePinnedRoof({ ...pinned, seed: { lat: 32.98, lng: -97.02 } });
+  const houseSq = squaresFromSqFt(slopedSqFtFromMeters(400));
+  const garageSq = squaresFromSqFt(slopedSqFtFromMeters(100));
+  assert.ok(houseRoof.roof);
+  assert.ok(garageRoof.roof);
+  assert.ok(Math.abs((houseRoof.roof?.totalSquares ?? 0) - houseSq) < 0.05, `house pin ${houseRoof.roof?.totalSquares} expected ${houseSq}`);
+  assert.ok(Math.abs((garageRoof.roof?.totalSquares ?? 0) - garageSq) < 0.05, `garage pin ${garageRoof.roof?.totalSquares} expected ${garageSq}`);
+  assert.notEqual(houseRoof.componentKey, garageRoof.componentKey);
+  const off = derivePinnedRoof({ ...pinned, seed: { lat: 32.95, lng: -97.05 } });
+  assert.equal(off.roof, null);
+  assert.equal(off.roofFound, false);
+  const outlineOnly = derivePinnedRoof({ ...pinned, segments: [house], seed: { lat: 32.98, lng: -97.02 } });
+  assert.ok(outlineOnly.roof);
+  assert.ok((outlineOnly.roof?.totalSquares ?? 0) > 1);
+  assert.ok((outlineOnly.roof?.totalSquares ?? 0) < houseSq / 2, `outline reused the house ${outlineOnly.roof?.totalSquares}`);
+  assert.match(outlineOnly.componentKey, /mask:/);
 }
 
 console.log("solar-roof tests passed");
