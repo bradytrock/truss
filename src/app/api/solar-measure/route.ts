@@ -63,7 +63,19 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { profile, error: authError } = await loadProfileCompany(supabase);
   if (!profile) return NextResponse.json({ error: authError || "Unauthorized." }, { status: 401 });
-  const body = (await request.json().catch(() => null)) as { jobId?: string; refresh?: boolean; reason?: string } | null;
+  const body = (await request.json().catch(() => null)) as {
+    jobId?: string;
+    refresh?: boolean;
+    reason?: string;
+    structures?: Array<{
+      id?: string;
+      name?: string;
+      lat?: number;
+      lng?: number;
+      isMain?: boolean;
+      included?: boolean;
+    }>;
+  } | null;
   const jobId = typeof body?.jobId === "string" ? body.jobId.trim() : "";
   if (!jobId) return NextResponse.json({ error: "Pick a job." }, { status: 400 });
 
@@ -72,6 +84,7 @@ export async function POST(request: Request) {
     jobId,
     refresh: body?.refresh === true,
     reason: body?.reason,
+    structures: Array.isArray(body?.structures) ? body.structures as never : undefined,
   });
   if (!started.ok) {
     const missing = "missing" in started && Boolean(started.missing);
