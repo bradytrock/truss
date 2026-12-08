@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { CalendarDays, ClipboardCheck, Flag, Home, MapPin, Search, Users } from "lucide-react";
 import { toast } from "sonner";
+import { queuePhotoAnalysis } from "@/components/photo-analysis-controls";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -664,7 +665,7 @@ export function AddPhotoDialog({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setPending(true);
-    await addJobPhoto({
+    const photo = await addJobPhoto({
       jobId,
       caption,
       category,
@@ -672,6 +673,7 @@ export function AddPhotoDialog({
       imageUrl,
       file,
     });
+    if (photo) queuePhotoAnalysis(photo.jobId, [photo.id]);
     setPending(false);
     if (file || imageUrl.trim()) {
       toast.success("Photo added to the job.");

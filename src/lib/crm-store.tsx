@@ -390,6 +390,7 @@ import {
   type EstimateTemplateLine,
   type Invoice,
   type Job,
+  type JobPhoto,
   type JobFile,
   type EstimateFile,
   type InvoiceFile,
@@ -1688,7 +1689,7 @@ type CrmContextValue = CrmState & {
     takenAt: string;
     imageUrl?: string;
     file?: File;
-  }) => Promise<void>;
+  }) => Promise<JobPhoto | null>;
   /** Replace the visible image after markup. Keeps the original Backblaze object. */
   updateJobPhoto: (id: string, input: { file: File }) => Promise<boolean>;
   /** Save caption, tag, or crew notes without replacing the file. */
@@ -14265,12 +14266,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           imageUrl = uploaded.publicUrl;
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Could not upload the photo.");
-          return;
+          return null;
         }
       }
       if (!imageUrl) {
         toast.error("Add a photo file or an image URL.");
-        return;
+        return null;
       }
       let takenAt = input.takenAt;
       if (/^\d{4}-\d{2}-\d{2}$/.test(takenAt)) {
@@ -14298,7 +14299,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       }
       if (error || !data) {
         toast.error(error?.message ?? "Could not save the photo.");
-        return;
+        return null;
       }
       const mapped = mapJobPhoto(data);
       const photo = { ...mapped, createdBy: mapped.createdBy?.trim() || photographer };
@@ -14319,6 +14320,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         label: photo.caption?.trim() || "Photo",
         relatedJobId: photo.jobId,
       });
+      return photo;
     },
     [effectiveStaff?.name, recordCompanyAudit, state.jobs, updateJob, user.companyId, user.name]
   );

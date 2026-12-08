@@ -19,6 +19,7 @@ import { livePhotos, primaryJobPhoto, trashedPhotos } from "@/lib/photo-trash";
 import { groupJobPhotos, PHOTO_SORT_LABELS, PHOTO_TAG_FILTERS, sortPhotos, type PhotoSort } from "@/lib/photos-feed";
 import type { JobPhoto, PhotoAuditEvent, PhotoCategory } from "@/lib/types";
 import { canManageJobPhotos } from "@/lib/visibility";
+import { PhotoAnalysisButton } from "@/components/photo-analysis-controls";
 
 export function JobPhotosPanel({
   jobId,
@@ -165,6 +166,7 @@ export function JobPhotosPanel({
                   </Select>
                 </>
               ) : null}
+              <PhotoAnalysisButton jobId={jobId} photoIds={photos.map((photo) => photo.id)} disabled={manageDisabled} />
               <Button
                 type="button"
                 size="sm"

@@ -274,6 +274,9 @@ export function missingProjectedMarginMessage() {
 export const JOB_INSURANCE_SQL = "supabase/migrations/20260929180000_job_insurance.sql";
 export const JOB_INSURANCE_ADJUSTER_SQL = "supabase/migrations/20260929182000_job_insurance_adjuster.sql";
 export const JOB_INSURANCE_SCOPE_SQL = "supabase/migrations/20261207210000_job_insurance_scope.sql";
+export const INSURANCE_SCOPE_REVIEW_SQL = "supabase/migrations/20261208010000_insurance_scope_review.sql";
+export const JOB_PHOTO_AI_SQL = "supabase/migrations/20261208020000_job_photo_ai.sql";
+export const ROOF_ACCESSORY_COUNTS_SQL = "supabase/migrations/20261208030000_roof_accessory_counts.sql";
 
 export function isMissingJobInsurance(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
