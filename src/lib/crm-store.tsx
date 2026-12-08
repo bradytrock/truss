@@ -32,7 +32,7 @@ import {
 } from "@/lib/company-audit";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { retireDemoStaff, scrubNorthlineCrewFromJobs } from "@/lib/supabase/retire-demo-staff";
-import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingMaterialOrderLifecycle, missingMaterialOrderLifecycleMessage, isMissingMaterialOrderNumberTrigger, missingMaterialOrderNumberTriggerMessage, isMaterialOrderIdConflict, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, isMissingInvoiceContractType, isMissingInvoiceContractTypes, missingContractTypesMessage, missingInvoiceContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
+import { isRequiredClientId, requiredClientIdMessage, isMissingEstimateWriter, missingEstimateWriterMessage, isMissingEstimateLinePhotos, missingEstimateLinePhotosMessage, isMissingEstimatePackages, missingEstimatePackagesMessage, isMissingEstimateTemplatePackages, missingEstimateTemplatePackagesMessage, isRestrictedEstimatePackage, restrictedEstimatePackageMessage, isMissingEstimateLumpSum, missingEstimateLumpSumMessage, isMissingEstimateMargin, missingEstimateMarginMessage, isMissingShareToken, isInvalidEnumValue, missingResidentialEnumsMessage, legacyDeliveryMethod, legacyProjectType, isMissingFinancials, missingFinancialsMessage, isMissingOriginator, missingOriginatorMessage, isMissingPrimaryContactColumn, missingPrimaryContactMessage, missingJobOverviewMessage, isMissingMarketColumn, missingMarketMessage, isMissingPrimaryPhotoColumn, missingPrimaryPhotoMessage, isMissingLogoColumn, missingLogoMessage, isMissingCompanyDocumentTermsColumns, isMissingInvoiceTermsColumn, missingDocumentTermsMessage, isMissingSignatureColumn, missingSignatureMessage, isMissingSignedContractColumn, missingSignedContractMessage, isSignedContractFileMissing, isAmbiguousSignJobId, ambiguousSignJobIdMessage, isMissingStaffPhoneColumn, missingStaffPhoneMessage, isMissingSecondSigner, missingSecondSignerMessage, isMissingOwnerSignature, missingOwnerSignatureMessage, isMissingAssigneeSignature, missingAssigneeSignatureMessage, isMissingDeletedColumn, missingDeletedColumnMessage, isMissingPhotoCreatedBy, missingPhotoCreatedByMessage, isMissingPhotoNotes, missingPhotoNotesMessage, isMissingPhotoTrashcan, missingPhotoTrashcanMessage, isMissingCompanyAudit, missingCompanyAuditMessage, isUuidSyntaxError, looksLikeUuid, actorUuid, isMissingMessages, missingMessagesMessage, isMissingThreadMembers, isMissingThreadOpens, isMissingGmail, missingGmailMessage, isMissingJobFiles, missingJobFilesMessage, isMissingEstimateFiles, missingEstimateFilesMessage, isMissingInvoiceFiles, missingInvoiceFilesMessage, isMissingCompanyFiles, missingCompanyFilesMessage, isMissingSignerLinks, missingSignerLinksMessage, isMissingQbReview, missingQbReviewMessage, isMissingQbReviewMentions, missingQbReviewMentionsMessage, isMissingActivityMentions, missingActivityMentionsMessage, isMissingMaterialOrders, missingMaterialOrdersMessage, isMissingMaterialOrderWorkflow, missingMaterialOrderWorkflowMessage, isMissingMaterialOrderLifecycle, missingMaterialOrderLifecycleMessage, isMissingMaterialOrderNumberTrigger, missingMaterialOrderNumberTriggerMessage, isMaterialOrderIdConflict, isMissingCatalogMargin, missingCatalogMarginMessage, isMissingCatalogDescription, missingCatalogDescriptionMessage, isMissingEmailSignatureColumns, missingEmailSignatureMessage, isMissingEmailTemplates, missingEmailTemplatesMessage, isMissingPriceLists, missingPriceListsMessage, missingSignatureAuditMessage, isMissingReturningClientLeads, missingReturningClientLeadsMessage, isMissingCompanySlug, isMissingCardSlug, isReservedCompanySlugError, isDuplicateCardSlug, missingBusinessCardsMessage, isMissingCardPhotoColumns, missingCardPhotoMessage, isMissingCardHeaderColumns, missingCardHeaderMessage, isMissingPaymentReviewColumns, missingPaymentReviewMessage, isCardSlugPrivilegeError, cardSlugPrivilegeMessage, isMissingClientPortal, missingClientPortalMessage, isMissingRealtorPortal, missingRealtorPortalMessage, isMissingTaskDeskColumns, missingTaskDeskMessage, isMissingTaskAssigneesColumn, missingTaskAssigneesMessage, isMissingCompanyContractTypes, isMissingEstimateContractType, isMissingInvoiceContractType, isMissingInvoiceContractTypes, missingContractTypesMessage, missingInvoiceContractTypesMessage, isMissingPaperArchive, missingPaperArchiveMessage, isMissingJobCoords, missingStormMapMessage, isMissingVendorProfiles, missingVendorProfilesMessage, isMissingForecastedExpenses, missingForecastedExpensesMessage, isMissingExpenseCategories, missingExpenseCategoriesMessage, isMissingProjectedMargin, missingProjectedMarginMessage, isMissingJobInsurance, missingJobInsuranceMessage, isMissingJobPayAtClose, missingJobPayAtCloseMessage, isMissingCommissionCloseouts, missingCommissionCloseoutsMessage, isMissingRefundRequests, missingRefundRequestsMessage, isMissingTradesColumn, missingTradesMessage, isMissingCrmImport, missingCrmImportMessage, isMissingContactImportId, missingContactImportMessage, isMissingClientParent, missingClientParentMessage } from "@/lib/supabase/schema-errors";
 import {
   eventTimesAreInvitable,
   externalInvitees,
@@ -486,6 +486,7 @@ import {
   taskAssignees,
 } from "@/lib/task-desk";
 import { formatJobSite, leadSourceLabel } from "@/lib/leads";
+import { requestActivityMentionEmail } from "@/lib/activity-mention-email";
 import { requestFileMentionEmail } from "@/lib/file-mention-email";
 import { leadAssignNeedsEmail, requestLeadAssignNotification } from "@/lib/lead-assign-email";
 import { NOTIFICATIONS_REFRESH } from "@/lib/notification-inbox";
@@ -1319,7 +1320,8 @@ type CrmContextValue = CrmState & {
     entityId: string;
     type: ActivityType;
     body: string;
-  }) => Promise<void>;
+    mentionedStaffIds?: string[];
+  }) => Promise<boolean>;
   sendTextMessage: (input: {
     to: string;
     content: string;
@@ -2591,35 +2593,74 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       entityId: string;
       type: ActivityType;
       body: string;
+      mentionedStaffIds?: string[];
     }) => {
+      const mentionedStaffIds = [
+        ...new Set((input.mentionedStaffIds ?? []).filter((id) => id && id !== user.staffId)),
+      ];
+      const authorStaffId = user.staffId || null;
+      const notifyTagged = (saved: Activity) => {
+        const tagged = state.staff.filter((member) => (saved.mentionedStaffIds ?? []).includes(member.id));
+        if (tagged.length === 0) return;
+        toast.message(
+          tagged.length === 1
+            ? `${tagged[0].name} will see this on Home.`
+            : `Tagged ${tagged.map((member) => member.name.split(" ")[0]).join(", ")}.`,
+        );
+        void requestActivityMentionEmail({
+          activityId: saved.id,
+          mentionedStaffIds: saved.mentionedStaffIds ?? mentionedStaffIds,
+        });
+        if (typeof window !== "undefined") window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH));
+      };
       const supabase = maybeClient();
       if (!supabase) {
-        setState((prev) => ({
-          ...prev,
-          activities: [
-            {
-              id: crypto.randomUUID(),
-              ...input,
-              createdAt: new Date().toISOString(),
-              author: user.name,
-            },
-            ...prev.activities,
-          ],
-        }));
-        return;
-      }
-      let { data, error } = await supabase
-        .from("activities")
-        .insert({
-          company_id: user.companyId,
-          entity_type: input.entityType,
-          entity_id: input.entityId,
+        const local: Activity = {
+          id: crypto.randomUUID(),
+          entityType: input.entityType,
+          entityId: input.entityId,
           type: input.type,
           body: input.body,
+          createdAt: new Date().toISOString(),
           author: user.name,
-        })
-        .select("*")
-        .single();
+          authorStaffId,
+          mentionedStaffIds,
+        };
+        setState((prev) => ({
+          ...prev,
+          activities: [local, ...prev.activities],
+        }));
+        notifyTagged(local);
+        return true;
+      }
+      const basePayload = {
+        company_id: user.companyId,
+        entity_type: input.entityType,
+        entity_id: input.entityId,
+        type: input.type,
+        body: input.body,
+        author: user.name,
+        author_staff_id: authorStaffId,
+        mentioned_staff_ids: mentionedStaffIds,
+      };
+      let { data, error } = await supabase.from("activities").insert(basePayload).select("*").single();
+      if (error && isMissingActivityMentions(error)) {
+        toast.message(missingActivityMentionsMessage());
+        const retry = await supabase
+          .from("activities")
+          .insert({
+            company_id: user.companyId,
+            entity_type: input.entityType,
+            entity_id: input.entityId,
+            type: input.type,
+            body: input.body,
+            author: user.name,
+          })
+          .select("*")
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error && (input.type === "audit" || input.type === "text") && isInvalidEnumValue(error)) {
         const retry = await supabase
           .from("activities")
@@ -2630,22 +2671,48 @@ export function CrmProvider({ children }: { children: ReactNode }) {
             type: input.type === "text" ? "call" : "stage_change",
             body: input.body,
             author: user.name,
+            author_staff_id: authorStaffId,
+            mentioned_staff_ids: mentionedStaffIds,
           })
           .select("*")
           .single();
         data = retry.data;
         error = retry.error;
+        if (error && isMissingActivityMentions(error)) {
+          const fallback = await supabase
+            .from("activities")
+            .insert({
+              company_id: user.companyId,
+              entity_type: input.entityType,
+              entity_id: input.entityId,
+              type: input.type === "text" ? "call" : "stage_change",
+              body: input.body,
+              author: user.name,
+            })
+            .select("*")
+            .single();
+          data = fallback.data;
+          error = fallback.error;
+        }
       }
       if (error || !data) {
         toast.error(error?.message ?? "Could not log activity.");
-        return;
+        return false;
       }
+      const saved = mapActivity(data);
+      const kept = {
+        ...saved,
+        authorStaffId: saved.authorStaffId || authorStaffId,
+        mentionedStaffIds: saved.mentionedStaffIds?.length ? saved.mentionedStaffIds : mentionedStaffIds,
+      };
       setState((prev) => ({
         ...prev,
-        activities: [mapActivity(data), ...prev.activities],
+        activities: [kept, ...prev.activities],
       }));
+      notifyTagged(kept);
+      return true;
     },
-    [user.companyId, user.name]
+    [state.staff, user.companyId, user.name, user.staffId]
   );
 
   const recordCompanyAudit = useCallback(

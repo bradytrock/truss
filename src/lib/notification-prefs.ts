@@ -26,6 +26,7 @@ export type AlertId =
   | "realtor_listing"
   | "task_due"
   | "file_mention"
+  | "activity_mention"
   | "weather_warning"
   | "weather_lightning"
   | "weather_watch"
@@ -171,6 +172,15 @@ export const ALERTS: AlertDef[] = [
     section: "tasks",
     title: "Someone mentions you on a file",
     description: "An @mention on an invoice, expense, or payment. The email includes the comment and a link to the file.",
+    channels: ["in_app", "email"],
+    locked: [],
+    audience: "everyone",
+  },
+  {
+    id: "activity_mention",
+    section: "jobs",
+    title: "Someone mentions you on a job note",
+    description: "An @mention in Activity on a job, lead, or client. Shows on Home and emails a link to the note.",
     channels: ["in_app", "email"],
     locked: [],
     audience: "everyone",

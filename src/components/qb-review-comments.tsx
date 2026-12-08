@@ -77,6 +77,7 @@ export function MentionComposer({
   rows = 3,
   disabled,
   autoFocus,
+  className,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -84,6 +85,7 @@ export function MentionComposer({
   rows?: number;
   disabled?: boolean;
   autoFocus?: boolean;
+  className?: string;
 }) {
   const crm = useCrm();
   const query = useMemo(() => (disabled ? null : activeMentionQuery(value)), [disabled, value]);
@@ -107,6 +109,7 @@ export function MentionComposer({
         disabled={disabled}
         autoFocus={autoFocus}
         rows={rows}
+        className={className}
         placeholder={placeholder ?? "Leave a comment. Type @ to tag someone."}
         onChange={(event) => {
           onChange(event.target.value);
