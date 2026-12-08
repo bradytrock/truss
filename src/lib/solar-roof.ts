@@ -1150,6 +1150,96 @@ export type RasterPlane = {
   areaMeters2: number;
 };
 
+/**
+ * Keep only the 4-connected roof component under a seed pixel.
+ * Neighbor buildings in the Solar mask otherwise inflate edges and planeFit.
+ * When the seed is off-mask, the nearest mask pixel within searchRadiusPx is used.
+ */
+export function keepConnectedMaskComponent(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  seedCol: number,
+  seedRow: number,
+  searchRadiusPx = 12,
+): Uint8Array {
+  const size = width * height;
+  const next = new Uint8Array(size);
+  if (width < 1 || height < 1 || mask.length < size) return next;
+
+  let startCol = Math.round(seedCol);
+  let startRow = Math.round(seedRow);
+  const inBounds = (col: number, row: number) => col >= 0 && row >= 0 && col < width && row < height;
+  const onMask = (col: number, row: number) => inBounds(col, row) && (mask[row * width + col] ?? 0) > 0;
+
+  if (!onMask(startCol, startRow)) {
+    let bestDist = Infinity;
+    let found = false;
+    const radius = Math.max(0, Math.floor(searchRadiusPx));
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const col = startCol + dx;
+        const row = startRow + dy;
+        if (!onMask(col, row)) continue;
+        const dist = dx * dx + dy * dy;
+        if (dist < bestDist) {
+          bestDist = dist;
+          startCol = col;
+          startRow = row;
+          found = true;
+        }
+      }
+    }
+    if (!found) return next;
+  }
+
+  const queue = [startRow * width + startCol];
+  next[queue[0]!] = 1;
+  let head = 0;
+  while (head < queue.length) {
+    const index = queue[head]!;
+    head += 1;
+    const row = Math.floor(index / width);
+    const col = index - row * width;
+    const neighbors = [
+      index - width,
+      index + width,
+      col > 0 ? index - 1 : -1,
+      col + 1 < width ? index + 1 : -1,
+    ];
+    for (const neighbor of neighbors) {
+      if (neighbor < 0 || neighbor >= size) continue;
+      if (next[neighbor]) continue;
+      if ((mask[neighbor] ?? 0) <= 0) continue;
+      next[neighbor] = 1;
+      queue.push(neighbor);
+    }
+  }
+  return next;
+}
+
+export function maskHasRoofAt(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  col: number,
+  row: number,
+  searchRadiusPx = 6,
+): boolean {
+  const c0 = Math.round(col);
+  const r0 = Math.round(row);
+  const radius = Math.max(0, Math.floor(searchRadiusPx));
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      const c = c0 + dx;
+      const r = r0 + dy;
+      if (c < 0 || r < 0 || c >= width || r >= height) continue;
+      if ((mask[r * width + c] ?? 0) > 0) return true;
+    }
+  }
+  return false;
+}
+
 export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
   const { width, height, metersPerPixel: mpp } = grid;
   const labels = new Int16Array(width * height);
@@ -1712,6 +1802,8 @@ export function deriveWithRaster(input: {
   wholeRoof?: SolarAreaStats | null;
   building?: SolarAreaStats | null;
   coverageScale?: number;
+  /** When set, keep only the connected mask component under this pin. */
+  seed?: LatLng | null;
   now?: Date;
 }): DerivedRoof | null {
   const coverageScale =
@@ -1734,7 +1826,19 @@ export function deriveWithRaster(input: {
     });
   });
   if (planes.length < 1) return null;
-  const traced = traceRoofRaster(input.grid, planes);
+  let grid = input.grid;
+  if (input.seed) {
+    const seedPx = projectLatLng(input.seed.lat, input.seed.lng, input.bounds);
+    const filtered = keepConnectedMaskComponent(
+      input.grid.mask,
+      input.grid.width,
+      input.grid.height,
+      seedPx.x,
+      seedPx.y,
+    );
+    grid = { ...input.grid, mask: filtered };
+  }
+  const traced = traceRoofRaster(grid, planes);
   if (traced.planeFit < 0.35) return null;
   const fallback = deriveFromSegments(input.segments, {
     imageryDate: input.imageryDate,

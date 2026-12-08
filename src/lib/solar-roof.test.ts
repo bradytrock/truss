@@ -25,6 +25,8 @@ import {
   sourceBadge,
   squaresFromSqFt,
   suggestedSatelliteWaste,
+  keepConnectedMaskComponent,
+  maskHasRoofAt,
   traceRoofRaster,
   versionNote,
   type GeoBounds,
@@ -550,6 +552,33 @@ function withinPct(got: number, expected: number, pct: number, label: string) {
   assert.ok(hipFallback.hipsLf > 20, `fallback hip ${hipFallback.hipsLf}`);
   // Rafter-style min(D)/cos would understate vs diagonal sqrt(plan²+rise²) for 90° meet.
   assert.ok(hipFallback.hipsLf > run * FT_PER_M * 0.9, `fallback hip vs run ${hipFallback.hipsLf}`);
+}
+
+// Connected-component mask: neighbor buildings must not stay in the filtered mask.
+{
+  const width = 12;
+  const height = 8;
+  const mask = new Uint8Array(width * height);
+  for (let row = 1; row <= 5; row += 1) {
+    for (let col = 1; col <= 4; col += 1) mask[row * width + col] = 1;
+  }
+  for (let row = 1; row <= 5; row += 1) {
+    for (let col = 7; col <= 10; col += 1) mask[row * width + col] = 1;
+  }
+  const filtered = keepConnectedMaskComponent(mask, width, height, 2, 3);
+  let left = 0;
+  let right = 0;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      if (!filtered[row * width + col]) continue;
+      if (col <= 4) left += 1;
+      if (col >= 7) right += 1;
+    }
+  }
+  assert.ok(left >= 15, `left component ${left}`);
+  assert.equal(right, 0, "neighbor roof must be cleared");
+  assert.equal(maskHasRoofAt(mask, width, height, 2, 3), true);
+  assert.equal(maskHasRoofAt(mask, width, height, 11, 7, 1), false);
 }
 
 console.log("solar-roof tests passed");

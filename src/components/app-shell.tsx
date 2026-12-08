@@ -259,7 +259,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const launcherApps = appLauncherItems();
   const inboxLayout = isInboxPath(pathname);
   const mapLayout = pathname === "/map" || pathname === "/storm";
-  const measureLayout = /^\/jobs\/[^/]+\/measure$/.test(pathname);
+  const measureLayout = /^\/jobs\/[^/]+\/measure(?:\/order)?$/.test(pathname);
   // The contact book pages and scrolls its own list, so the page itself must not scroll.
   const contactsLayout = pathname === "/contacts";
   const fillLayout = inboxLayout || mapLayout || measureLayout || contactsLayout;

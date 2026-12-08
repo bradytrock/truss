@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,6 @@ import {
   roofImageSrc,
   type StoredRoofReport,
 } from "@/lib/roof-measure-store";
-import { queueSatelliteMeasurement } from "@/lib/solar-measure-client";
 import {
   bundlesForSquares,
   derivedFromLengths,
@@ -32,6 +32,7 @@ import {
   type MeasurementSource,
   type RoofDiagram,
 } from "@/lib/solar-roof";
+import type { MeasuredStructure } from "@/lib/solar-structures";
 import { cn } from "@/lib/utils";
 
 type MeasurementView = {
@@ -48,6 +49,7 @@ type MeasurementView = {
   imageHeight: number;
   versionNote: string;
   roof: DerivedRoof | null;
+  structures?: MeasuredStructure[];
 };
 
 const EDGE_COLOR: Record<DiagramEdgeKind, string> = {
@@ -155,27 +157,6 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
     return () => window.clearInterval(timer);
   }, [pending, load]);
 
-  const autoQueued = useRef("");
-  useEffect(() => {
-    if (!loaded || missing || !job || disabled) return;
-    if (autoQueued.current === job.id) return;
-    if (remote.some((item) => item.source === "satellite_ai")) return;
-    const site = {
-      street: job.street,
-      city: job.city,
-      state: job.state,
-      postalCode: job.postalCode,
-      location: job.location,
-      lat: job.lat,
-      lng: job.lng,
-    };
-    if (!jobSiteQuery(site) && job.lat == null) return;
-    autoQueued.current = job.id;
-    queueSatelliteMeasurement(job.id, site);
-    const timer = window.setTimeout(() => void load(), 800);
-    return () => window.clearTimeout(timer);
-  }, [disabled, job, load, loaded, missing, remote]);
-
   const readySources = measurements.filter((item) => item.status === "ready" || item.status === "failed" || item.status === "pending");
   const selected =
     readySources.find((item) => item.id === selectedId) ??
@@ -196,22 +177,7 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
       item.roof.imageryDate !== roof?.imageryDate,
   );
 
-  async function remeasure() {
-    setBusy("measure");
-    const response = await fetch("/api/solar-measure", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jobId, refresh: true }),
-    });
-    const body = (await response.json().catch(() => null)) as { error?: string; measurement?: MeasurementView } | null;
-    setBusy("");
-    if (!response.ok) {
-      toast.error(body?.error || "Could not re-measure this roof.");
-      return;
-    }
-    if (body?.measurement?.id) setSelectedId(body.measurement.id);
-    await load();
-  }
+  const orderHref = `/jobs/${jobId}/measure/order`;
 
   async function downloadReport() {
     if (!selected || selected.id.includes(":")) {
@@ -370,9 +336,18 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={disabled || busy === "measure" || !address} onClick={() => void remeasure()}>
-            Re-measure
-          </Button>
+          {disabled || !address ? (
+            <Button type="button" variant="outline" size="sm" disabled>
+              Order / re-measure
+            </Button>
+          ) : (
+            <Link
+              href={orderHref}
+              className="inline-flex h-7 items-center rounded-md border border-border bg-background px-2.5 text-[0.8rem] font-medium hover:bg-muted"
+            >
+              Order / re-measure
+            </Link>
+          )}
           <Button type="button" variant="outline" size="sm" disabled={disabled || !roof || busy === "pdf"} onClick={() => void downloadReport()}>
             Report PDF
           </Button>
@@ -426,10 +401,13 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
       {!selected && loaded ? (
         <div className="mt-4 rounded-xl border border-dashed px-4 py-10 text-center">
           <p className="text-sm font-medium">{address ? "No measurement yet" : "Add a street address to measure this roof."}</p>
-          {address ? (
-            <Button type="button" className="mt-3 bg-red-600 text-white hover:bg-red-700" disabled={disabled || busy === "measure"} onClick={() => void remeasure()}>
-              Measure from satellite
-            </Button>
+          {address && !disabled ? (
+            <Link
+              href={orderHref}
+              className="mt-3 inline-flex h-8 items-center rounded-md bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-700"
+            >
+              Order roof measurement
+            </Link>
           ) : null}
         </div>
       ) : null}
@@ -462,6 +440,31 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
                 detail={`at ${roof.wastePercent}% waste · ${bundlesForSquares(orderFromWaste(roof.totalSquares, roof.wastePercent).orderSquares)} bundles`}
               />
               <Stat label="Stories · layers" value={`${roof.stories} · ${roof.layers}`} detail={roof.roofType} />
+              {selected.source === "satellite_ai" && (selected.structures?.length ?? 0) > 1 ? (
+                <div className="rounded-xl border p-3 sm:col-span-2">
+                  <p className="text-xs font-medium tracking-wide text-muted-foreground">STRUCTURES</p>
+                  <ul className="mt-2 divide-y text-sm">
+                    {(selected.structures ?? [])
+                      .filter((item) => item.included !== false)
+                      .map((item) => (
+                        <li key={item.id} className="flex items-center justify-between gap-3 py-1.5">
+                          <span>
+                            {item.name}
+                            {item.isMain ? " · Main" : ""}
+                            {!item.roofFound ? " · Check pin" : ""}
+                          </span>
+                          <span className="font-medium">
+                            {item.approxSquares != null ? `${formatSq(item.approxSquares)} sq` : item.error || "—"}
+                          </span>
+                        </li>
+                      ))}
+                    <li className="flex items-center justify-between gap-3 py-1.5 font-semibold">
+                      <span>Combined</span>
+                      <span>{formatSq(roof.totalSquares)} sq · {roof.wastePercent}% waste</span>
+                    </li>
+                  </ul>
+                </div>
+              ) : null}
               <div className="rounded-xl border p-3 sm:col-span-2">
                 <div className="flex items-center justify-between gap-3 text-xs font-medium tracking-wide text-muted-foreground">
                   <span>CONFIDENCE</span>
@@ -870,6 +873,7 @@ function fallbackViews(jobId: string, orders: Array<{ id: string; jobId: string;
         confidence: "high",
         confidenceScore: 95,
       }),
+      structures: [],
     });
   });
   if (report?.status === "ready" && report.drawing.facets.length) {
@@ -887,6 +891,7 @@ function fallbackViews(jobId: string, orders: Array<{ id: string; jobId: string;
       imageHeight: report.imageHeight,
       versionNote: "v1",
       roof: measurementFromDrawing(report.drawing, report.imageWidth, report.imageHeight),
+      structures: [],
     });
   }
   return views;

@@ -1,12 +1,25 @@
 import { NextResponse } from "next/server";
 import { loadProfileCompany } from "@/lib/eagleview-server";
 import { buildMeasurementReportPdf } from "@/lib/solar-measure-pdf";
-import { roofFromRow } from "@/lib/solar-measure-server";
+import { roofFromRow, viewFromRow } from "@/lib/solar-measure-server";
 import { bundlesForSquares, formatMeasureDate, orderFromWaste, sourceBadge } from "@/lib/solar-roof";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function structureSection(name: string, roof: NonNullable<ReturnType<typeof roofFromRow>>) {
+  const order = orderFromWaste(roof.totalSquares, roof.wastePercent);
+  return [
+    "",
+    `— ${name} —`,
+    `Roof area: ${roof.totalSquares} sq (${roof.totalAreaSqFt.toLocaleString("en-US")} sq ft)`,
+    `Primary pitch: ${roof.predominantPitch}  Waste: ${roof.wastePercent}%`,
+    `Order qty: ${order.orderSquares} sq (${bundlesForSquares(order.orderSquares)} bundles)`,
+    `Ridge ${roof.ridgesLf}  Hip ${roof.hipsLf}  Valley ${roof.valleysLf}`,
+    `Eave ${roof.eavesLf}  Rake ${roof.rakesLf}  Drip ${roof.dripEdgeLf}`,
+  ];
+}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -37,6 +50,8 @@ export async function GET(request: Request) {
   const source = row.source === "eagleview" || row.source === "in_house" || row.source === "manual" || row.source === "satellite_ai"
     ? row.source
     : "manual";
+  const view = viewFromRow(row, null);
+  const included = view.structures.filter((item) => item.included !== false && item.roof);
   const lines = [
     "Roof measurement report",
     company?.name || "",
@@ -45,6 +60,7 @@ export async function GET(request: Request) {
     sourceBadge(source, row.created_at),
     roof.imageryDate ? `Imagery: ${formatMeasureDate(roof.imageryDate)}` : "",
     "",
+    included.length > 1 ? "Combined total (included structures)" : "Summary",
     `Roof area: ${roof.totalSquares} sq (${roof.totalAreaSqFt.toLocaleString("en-US")} sq ft)`,
     `Facets: ${roof.facets}`,
     `Primary pitch: ${roof.predominantPitch}`,
@@ -61,6 +77,7 @@ export async function GET(request: Request) {
     `Rake: ${roof.rakesLf} ft`,
     `Step flashing: ${roof.stepFlashingLf} ft`,
     `Drip edge: ${roof.dripEdgeLf} ft`,
+    ...included.flatMap((item) => (item.roof ? structureSection(item.name, item.roof) : [])),
     "",
     `Confidence: ${roof.confidenceScore}% ${roof.confidence}`,
     ...roof.confidenceNotes.map((note) => note.text),

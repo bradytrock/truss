@@ -1794,6 +1794,7 @@ export type Database = {
           image_height: number;
           adjusted: boolean;
           error: string;
+          structures?: Json;
           created_at: string;
           updated_at: string;
         };
@@ -1840,6 +1841,7 @@ export type Database = {
           image_height?: number;
           adjusted?: boolean;
           error?: string;
+          structures?: Json;
           created_at?: string;
           updated_at?: string;
         };
