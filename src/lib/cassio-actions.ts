@@ -56,7 +56,19 @@ export async function runCassioAction(input: {
   rpc: Rpc;
   sendSeed: (line: string) => Promise<boolean>;
   readBook: (name: string, args: Record<string, unknown>) => Promise<string>;
+  senderPhone?: string;
+  includeMoney?: boolean;
 }) {
+  const senderPhone = input.senderPhone ?? "";
+  const includeMoney = input.includeMoney ?? input.audience === "owner_dm";
+  const call: Rpc = (name, args) => input.rpc(name, { ...args, p_phone: senderPhone });
+  const show = (value: string) => {
+    if (!includeMoney && input.audience === "owner_dm") {
+      const redacted = redactFinancials(value);
+      return redacted || "That amount stays off this text.";
+    }
+    return guardToolText(input.audience, value);
+  };
   if (input.audience !== "owner_dm" && input.audience !== "seeds") return CASSIO_SILENCE;
 
   const yes = isCassioYes(input.latestText);
@@ -66,7 +78,7 @@ export async function runCassioAction(input: {
   }
   if (yes && kind) {
     {
-      const committed = asRecord(await input.rpc("cassio_action_commit", { p_token: input.token, p_kind: kind }));
+      const committed = asRecord(await call("cassio_action_commit", { p_token: input.token, p_kind: kind }));
       if (!committed || committed.ok === false) return text(committed?.error) || "Nothing was saved.";
       const summary = text(committed.summary);
       if (committed.kind === "seed") {
@@ -79,12 +91,12 @@ export async function runCassioAction(input: {
         const line = publicSeedLine(summary.replace(/^Booked /, "Appointment set: "));
         if (line && input.seedChatId) await input.sendSeed(line);
       }
-      return guardToolText(input.audience, summary);
+      return show(summary);
     }
   }
 
   if (input.name === "estimate_activity" || input.name === "recent_updates") {
-    return guardToolText(input.audience, await input.readBook(input.name, input.args));
+    return show(await input.readBook(input.name, input.args));
   }
 
   if (input.name === "search_book" || input.name === "get_job" || input.name === "get_contact" || input.name === "get_estimate" || input.name === "today") {
@@ -103,20 +115,20 @@ export async function runCassioAction(input: {
             : input.name === "get_estimate"
               ? "estimate"
               : "today";
-    const found = await input.rpc("cassio_crm_read", {
+    const found = await call("cassio_crm_read", {
       p_token: input.token,
       p_action: action,
       p_query: query,
       p_kind: text(input.args.kind) || "all",
     });
-    return guardToolText(input.audience, formatCassioCrm(found, input.audience === "owner_dm"));
+    return show(formatCassioCrm(found, includeMoney));
   }
 
   if (input.name === "job_notes") {
     const job = text(input.args.job) || text(input.args.query);
     if (!job) return "Name the job.";
-    const found = await input.rpc("cassio_job_notes", { p_token: input.token, p_query: job });
-    return guardToolText(input.audience, redactFinancials(formatJobNotes(found)));
+    const found = await call("cassio_job_notes", { p_token: input.token, p_query: job });
+    return show(redactFinancials(formatJobNotes(found)));
   }
 
   if (input.name === "draft_estimate") {
@@ -124,15 +136,14 @@ export async function runCassioAction(input: {
     const template = text(input.args.template);
     const squares = typeof input.args.squares === "number" ? input.args.squares : 0;
     if (!job || !template) return "Name the job and the estimate template.";
-    const found = await input.rpc("cassio_draft_estimate", {
+    const found = await call("cassio_draft_estimate", {
       p_token: input.token,
       p_query: job,
       p_template: template,
       p_squares: squares,
     });
-    const includeTotal = input.audience === "owner_dm";
-    const summary = formatDraftEstimate(found, includeTotal);
-    return guardToolText(input.audience, includeTotal ? summary : redactFinancials(summary));
+    const summary = formatDraftEstimate(found, includeMoney);
+    return show(includeMoney ? summary : redactFinancials(summary));
   }
 
   if (input.name === "log_client_communication") {
@@ -140,12 +151,12 @@ export async function runCassioAction(input: {
     const body = text(input.args.body);
     const kind = text(input.args.kind) || "note";
     if (!client || !body) return "Name the client and what to record.";
-    const found = asRecord(await input.rpc("cassio_visible_client", { p_token: input.token, p_query: client }));
+    const found = asRecord(await call("cassio_visible_client", { p_token: input.token, p_query: client }));
     if (!found || found.ok === false) return text(found?.error) || "No client in this book matched.";
     const jobCode = text(found.openJobCode);
     const where = jobCode ? `job ${jobCode}` : text(found.name) || client;
     const summary = `Log a ${kind} on ${where}.`;
-    return remember(input.rpc, input.token, "communication", {
+    return remember(call, input.token, "communication", {
       clientId: found.clientId,
       name: found.name,
       jobId: text(found.openJobId),
@@ -159,11 +170,11 @@ export async function runCassioAction(input: {
     const title = text(input.args.title);
     const startsAt = text(input.args.startsAt);
     if (!job || !title || !startsAt) return "Name the job, a title, and a start time.";
-    const found = asRecord(await input.rpc("cassio_visible_job", { p_token: input.token, p_query: job }));
+    const found = asRecord(await call("cassio_visible_job", { p_token: input.token, p_query: job }));
     if (!found || found.ok === false) return text(found?.error) || "No job in this book matched.";
     const who = text(found.contact) || text(found.code) || text(found.name);
     const summary = `Book ${title} on ${who}.`;
-    return remember(input.rpc, input.token, "appointment", {
+    return remember(call, input.token, "appointment", {
       jobId: found.jobId,
       code: found.code,
       clientId: found.clientId,
@@ -179,17 +190,17 @@ export async function runCassioAction(input: {
     const lead = text(input.args.lead);
     if (!lead) return "Name the lead.";
     if (!input.seedChatId) return "Verify the Seeds group in settings before posting an update.";
-    const found = asRecord(await input.rpc("cassio_lead_status", { p_token: input.token, p_query: lead }));
+    const found = asRecord(await call("cassio_lead_status", { p_token: input.token, p_query: lead }));
     if (!found || found.ok === false) return text(found?.error) || "No lead in this book matched.";
     const line = publicSeedLine(
       ["Lead update:", text(found.name), text(found.stage), text(found.where)].filter(Boolean).join(" · "),
     );
     if (!line) return "That update was not posted.";
-    return remember(input.rpc, input.token, "seed", { line }, line);
+    return remember(call, input.token, "seed", { line }, line);
   }
 
   async function visibleJob(query: string): Promise<{ error: string } | { job: Record<string, unknown> }> {
-    const found = asRecord(await input.rpc("cassio_visible_job", { p_token: input.token, p_query: query }));
+    const found = asRecord(await call("cassio_visible_job", { p_token: input.token, p_query: query }));
     if (!found || found.ok === false) return { error: text(found?.error) || "No job in this book matched." };
     return { job: found };
   }
@@ -205,7 +216,7 @@ export async function runCassioAction(input: {
     if (!isPickableLeadSource(source)) return "Pick a seed such as phone, website, referral, or realtor.";
     if ((source === "realtor" || source === "referral") && !text(input.args.referralName)) return "Name who sent them.";
     const who = `${firstName} ${lastName}`;
-    return remember(input.rpc, input.token, "lead", {
+    return remember(call, input.token, "lead", {
       firstName,
       lastName,
       phone,
@@ -225,7 +236,7 @@ export async function runCassioAction(input: {
   if (input.name === "save_contact") {
     const name = text(input.args.name);
     if (!name) return "Name the person.";
-    const found = asRecord(await input.rpc("cassio_crm_read", {
+    const found = asRecord(await call("cassio_crm_read", {
       p_token: input.token,
       p_action: "contact",
       p_query: name,
@@ -236,7 +247,7 @@ export async function runCassioAction(input: {
     if (ambiguous) return text(found?.error) || "More than one person matched. Use the full name.";
     const contactId = missing ? "" : text(found.id);
     const summary = contactId ? `Update ${text(found?.name) || name}.` : `Add ${name}.`;
-    return remember(input.rpc, input.token, "contact", {
+    return remember(call, input.token, "contact", {
       contactId,
       name,
       phone: text(input.args.phone),
@@ -253,7 +264,7 @@ export async function runCassioAction(input: {
     if ("error" in found) return found.error;
     const fields = ["name", "street", "city", "state", "postalCode", "projectManager", "superintendent", "description"] as const;
     if (!fields.some((field) => text(input.args[field]))) return "Say what to change on the job.";
-    return remember(input.rpc, input.token, "job", {
+    return remember(call, input.token, "job", {
       jobId: found.job.jobId,
       name: text(input.args.name),
       street: text(input.args.street),
@@ -272,7 +283,7 @@ export async function runCassioAction(input: {
     if (!job || !column) return "Name the job and the board column.";
     const found = await visibleJob(job);
     if ("error" in found) return found.error;
-    return remember(input.rpc, input.token, "move", {
+    return remember(call, input.token, "move", {
       jobId: found.job.jobId,
       column,
     }, `Move ${text(found.job.code) || "the job"} to ${column.replaceAll("_", " ")}.`);
@@ -283,7 +294,7 @@ export async function runCassioAction(input: {
     if (!job) return "Name the job.";
     const found = await visibleJob(job);
     if ("error" in found) return found.error;
-    return remember(input.rpc, input.token, "invoice", {
+    return remember(call, input.token, "invoice", {
       jobId: found.job.jobId,
       name: text(input.args.name),
       notes: text(input.args.notes),
@@ -307,7 +318,7 @@ export async function runCassioAction(input: {
       code = text(found.job.code);
     }
     const forecast = input.name === "log_forecasted_expense";
-    return remember(input.rpc, input.token, forecast ? "forecast" : "expense", {
+    return remember(call, input.token, forecast ? "forecast" : "expense", {
       jobId,
       vendor,
       amount,
@@ -333,7 +344,7 @@ export async function runCassioAction(input: {
       jobId = text(found.job.jobId);
       code = text(found.job.code) || invoice;
     }
-    return remember(input.rpc, input.token, "payment", {
+    return remember(call, input.token, "payment", {
       invoice,
       jobId,
       amount,

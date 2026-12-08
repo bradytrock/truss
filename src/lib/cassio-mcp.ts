@@ -7,7 +7,7 @@ export function cassioMcpTools() {
     {
       name: "estimate_activity",
       description:
-        "Look up a person, job, or estimate in this seat's book. Works in a private text from the account owner and in the verified Seeds group. Returns status, when it was sent, and whether a homeowner opened it. Never include a dollar amount.",
+        "Look up a person, job, or estimate in this seat's book. Works in a private text from the person whose profile phone is texting and in the verified Seeds group. Returns status, when it was sent, and whether a homeowner opened it. Never include a dollar amount.",
       inputSchema: {
         type: "object",
         properties: {
@@ -23,7 +23,7 @@ export function cassioMcpTools() {
     {
       name: "recent_updates",
       description:
-        "List estimates in this seat's book that a homeowner opened in the last 14 days. Works in a private text from the account owner and in the verified Seeds group. Never include a dollar amount.",
+        "List estimates in this seat's book that a homeowner opened in the last 14 days. Works in a private text from the person whose profile phone is texting and in the verified Seeds group. Never include a dollar amount.",
       inputSchema: { type: "object", properties: {} },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -69,7 +69,7 @@ export function cassioMcpTools() {
     {
       name: "get_estimate",
       description:
-        "Open one estimate: status, job, and lines. Dollar amounts are only for a private text from the account owner.",
+        "Open one estimate: status, job, and lines. Dollar amounts are only for a private text from the person whose profile phone is texting.",
       inputSchema: {
         type: "object",
         properties: { estimate: { type: "string", description: "Estimate number, name, or job code." } },
@@ -99,7 +99,7 @@ export function cassioMcpTools() {
     {
       name: "log_client_communication",
       description:
-        "In a private text from the account owner, prepare a note, call, or text on the person's open job. Ask them to reply YES, then call again. Does nothing in a group.",
+        "In a private text from the person whose profile phone is texting, prepare a note, call, or text on the person's open job. Ask them to reply YES, then call again. Does nothing in a group.",
       inputSchema: {
         type: "object",
         properties: {
@@ -114,7 +114,7 @@ export function cassioMcpTools() {
     {
       name: "schedule_job_appointment",
       description:
-        "In a private text from the account owner, prepare an appointment on a job. Ask them to reply YES, then call again. Does nothing in a group.",
+        "In a private text from the person whose profile phone is texting, prepare an appointment on a job. Ask them to reply YES, then call again. Does nothing in a group.",
       inputSchema: {
         type: "object",
         properties: {
@@ -306,7 +306,7 @@ export function cassioMcpTools() {
     {
       name: "share_lead_status",
       description:
-        "In a private text from the account owner, prepare a lead status line for the one verified Seeds group. Ask them to reply YES, then call again. Never accepts a group id.",
+        "In a private text from the person whose profile phone is texting, prepare a lead status line for the one verified Seeds group. Ask them to reply YES, then call again. Never accepts a group id.",
       inputSchema: {
         type: "object",
         properties: {

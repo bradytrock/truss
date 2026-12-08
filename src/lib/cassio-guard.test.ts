@@ -11,7 +11,6 @@ import {
   textHasFinancials,
 } from "./cassio-guard.ts";
 
-const owner = ["+16195550100"];
 const now = 1_700_000_000_000;
 
 function inbound(partial: { chatId?: string; handle: string; text: string; ts?: number }) {
@@ -25,14 +24,18 @@ function inbound(partial: { chatId?: string; handle: string; text: string; ts?: 
 }
 
 assert.equal(
-  cassioAudience({ messages: [inbound({ handle: "+16195550100", text: "Has Bryce opened it?" })], ownerPhones: owner, now }),
+  cassioAudience({
+    messages: [inbound({ handle: "+16195550100", text: "Has Bryce opened it?" })],
+    senderKnown: true,
+    now,
+  }),
   "owner_dm",
 );
 assert.equal(cassioMayAnswer("owner_dm"), true);
 assert.equal(
   cassioAudience({
     messages: [inbound({ chatId: "iMessage;+;chat1", handle: "+16195550100", text: "Has Bryce opened it?" })],
-    ownerPhones: owner,
+    senderKnown: true,
     seedChatId: "iMessage;+;chat1",
     now,
   }),
@@ -42,7 +45,7 @@ assert.equal(cassioMayAnswer("seeds"), true);
 assert.equal(
   cassioAudience({
     messages: [inbound({ chatId: "iMessage;+;other", handle: "+16195550100", text: "Has Bryce opened it?" })],
-    ownerPhones: owner,
+    senderKnown: true,
     seedChatId: "iMessage;+;chat1",
     now,
   }),
@@ -50,7 +53,18 @@ assert.equal(
 );
 assert.equal(cassioMayAnswer("group"), false);
 assert.equal(
-  cassioAudience({ messages: [inbound({ handle: "+13125550199", text: "What's the balance?" })], ownerPhones: owner, now }),
+  cassioAudience({
+    messages: [inbound({ handle: "+13125550199", text: "What's the balance?" })],
+    senderKnown: false,
+    now,
+  }),
+  "other",
+);
+assert.equal(
+  cassioAudience({
+    messages: [inbound({ handle: "+13125550199", text: "What's the balance?" })],
+    now,
+  }),
   "other",
 );
 assert.equal(
@@ -59,12 +73,12 @@ assert.equal(
       inbound({ handle: "+16195550100", text: "status?", ts: now }),
       inbound({ chatId: "iMessage;+;chat1", handle: "+13125550199", text: "status?", ts: now - 5_000 }),
     ],
-    ownerPhones: owner,
+    senderKnown: true,
     now,
   }),
   "unknown",
 );
-assert.equal(cassioAudience({ messages: [], ownerPhones: owner, now }), "unknown");
+assert.equal(cassioAudience({ messages: [], senderKnown: true, now }), "unknown");
 assert.equal(cassioMayAnswer("unknown"), false);
 assert.equal(cassioMayAnswer("other"), false);
 

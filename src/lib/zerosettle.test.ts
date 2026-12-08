@@ -80,6 +80,7 @@ assert.match(body.business_context, /Maya Chen/);
 assert.match(body.business_context, /Northline/);
 assert.match(body.business_context, /do not text a homeowner a proposal, an invoice, or a payment/i);
 assert.match(body.business_context, /Stay silent/);
+assert.match(body.business_context, /phone on a person's profile/);
 assert.match(body.business_context, /private text/);
 assert.match(body.business_context, /verified Seeds group/);
 assert.match(body.business_context, /job_notes/);

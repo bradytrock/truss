@@ -75,37 +75,60 @@ export function parseZerosettleMessages(payload: unknown): CassioMessage[] {
   return found;
 }
 
-function audienceOf(message: CassioMessage, ownerPhones: string[], seedChatId: string): CassioAudience {
+export type CassioChannel = "dm" | "seeds" | "group" | "unknown";
+
+function channelOf(message: CassioMessage, seedChatId: string): CassioChannel {
   const chatId = message.chatId.trim();
   if (chatId) return seedChatId && chatId === seedChatId ? "seeds" : "group";
-  if (!message.handle) return "unknown";
-  return isOwnerHandle(message.handle, ownerPhones) ? "owner_dm" : "other";
+  if (!message.handle.trim()) return "unknown";
+  return "dm";
+}
+
+function audienceFor(channel: CassioChannel, senderKnown: boolean): CassioAudience {
+  if (channel === "dm") return senderKnown ? "owner_dm" : "other";
+  if (channel === "seeds") return senderKnown ? "seeds" : "unknown";
+  if (channel === "group") return "group";
+  return "unknown";
 }
 
 /**
- * Book answers are allowed in a private text from the account owner and in the
- * one verified Seeds chat. Any other group, or mixed context, means no reply.
+ * The newest inbound text, when every recent text is in the same chat.
+ * Mixed or stale context returns no handle, so the book stays closed.
  */
-export function cassioAudience(input: {
+export function cassioConversation(input: {
   messages: CassioMessage[];
-  ownerPhones: string[];
   seedChatId?: string;
   now?: number;
-}): CassioAudience {
+}): { channel: CassioChannel; handle: string; text: string } {
   const now = input.now ?? Date.now();
   const seedChatId = (input.seedChatId ?? "").trim();
   const inbound = input.messages
     .filter((message) => message.direction === "in")
     .sort((a, b) => b.ts - a.ts);
   const newest = inbound[0];
-  if (!newest) return "unknown";
+  if (!newest) return { channel: "unknown", handle: "", text: "" };
   const fresh = (message: CassioMessage) => message.ts <= 0 || now - message.ts <= 120_000;
-  if (!fresh(newest)) return "unknown";
+  if (!fresh(newest)) return { channel: "unknown", handle: "", text: "" };
   const recent = inbound.filter((message) => message.ts <= 0 || now - message.ts <= 20_000);
   const sample = recent.length > 0 ? recent : [newest];
-  const kinds = new Set(sample.map((message) => audienceOf(message, input.ownerPhones, seedChatId)));
-  if (kinds.size !== 1) return "unknown";
-  return kinds.values().next().value ?? "unknown";
+  const kinds = new Set(sample.map((message) => channelOf(message, seedChatId)));
+  if (kinds.size !== 1) return { channel: "unknown", handle: "", text: "" };
+  const channel = kinds.values().next().value ?? "unknown";
+  return { channel, handle: newest.handle.trim(), text: newest.text };
+}
+
+/**
+ * A private text is answered only when the sending phone matches one profile.
+ * The verified Seeds chat uses that same person. Any other group stays quiet.
+ */
+export function cassioAudience(input: {
+  messages: CassioMessage[];
+  seedChatId?: string;
+  now?: number;
+  senderKnown?: boolean;
+}): CassioAudience {
+  const conversation = cassioConversation(input);
+  return audienceFor(conversation.channel, input.senderKnown === true);
 }
 
 export function cassioMayAnswer(audience: CassioAudience) {

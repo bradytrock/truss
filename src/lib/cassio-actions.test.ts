@@ -157,9 +157,11 @@ const lead = await runCassioAction({
   audience: "owner_dm",
   latestText: "New lead Bryce Jones 5125550100, he called",
   seedChatId: "",
+  senderPhone: "+15125550100",
   rpc: async (name, args) => {
     assert.equal(name, "cassio_action_remember");
     assert.equal(args.p_kind, "lead");
+    assert.equal(args.p_phone, "+15125550100");
     return { ok: true, summary: args.p_summary };
   },
   sendSeed: async () => false,

@@ -1717,6 +1717,7 @@ export const CASSIO_BOOK_SQL = "supabase/migrations/20261117180000_cassio_book.s
 export const CASSIO_ACTIONS_SQL = "supabase/migrations/20261117190000_cassio_actions.sql";
 export const CASSIO_DRAFT_SQL = "supabase/migrations/20261117210000_cassio_draft_estimate.sql";
 export const CASSIO_CRM_SQL = "supabase/migrations/20261208220000_cassio_crm.sql";
+export const CASSIO_SENDER_SQL = "supabase/migrations/20261208233000_cassio_sender.sql";
 
 export function isMissingCassioLine(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
@@ -1740,6 +1741,7 @@ export function isMissingCassioLine(error: { message?: string; code?: string } |
     message.includes("cassio_draft_estimate") ||
     message.includes("cassio_crm_read") ||
     message.includes("cassio_crm_apply") ||
+    message.includes("cassio_acting_member") ||
     message.includes("seed_chat_id");
   return (
     (code === "pgrst205" && mentions) ||
@@ -1756,5 +1758,5 @@ export function missingCassioLineMessage() {
 }
 
 export function missingCassioBookMessage() {
-  return `Run ${CASSIO_BOOK_SQL}, ${CASSIO_ACTIONS_SQL}, ${CASSIO_DRAFT_SQL}, and ${CASSIO_CRM_SQL} in the SQL editor so Cassio can look up this seat's book and save leads, job changes, invoices, and costs.`;
+  return `Run ${CASSIO_BOOK_SQL}, ${CASSIO_ACTIONS_SQL}, ${CASSIO_DRAFT_SQL}, ${CASSIO_CRM_SQL}, and ${CASSIO_SENDER_SQL} in the SQL editor so Cassio can look up this seat's book, match the phone that is texting, and save leads, job changes, invoices, and costs.`;
 }
