@@ -228,6 +228,17 @@ export function boardCardCue(input: {
   return ageCue(opened, "lead");
 }
 
+export type BoardLens = "all" | "follow_up" | "aging" | "stale" | "no_estimate";
+
+/** Quick filters above the jobs board. Follow-up, aging, and stale read the card cue; no estimate reads the amount. */
+export function boardLensMatches(lens: BoardLens, cue: BoardCue, value: number) {
+  if (lens === "all") return true;
+  if (lens === "follow_up") return cue.tone === "attention";
+  if (lens === "aging") return cue.tone === "aging";
+  if (lens === "stale") return cue.tone === "stale";
+  return value <= 0;
+}
+
 const COMPANY_NAME = /\b(llc|l\.l\.c|inc|corp|co|company|ltd|roofing|construction)\b/i;
 
 /** Last name when the customer is a person. Companies and blank names fall back to the job title. */
