@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Calendar,
   ChevronDown,
+  ChevronRight,
   Copy,
   Ellipsis,
   ImageIcon,
@@ -45,18 +46,22 @@ import { JobPermits, RequestPermitDialog } from "@/components/job-permits";
 import { JobPayAtClosePanel } from "@/components/job-pay-at-close-panel";
 import { JobPaperTab } from "@/components/job-paper-tab";
 import { JobStormChip } from "@/components/job-storm-chip";
-import { claimTotals } from "@/lib/insurance";
+import { claimTotals, type ClaimStatus } from "@/lib/insurance";
 import {
   LIEN_STATUS_LABELS,
   isoDateFromLocalDate,
   lienIsOpen,
+  lienUrgency,
   lienUrgencyLabel,
+  type LienStatus,
+  type LienUrgency,
 } from "@/lib/liens";
 import {
   PAY_AT_CLOSE_STATUS_LABELS,
   RECOMMENDATION_LABELS,
   interviewProgress,
   payAtCloseAwaitingApproval,
+  type PayAtCloseStatus,
 } from "@/lib/pay-at-close";
 import { AutomationRuns } from "@/components/automation-runs";
 import { PaperArchiveButton } from "@/components/paper-archive-button";
@@ -89,7 +94,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { TradesMenu } from "@/components/trades-field";
 import { EstimateStatusBadge, InvoiceStatusBadge } from "@/components/status-badge";
 import { useCrm } from "@/lib/crm-store";
-import { formatCurrencyFull, formatDate, formatInboxTime, formatPhone } from "@/lib/format";
+import { formatCurrencyFull, formatDate, formatDateShort, formatInboxTime, formatPhone, localYmd, localYmdPlusDays } from "@/lib/format";
+import { telHref } from "@/lib/card";
 import { sortPhotos } from "@/lib/photos-feed";
 import { mailHref } from "@/lib/job-emails";
 import { assignedCrewPatch, isDeletedJob, jobAddress, jobRecordHref, mapsUrl, primaryHomeownerPatch, uniqueIds, uniqueNames } from "@/lib/job-record";
@@ -133,7 +139,7 @@ import { PhotoReportBuilder } from "@/components/photo-report-builder";
 import { PhotoChecklistBadge } from "@/components/photo-checklist-view";
 import { useJobPhotoChecklist } from "@/components/job-photo-checklist";
 import { confirmWorkColumnMove } from "@/lib/photo-checklist-client";
-import { photoChecklistDetail } from "@/lib/photo-checklist";
+import { photoChecklistDetail, type ChecklistProgress } from "@/lib/photo-checklist";
 import { canSubmitProjectCloseout } from "@/lib/commission-closeout";
 import {
   canCreateEstimates,
@@ -275,13 +281,15 @@ function WorkRow({
   label,
   action,
   children,
+  id,
 }: {
   label: string;
   action?: ReactNode;
   children: ReactNode;
+  id?: string;
 }) {
   return (
-    <div className="grid items-start gap-2 border-b px-4 py-3 last:border-b-0 sm:grid-cols-[9.5rem_minmax(0,1fr)_auto] sm:items-center">
+    <div id={id} className="grid items-start gap-2 border-b px-4 py-3 last:border-b-0 sm:grid-cols-[9.5rem_minmax(0,1fr)_auto] sm:items-center">
       <p className="text-sm text-muted-foreground">{label}</p>
       <div className="min-w-0 text-sm">{children}</div>
       <div className="flex flex-wrap justify-end gap-1">{action}</div>
@@ -310,39 +318,182 @@ function DetailRow({
   );
 }
 
+type SummaryTone = "warn" | "bad" | "idle" | "good";
+
+const SUMMARY_TONE: Record<SummaryTone, string> = {
+  warn: "bg-amber-100 text-amber-950 dark:bg-amber-950/50 dark:text-amber-100",
+  bad: "bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-100",
+  idle: "bg-muted text-muted-foreground",
+  good: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100",
+};
+
 function SummaryCard({
   eyebrow,
   title,
   detail,
-  action,
+  chip,
+  tone,
   href,
   onClick,
 }: {
   eyebrow: string;
   title: string;
   detail: ReactNode;
-  action?: string;
+  chip: string;
+  tone: SummaryTone;
   href?: string;
   onClick?: () => void;
 }) {
-  const actionClass = "mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline";
+  const interactive = Boolean(href || onClick);
+  const className = cn(
+    "flex h-full min-w-0 w-full flex-col rounded-[12px] border bg-card p-3 text-left @min-[32rem]/job-overview:w-auto @min-[32rem]/job-overview:flex-1 @min-[52rem]/job-overview:p-3.5",
+    interactive && "transition-colors hover:bg-muted/40",
+  );
+  const body = (
+    <>
+      <p className="text-[10px] leading-tight font-semibold tracking-[0.14em] text-muted-foreground uppercase">{eyebrow}</p>
+      <p className="mt-2 text-sm leading-snug font-semibold @min-[52rem]/job-overview:text-base">{title}</p>
+      <div className="mt-1 line-clamp-3 text-sm leading-snug text-muted-foreground">{detail}</div>
+      <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+        <span className={cn("inline-flex max-w-[78%] truncate rounded-full px-2 py-0.5 text-[11px] font-medium", SUMMARY_TONE[tone])}>
+          {chip}
+        </span>
+        {interactive ? <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /> : null}
+      </div>
+    </>
+  );
+  if (href) return <Link href={href} className={className}>{body}</Link>;
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={className}>
+        {body}
+      </button>
+    );
+  }
+  return <div className={className}>{body}</div>;
+}
+
+function nextStepWhen(dueAt: string | null | undefined, now = new Date()) {
+  if (!dueAt) return "No date";
+  const dueDay = dueAt.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDay)) return "No date";
+  const today = localYmd(now);
+  if (dueDay === today) return "Due today";
+  if (dueDay === localYmdPlusDays(1, now)) return "Due tomorrow";
+  if (dueDay === localYmdPlusDays(-1, now)) return "Due yesterday";
+  if (dueDay < today) return "Overdue";
+  return `Due ${formatDateShort(dueAt)}`;
+}
+
+function estimateChip(estimate: { status: string; signatureImage?: string | null } | undefined): { label: string; tone: SummaryTone } {
+  if (!estimate) return { label: "None", tone: "idle" };
+  if (hasEstimateSignature(estimate) || estimate.status === "accepted") return { label: "Signed", tone: "good" };
+  if (estimate.status === "declined") return { label: "Declined", tone: "bad" };
+  return { label: "Needs signature", tone: "warn" };
+}
+
+function photoChip(progress: ChecklistProgress, loading: boolean): { label: string; tone: SummaryTone } {
+  if (loading) return { label: "Checking", tone: "idle" };
+  if (progress.complete) return { label: "Complete", tone: "good" };
+  if (progress.required > 0) return { label: "Missing", tone: "bad" };
+  return { label: "None", tone: "idle" };
+}
+
+function insuranceChip(status: ClaimStatus): { label: string; tone: SummaryTone } {
+  if (status === "denied") return { label: "Denied", tone: "bad" };
+  if (status === "closed") return { label: "Closed", tone: "good" };
+  if (status === "approved" || status === "depreciation") return { label: "Approved", tone: "good" };
+  return { label: "Open", tone: "warn" };
+}
+
+function lienChip(status: LienStatus, urgency: LienUrgency): { label: string; tone: SummaryTone } {
+  if (urgency === "overdue") return { label: "Overdue", tone: "bad" };
+  if (urgency === "due_soon") return { label: "Due", tone: "warn" };
+  if (status === "not_needed") return { label: "Off", tone: "idle" };
+  if (status === "paid" || status === "released") return { label: LIEN_STATUS_LABELS[status], tone: "good" };
+  return { label: LIEN_STATUS_LABELS[status], tone: "warn" };
+}
+
+function payAtCloseChip(status: PayAtCloseStatus): { label: string; tone: SummaryTone } {
+  switch (status) {
+    case "paid":
+      return { label: "Paid", tone: "good" };
+    case "approved":
+      return { label: "Approved", tone: "good" };
+    case "declined":
+      return { label: "Declined", tone: "bad" };
+    case "fell_through":
+      return { label: "Fell through", tone: "bad" };
+    case "awaiting_close":
+      return { label: "At closing", tone: "warn" };
+    case "in_progress":
+      return { label: "In progress", tone: "warn" };
+    default:
+      return { label: "Screening", tone: "idle" };
+  }
+}
+
+function NextStepBanner({
+  title,
+  when,
+  hint,
+  callHref,
+  callLabel,
+  onSecondary,
+  secondaryLabel,
+  onAllTasks,
+}: {
+  title: string;
+  when: string;
+  hint?: string;
+  callHref?: string;
+  callLabel?: string;
+  onSecondary?: () => void;
+  secondaryLabel?: string;
+  onAllTasks?: () => void;
+}) {
   return (
-    <div className="flex h-full flex-col rounded-[12px] border bg-card p-4">
-      <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">{eyebrow}</p>
-      <p className="mt-3 text-lg leading-snug font-semibold">{title}</p>
-      <div className="mt-1 flex-1 text-sm text-muted-foreground">{detail}</div>
-      {action && href ? (
-        <Link href={href} className={actionClass}>
-          {action}
-          <span aria-hidden="true">→</span>
-        </Link>
-      ) : null}
-      {action && !href && onClick ? (
-        <button type="button" onClick={onClick} className={cn(actionClass, "text-left")}>
-          {action}
-          <span aria-hidden="true">→</span>
-        </button>
-      ) : null}
+    <div className="flex flex-col gap-3 rounded-[12px] bg-rose-50 px-3.5 py-3 @min-[36rem]/job-overview:flex-row @min-[36rem]/job-overview:items-center dark:bg-rose-950/40">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700 dark:bg-rose-900/80 dark:text-rose-100">
+          <Phone className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-rose-700 uppercase dark:text-rose-300">
+            Next step · {when}
+          </p>
+          <p className="mt-0.5 truncate text-base font-semibold text-rose-950 dark:text-rose-50">{title}</p>
+          {hint ? <p className="truncate text-sm text-rose-900/75 dark:text-rose-200/80">{hint}</p> : null}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {callHref ? (
+          <Button
+            nativeButton={false}
+            size="sm"
+            className="rounded-lg bg-rose-700 text-white hover:bg-rose-800"
+            render={<a href={callHref} />}
+            aria-label={callLabel || "Call now"}
+          >
+            Call now
+          </Button>
+        ) : null}
+        {onSecondary ? (
+          <Button type="button" size="sm" variant="outline" className="rounded-lg bg-card" onClick={onSecondary}>
+            {secondaryLabel}
+          </Button>
+        ) : null}
+        {onAllTasks ? (
+          <button
+            type="button"
+            onClick={onAllTasks}
+            className="inline-flex items-center gap-0.5 px-1 text-sm font-medium text-rose-950 hover:underline dark:text-rose-50"
+          >
+            All tasks
+            <ChevronRight className="size-4" aria-hidden />
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -440,6 +591,7 @@ export function JobRecord({
   const lienFile = (crm.jobLiens ?? []).find((item) => item.jobId === job.id);
   const lienToday = isoDateFromLocalDate(new Date());
   const lienLabel = lienFile ? lienUrgencyLabel(lienFile, lienToday) : null;
+  const lienTone = lienFile ? lienUrgency(lienFile, lienToday) : "none";
   const lienOpen = Boolean(lienFile && lienIsOpen(lienFile.status));
   // The tab and overview card only appear once a request has been started from New.
   const payAtCloseStarted = showPayAtClose && payAtClose != null;
@@ -1510,7 +1662,36 @@ export function JobRecord({
 
             <div className="min-w-0">
         <TabsContent value="overview" className="mt-0">
-          <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="@container/job-overview mb-6 space-y-3">
+            <NextStepBanner
+              title={nextStepTitle}
+              when={nextStepWhen(nextTask?.dueAt)}
+              hint={nextTask ? undefined : nextStepDetail}
+              callHref={!deleted && primary?.phone ? telHref(primary.phone) : undefined}
+              callLabel={primary?.name ? `Call ${primary.name}` : "Call now"}
+              onSecondary={
+                deleted
+                  ? undefined
+                  : nextTask
+                    ? () => void crm.toggleTask(nextTask.id)
+                    : () => setTaskOpen(true)
+              }
+              secondaryLabel={nextTask ? "Mark done" : nextStepAction}
+              onAllTasks={
+                deleted
+                  ? undefined
+                  : () => {
+                      const tasksRow = document.getElementById("job-tasks");
+                      if (tasksRow) {
+                        tasksRow.scrollIntoView({ behavior: "smooth", block: "center" });
+                        return;
+                      }
+                      if (showPaper && !hasWork) setJobTab("paper");
+                      else setTaskOpen(true);
+                    }
+              }
+            />
+            <div className="grid grid-cols-2 gap-3 @min-[32rem]/job-overview:flex">
             <SummaryCard
               eyebrow="Estimate"
               title={
@@ -1527,11 +1708,12 @@ export function JobRecord({
                         ? `signed by ${featuredEstimate.signatureName}`
                         : featuredEstimate.status === "declined"
                           ? "declined"
-                          : "not yet signed"
+                          : "not signed"
                     }`
                   : "Build one from a measurement report or by hand."
               }
-              action={featuredEstimate ? "Open estimate" : allowEstimates && !deleted ? "Create estimate" : undefined}
+              chip={estimateChip(featuredEstimate).label}
+              tone={estimateChip(featuredEstimate).tone}
               href={featuredEstimate ? `/estimates/${featuredEstimate.id}` : undefined}
               onClick={featuredEstimate || deleted || !allowEstimates ? undefined : promptJobEstimate}
             />
@@ -1541,30 +1723,55 @@ export function JobRecord({
                 title={
                   photoChecklist.loading
                     ? "Checking photos"
-                    : photoChecklist.progress.complete
-                      ? "Photos complete"
+                    : photoChecklist.progress.required > 0
+                      ? `${photoChecklist.progress.satisfied} / ${photoChecklist.progress.required}`
                       : photoChecklist.progress.hasItems
-                        ? `${photoChecklist.progress.satisfied}/${photoChecklist.progress.required} required`
+                        ? "No required photos"
                         : "No checklist yet"
                 }
                 detail={photoChecklist.loading ? "Looking up the shots this job asks for." : photoChecklistDetail(photoChecklist.progress)}
-                action="Open photos"
+                chip={photoChip(photoChecklist.progress, photoChecklist.loading).label}
+                tone={photoChip(photoChecklist.progress, photoChecklist.loading).tone}
                 onClick={() => setJobTab("photos")}
               />
             )}
             <SummaryCard
               eyebrow="Files"
-              title={fileCount > 0 ? `${fileCount} uploaded` : "No files yet"}
+              title={fileCount > 0 ? `${fileCount} uploaded` : "None yet"}
               detail={
                 latestPage?.title ||
                 jobFiles[0]?.name ||
                 (featuredEstimate
-                  ? "Measurements, reports and uploads."
+                  ? "Measurements, reports, uploads"
                   : "Photo reports and job files land here.")
               }
-              action={featuredEstimate || fileCount > 0 ? "Go to files" : "Upload"}
+              chip={fileCount > 0 ? "Uploaded" : "Empty"}
+              tone={fileCount > 0 ? "good" : "idle"}
               onClick={() => setJobTab("files")}
             />
+            {showInsurance ? (
+              <SummaryCard
+                eyebrow="Insurance"
+                title={claim?.carrier || "No claim"}
+                detail={
+                  claim && claimMath
+                    ? [
+                        claim.claimNumber || "No claim number",
+                        claim.adjusterName || null,
+                        claimMath.openCount
+                          ? `${claimMath.openCount} supplement${claimMath.openCount === 1 ? "" : "s"} open`
+                          : null,
+                        showFinancials ? `${formatCurrencyFull(claimMath.outstanding)} still to collect` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : "Carrier, supplements, checks"
+                }
+                chip={claim ? insuranceChip(claim.status).label : "Not started"}
+                tone={claim ? insuranceChip(claim.status).tone : "idle"}
+                onClick={() => setJobTab("insurance")}
+              />
+            ) : null}
             {showLiens ? (
               <SummaryCard
                 eyebrow="Liens"
@@ -1578,32 +1785,11 @@ export function JobRecord({
                       ]
                         .filter(Boolean)
                         .join(" · ")
-                    : "Furnished dates, filing deadline, and lien waivers."
+                    : "Dates, deadline, waivers"
                 }
-                action={lienFile ? "Open lien file" : "Track lien"}
+                chip={lienFile ? lienChip(lienFile.status, lienTone).label : "Off"}
+                tone={lienFile ? lienChip(lienFile.status, lienTone).tone : "idle"}
                 onClick={() => setJobTab("liens")}
-              />
-            ) : null}
-            {showInsurance ? (
-              <SummaryCard
-                eyebrow="Insurance"
-                title={claim?.carrier || "No claim yet"}
-                detail={
-                  claim && claimMath
-                    ? [
-                        claim.claimNumber || "No claim number",
-                        claim.adjusterName || null,
-                        claimMath.openCount
-                          ? `${claimMath.openCount} supplement${claimMath.openCount === 1 ? "" : "s"} open`
-                          : null,
-                        showFinancials ? `${formatCurrencyFull(claimMath.outstanding)} still to collect` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : "Carrier, supplements and checks."
-                }
-                action={claim ? "Open claim" : featuredEstimate ? "Start the claim" : "Add claim"}
-                onClick={() => setJobTab("insurance")}
               />
             ) : null}
             {payAtCloseStarted && payAtClose ? (
@@ -1617,24 +1803,12 @@ export function JobRecord({
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                action="Open file"
+                chip={payAtCloseChip(payAtClose.status).label}
+                tone={payAtCloseChip(payAtClose.status).tone}
                 onClick={() => setJobTab("pay-at-close")}
               />
             ) : null}
-            <SummaryCard
-              eyebrow="Next step"
-              title={nextStepTitle}
-              detail={nextStepDetail}
-              action={deleted ? undefined : nextStepAction}
-              onClick={
-                deleted
-                  ? undefined
-                  : () => {
-                      if (nextTask && showPaper && !hasWork) setJobTab("paper");
-                      else setTaskOpen(true);
-                    }
-              }
-            />
+            </div>
           </div>
 
           {showPaper && hasWork ? (
@@ -1725,6 +1899,7 @@ export function JobRecord({
               ) : null}
               <JobPermits job={job} onRequest={() => setPermitRequestOpen(true)} />
               <WorkRow
+                id="job-tasks"
                 label="Tasks"
                 action={
                   deleted ? null : (
