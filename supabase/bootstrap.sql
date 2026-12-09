@@ -44324,6 +44324,8 @@ exception
   when undefined_object then null;
 end $$;
 
+notify pgrst, 'reload schema';
+
 -- ========== 20261209223000_invoice_text_to_pay.sql ==========
 -- Text-to-pay links for invoices. Staff create a Stripe Checkout session for the
 -- outstanding balance and text it themselves. Nothing here sends a message.
