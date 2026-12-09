@@ -1,17 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { RequestPermitDialog, type PermitRequestJob } from "@/components/request-permit-dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCrm } from "@/lib/crm-store";
@@ -22,17 +22,11 @@ import {
   PERMIT_STATUSES,
   PERMIT_STATUS_LABELS,
   PERMIT_TYPE_LABELS,
-  PERMIT_TYPES,
-  defaultPermitAssigneeId,
-  isPermitOfficeStaff,
   isPermitPdfPath,
-  jurisdictionFromAddress,
   permitBoardHref,
   permitStatusLabel,
   type Permit,
-  type PermitStaff,
   type PermitStatus,
-  type PermitType,
 } from "@/lib/permits";
 import { permitStoragePath, postPermit, uploadPermitFile, usePermitHistory, usePermits } from "@/lib/permits-client";
 import type { StaffMember } from "@/lib/types";
@@ -40,20 +34,6 @@ import type { StaffMember } from "@/lib/types";
 const selectClass = "h-8 w-full rounded-md border border-input bg-card px-2.5 text-sm";
 
 export const PERMIT_REQUEST_EVENT = "permits:request";
-
-function asPermitStaff(staff: StaffMember[]): PermitStaff[] {
-  return staff
-    .filter((member) => !member.locked)
-    .map((member) => ({
-      id: member.id,
-      name: member.name,
-      role: member.role,
-      title: member.title,
-      email: member.email,
-      profileId: null,
-      locked: false,
-    }));
-}
 
 function staffName(staff: StaffMember[], id: string | null) {
   if (!id) return "Unassigned";
@@ -72,150 +52,7 @@ export function requestPermit(jobId: string) {
   window.dispatchEvent(new CustomEvent(PERMIT_REQUEST_EVENT, { detail: jobId }));
 }
 
-export function RequestPermitDialog({
-  job,
-  open,
-  onOpenChange,
-  onCreated,
-}: {
-  job: { id: string; city: string; state: string; location: string };
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreated?: () => void;
-}) {
-  const crm = useCrm();
-  const people = useMemo(() => asPermitStaff(crm.staff), [crm.staff]);
-  const office = people.filter((member) => isPermitOfficeStaff(member));
-  const others = people.filter((member) => !isPermitOfficeStaff(member));
-  const [type, setType] = useState<PermitType>("reroof");
-  const [jurisdiction, setJurisdiction] = useState("");
-  const [neededBy, setNeededBy] = useState("");
-  const [notes, setNotes] = useState("");
-  const [assigneeStaffId, setAssigneeStaffId] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [wasOpen, setWasOpen] = useState(false);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      setJurisdiction(jurisdictionFromAddress(job));
-      setAssigneeStaffId((current) => current || defaultPermitAssigneeId(people) || "");
-    }
-  }
-  if (open && !assigneeStaffId) {
-    const nextAssignee = defaultPermitAssigneeId(people);
-    if (nextAssignee) setAssigneeStaffId(nextAssignee);
-  }
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!assigneeStaffId) {
-      toast.error("Choose who will handle this permit.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const folder = crypto.randomUUID();
-      const attachments = [];
-      for (const file of files) {
-        attachments.push(await uploadPermitFile(file, permitStoragePath(`requests/${folder}`, file)));
-      }
-      await postPermit({
-        action: "create",
-        jobId: job.id,
-        type,
-        jurisdiction,
-        neededBy: neededBy || null,
-        notes,
-        assigneeStaffId,
-        attachments,
-      });
-      toast.success("Permit requested.");
-      onOpenChange(false);
-      setNotes("");
-      setFiles([]);
-      onCreated?.();
-      window.dispatchEvent(new Event("permits:reload"));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not request the permit.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} unsavedGuard={false}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Request permit</DialogTitle>
-          <DialogDescription>
-            This opens in the permits queue as Requested. Office staff are listed first.
-          </DialogDescription>
-        </DialogHeader>
-        <form className="grid gap-3" onSubmit={(event) => void submit(event)}>
-          <label className="grid gap-1 text-sm">
-            <span>Permit type</span>
-            <select className={selectClass} value={type} onChange={(event) => setType(event.target.value as PermitType)}>
-              {PERMIT_TYPES.map((item) => (
-                <option key={item} value={item}>
-                  {PERMIT_TYPE_LABELS[item]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="grid gap-1 text-sm">
-            <span>Jurisdiction</span>
-            <Input value={jurisdiction} onChange={(event) => setJurisdiction(event.target.value)} placeholder="City, ST" />
-          </label>
-          <label className="grid gap-1 text-sm">
-            <span>Needed by</span>
-            <Input type="date" value={neededBy} onChange={(event) => setNeededBy(event.target.value)} />
-          </label>
-          <label className="grid gap-1 text-sm">
-            <span>Assignee</span>
-            <select className={selectClass} value={assigneeStaffId} onChange={(event) => setAssigneeStaffId(event.target.value)} required>
-              <option value="">Choose a person</option>
-              {office.length ? (
-                <optgroup label="Office">
-                  {office.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-              {others.length ? (
-                <optgroup label="Everyone else">
-                  {others.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-            </select>
-          </label>
-          <label className="grid gap-1 text-sm">
-            <span>Notes</span>
-            <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} />
-          </label>
-          <label className="grid gap-1 text-sm">
-            <span>Attachments</span>
-            <Input type="file" multiple onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
-          </label>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? "Requesting…" : "Request permit"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
+export { RequestPermitDialog };
 
 export function PermitDetailDialog({
   permit,
@@ -485,7 +322,7 @@ export function JobPermits({
   job,
   onRequest,
 }: {
-  job: { id: string; code: string; name: string; city: string; state: string; location: string };
+  job: PermitRequestJob;
   onRequest?: () => void;
 }) {
   const crm = useCrm();

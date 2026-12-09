@@ -15,7 +15,8 @@ export type PermitType = (typeof PERMIT_TYPES)[number];
 export const PERMIT_TYPE_LABELS: Record<PermitType, string> = {
   reroof: "Reroof",
   repair: "Repair",
-  new_construction: "New construction",
+  // The database check still stores this as new_construction.
+  new_construction: "Decking / structural",
   other: "Other",
 };
 
@@ -323,6 +324,181 @@ export function defaultPermitAssigneeId(staff: PermitStaff[]) {
     return left.name.localeCompare(right.name);
   });
   return office[0]?.id ?? null;
+}
+
+/** City jurisdictions read "City of Plano, TX" when the job site has a city and state. */
+export function permitJurisdictionSuggestion(input: {
+  city?: string | null;
+  state?: string | null;
+  location?: string | null;
+}) {
+  const city = input.city?.trim() ?? "";
+  const state = input.state?.trim() ?? "";
+  if (city && state) return `City of ${city}, ${state}`;
+  return jurisdictionFromAddress(input);
+}
+
+export type PermitNeededByPreset = "asap" | "this_week" | "before_build";
+
+function permitDay(value: string) {
+  const day = value.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const date = new Date(`${day}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function permitYmd(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Friday of this work week. Saturday and Sunday move to the coming Friday. */
+export function permitThisWeekDay(today: string) {
+  const date = permitDay(today);
+  if (!date) return today.trim().slice(0, 10);
+  const weekday = date.getDay();
+  const offset = weekday === 6 ? 6 : weekday === 0 ? 5 : 5 - weekday;
+  date.setDate(date.getDate() + offset);
+  return permitYmd(date);
+}
+
+export function defaultPermitNeededBy(startDate: string | null | undefined) {
+  const date = permitDay(startDate ?? "");
+  return date ? permitYmd(date) : "";
+}
+
+export function permitNeededByForPreset(
+  preset: PermitNeededByPreset,
+  today: string,
+  startDate: string | null | undefined,
+) {
+  if (preset === "asap") {
+    const date = permitDay(today);
+    return date ? permitYmd(date) : "";
+  }
+  if (preset === "this_week") return permitThisWeekDay(today);
+  return defaultPermitNeededBy(startDate);
+}
+
+/** Before build wins when that date is also today or Friday, then ASAP, then this week. */
+export function activePermitNeededByPreset(
+  neededBy: string,
+  today: string,
+  startDate: string | null | undefined,
+): PermitNeededByPreset | null {
+  const day = permitDay(neededBy);
+  if (!day) return null;
+  const value = permitYmd(day);
+  const build = defaultPermitNeededBy(startDate);
+  if (build && value === build) return "before_build";
+  const todayDay = permitDay(today);
+  if (todayDay && value === permitYmd(todayDay)) return "asap";
+  if (value === permitThisWeekDay(today)) return "this_week";
+  return null;
+}
+
+export function formatPermitNeededBy(iso: string) {
+  const date = permitDay(iso);
+  if (!date) return "";
+  const weekday = date.toLocaleDateString("en-US", { weekday: "short" });
+  const month = date.toLocaleDateString("en-US", { month: "short" });
+  return `${weekday}, ${month} ${date.getDate()}`;
+}
+
+export function permitRequestSummary(assigneeName: string, fileCount: number) {
+  const who = assigneeName.trim() ? `assigned to ${assigneeName.trim()}` : "unassigned";
+  const files =
+    fileCount === 1 ? "1 file attached." : fileCount > 1 ? `${fileCount} files attached.` : "No files attached.";
+  return `Goes to the permits queue as Requested, ${who}. ${files}`;
+}
+
+export function permitAssigneeCaption(input: {
+  office: boolean;
+  title?: string | null;
+  roleLabel?: string | null;
+  openCount: number;
+}) {
+  if (input.office) return `Office · ${input.openCount} open`;
+  const title = input.title?.trim() ?? "";
+  if (title) return title;
+  return input.roleLabel?.trim() || "Field";
+}
+
+export function openPermitCount(
+  permits: ReadonlyArray<{ assigneeStaffId: string | null; status: string }>,
+  staffId: string,
+) {
+  return permits.filter((permit) => permit.assigneeStaffId === staffId && permitBlocksJobCloseout(permit.status)).length;
+}
+
+export type PermitPacketFile = {
+  id: string;
+  name: string;
+  mimeType?: string;
+  path: string;
+  url: string;
+};
+
+export type PermitPacketPick = {
+  id: string;
+  label: string;
+  name: string;
+  path: string;
+  url: string;
+  kind: "contract" | "measurement" | "approval";
+  /** Contract and measurement reports start checked. Product approvals start off. */
+  checked: boolean;
+};
+
+const PERMIT_PACKET_LABELS = {
+  contract: "Signed contract",
+  measurement: "Roof measurement report",
+  approval: "Windstorm / product approval sheet",
+} as const;
+
+/** Job files a permit tech usually wants, in packet order. Photos stay out unless they are the signed contract. */
+export function permitPacketFiles(input: {
+  files: readonly PermitPacketFile[];
+  signedContractFileIds?: readonly string[];
+  measurementFileIds?: readonly string[];
+}): PermitPacketPick[] {
+  const contracts = new Set(input.signedContractFileIds ?? []);
+  const measurements = new Set(input.measurementFileIds ?? []);
+  const picks: PermitPacketPick[] = [];
+  for (const file of input.files) {
+    const name = file.name.trim();
+    const path = file.path.trim();
+    if (!file.id || !name || !path || path.includes("..")) continue;
+    const mime = (file.mimeType ?? "").toLowerCase();
+    let kind: PermitPacketPick["kind"] | null = null;
+    if (contracts.has(file.id) || /\b(signed[-\s]?contract|contract|agreement)\b/i.test(name)) kind = "contract";
+    else if (
+      measurements.has(file.id) ||
+      /\b(eagle\s*view|eagleview|measurements?|roof[-\s]?measure)\b/i.test(name)
+    ) {
+      kind = "measurement";
+    } else if (/\b(windstorm|product approval|approval sheet|noa)\b/i.test(name)) kind = "approval";
+    if (!kind) continue;
+    if ((mime.startsWith("image/") || mime.startsWith("video/")) && kind !== "contract") continue;
+    picks.push({
+      id: file.id,
+      label: PERMIT_PACKET_LABELS[kind],
+      name,
+      path: path.slice(0, 500),
+      url: file.url,
+      kind,
+      checked: kind !== "approval",
+    });
+  }
+  const rank = { contract: 0, measurement: 1, approval: 2 } as const;
+  picks.sort((left, right) => rank[left.kind] - rank[right.kind] || left.name.localeCompare(right.name));
+  const counts = new Map<PermitPacketPick["kind"], number>();
+  for (const pick of picks) counts.set(pick.kind, (counts.get(pick.kind) ?? 0) + 1);
+  return picks.map((pick) =>
+    (counts.get(pick.kind) ?? 0) > 1 ? { ...pick, label: `${pick.label} · ${pick.name}` } : pick,
+  );
 }
 
 export function permitBlocksJobCloseout(status: string) {
