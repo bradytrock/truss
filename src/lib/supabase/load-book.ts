@@ -33,6 +33,8 @@ import {
   mapRefundRequest,
   mapJobInsurance,
   mapJobPayAtClose,
+  mapJobLien,
+  mapLienWaiver,
   mapQbVendor,
   mapVendorFeedback,
   mapVendorPrice,
@@ -221,6 +223,8 @@ const DEFERRED_ID_KEYS = [
   "commissionCloseouts",
   "refundRequests",
   "jobPayAtClose",
+  "jobLiens",
+  "lienWaivers",
 ] as const satisfies readonly (keyof CrmState)[];
 
 /** Merge photos, mail, files, and the rest onto a book that already painted. */
@@ -494,6 +498,16 @@ function queryDeferred(
     selectAllRows(() =>
       supabase.from("qb_chart_accounts").select("*").eq("company_id", companyId).order("account_number"),
     ),
+    selectAllRows(() =>
+      supabase.from("job_liens").select("*").eq("company_id", companyId).order("updated_at", { ascending: false }),
+    ),
+    selectAllRows(() =>
+      supabase
+        .from("lien_waivers")
+        .select("*")
+        .eq("company_id", companyId)
+        .order("created_at", { ascending: false }),
+    ),
   ]);
 }
 
@@ -503,7 +517,7 @@ type DeferredRows = Awaited<ReturnType<typeof queryDeferred>>;
 // Typed against the Promise.all tuple: adding a deferred query without bumping
 // this fails to compile, instead of leaving the tail of assembleBook's
 // destructure undefined on the first paint.
-const DEFERRED_QUERY_COUNT: DeferredRows["length"] = 42;
+const DEFERRED_QUERY_COUNT: DeferredRows["length"] = 44;
 
 function emptyDeferred(): DeferredRows {
   const blank = { data: [] as never[], error: null };
@@ -575,6 +589,8 @@ function assembleBook(core: CoreRows, deferred: DeferredRows): CompanyBook {
     jobPayAtCloseRes,
     expenseCategoriesRes,
     chartAccountsRes,
+    jobLiensRes,
+    lienWaiversRes,
   ] = deferred;
   const missingTeams = Boolean(teamsRes.error);
   requireTable("clients", clientsRes);
@@ -658,6 +674,8 @@ function assembleBook(core: CoreRows, deferred: DeferredRows): CompanyBook {
     jobPayAtClose: jobPayAtCloseRes.error
       ? []
       : (jobPayAtCloseRes.data ?? []).map((row) => mapJobPayAtClose(row, jobStateById.get(row.job_id) ?? "")),
+    jobLiens: jobLiensRes.error ? [] : (jobLiensRes.data ?? []).map(mapJobLien),
+    lienWaivers: lienWaiversRes.error ? [] : (lienWaiversRes.data ?? []).map(mapLienWaiver),
     qbVendors: qbVendorsRes.error ? [] : (qbVendorsRes.data ?? []).map(mapQbVendor),
     vendorProfiles: vendorProfilesRes.error ? [] : (vendorProfilesRes.data ?? []).map(mapVendorProfile),
     vendorFeedback: vendorFeedbackRes.error ? [] : (vendorFeedbackRes.data ?? []).map(mapVendorFeedback),

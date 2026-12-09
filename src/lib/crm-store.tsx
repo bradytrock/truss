@@ -41,9 +41,11 @@ import {
   postExternalCalendarInvite,
 } from "@/lib/calendar-invite";
 import {
+  isMissingJobLiens,
   isMissingPriceListSupplier,
   isMissingScheduleDispatch,
   isMissingScheduleGuestInvites,
+  missingJobLiensMessage,
   missingPriceListSupplierMessage,
   missingScheduleDispatchMessage,
   missingScheduleGuestInvitesMessage,
@@ -263,6 +265,8 @@ import {
   mapRefundRequest,
   mapJobInsurance,
   mapJobPayAtClose,
+  mapJobLien,
+  mapLienWaiver,
   expensePatch,
   mapMaterialOrder,
   mapMaterialOrderLine,
@@ -334,6 +338,15 @@ import {
   payAtCloseApprovalBlockers,
   type JobPayAtClose,
 } from "@/lib/pay-at-close";
+import {
+  jobLienPayload,
+  lienActivityNote,
+  lienWaiverPayload,
+  waiverTitle,
+  withLienDeadlines,
+  type JobLien,
+  type LienWaiver,
+} from "@/lib/liens";
 import {
   buildCommissionSheet,
   canMarkCommissionPayout,
@@ -585,6 +598,8 @@ const emptyState: CrmState = {
   chartAccounts: [],
   jobInsurance: [],
   jobPayAtClose: [],
+  jobLiens: [],
+  lienWaivers: [],
   commissionCloseouts: [],
   refundRequests: [],
   materialOrders: [],
@@ -1031,6 +1046,8 @@ async function pruneDuplicateLeadJobs(supabase: ReturnType<typeof createClient>,
         "forecasted_expenses",
         "job_insurance",
         "job_pay_at_close",
+        "job_liens",
+        "lien_waivers",
         "commission_closeouts",
         "schedule_events",
         "job_photos",
@@ -1593,6 +1610,9 @@ type CrmContextValue = CrmState & {
   removeChartAccount: (id: string) => Promise<boolean>;
   saveJobInsurance: (claim: JobInsurance) => Promise<JobInsurance | null>;
   saveJobPayAtClose: (record: JobPayAtClose) => Promise<JobPayAtClose | null>;
+  saveJobLien: (record: JobLien) => Promise<JobLien | null>;
+  saveLienWaiver: (waiver: LienWaiver, file?: File | null) => Promise<LienWaiver | null>;
+  deleteLienWaiver: (id: string) => Promise<boolean>;
   submitCommissionCloseout: (
     jobId: string,
     notes?: string,
@@ -2178,6 +2198,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
             ...record,
             jobId: remapDroppedJobId(record.jobId, pruned.dropped) ?? record.jobId,
           })),
+          jobLiens: (book.state.jobLiens ?? []).map((record) => ({
+            ...record,
+            jobId: remapDroppedJobId(record.jobId, pruned.dropped) ?? record.jobId,
+          })),
+          lienWaivers: (book.state.lienWaivers ?? []).map((waiver) => ({
+            ...waiver,
+            jobId: remapDroppedJobId(waiver.jobId, pruned.dropped) ?? waiver.jobId,
+          })),
           commissionCloseouts: (book.state.commissionCloseouts ?? []).map((closeout) => ({
             ...closeout,
             jobId: remapDroppedJobId(closeout.jobId, pruned.dropped) ?? closeout.jobId,
@@ -2231,6 +2259,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
               jobPayAtClose: (merged.jobPayAtClose ?? []).map((record) => ({
                 ...record,
                 jobId: remapDroppedJobId(record.jobId, dropped) ?? record.jobId,
+              })),
+              jobLiens: (merged.jobLiens ?? []).map((record) => ({
+                ...record,
+                jobId: remapDroppedJobId(record.jobId, dropped) ?? record.jobId,
+              })),
+              lienWaivers: (merged.lienWaivers ?? []).map((waiver) => ({
+                ...waiver,
+                jobId: remapDroppedJobId(waiver.jobId, dropped) ?? waiver.jobId,
               })),
               commissionCloseouts: (merged.commissionCloseouts ?? []).map((closeout) => ({
                 ...closeout,
@@ -10914,6 +10950,182 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [addActivity, effectiveStaff?.role, state.jobPayAtClose, state.jobs, user.companyId],
   );
 
+  const saveJobLien = useCallback(
+    async (record: JobLien) => {
+      if (!record.jobId) {
+        toast.error("This lien file needs a job.");
+        return null;
+      }
+      const next = withLienDeadlines({
+        ...record,
+        id: record.id || crypto.randomUUID(),
+        updatedAt: new Date().toISOString(),
+      });
+      const previous = (state.jobLiens ?? []).find((item) => item.jobId === next.jobId || item.id === next.id);
+      const place = (item: JobLien) => (current: CrmState) => ({
+        ...current,
+        jobLiens: [
+          item,
+          ...(current.jobLiens ?? []).filter((row) => row.jobId !== item.jobId && row.id !== item.id),
+        ],
+      });
+      setState(place(next));
+      const note = lienActivityNote(previous, next);
+      const supabase = maybeClient();
+      if (!supabase) {
+        if (note) void addActivity({ entityType: "job", entityId: next.jobId, type: "note", body: note });
+        toast.success("Lien file saved.");
+        return next;
+      }
+      const payload = jobLienPayload(next, user.companyId);
+      let { data, error } = await supabase
+        .from("job_liens")
+        .upsert(payload, { onConflict: "job_id" })
+        .select("*")
+        .single();
+      if (error && error.code === "23505") {
+        const retry = await supabase.from("job_liens").update(payload).eq("job_id", next.jobId).select("*").single();
+        data = retry.data;
+        error = retry.error;
+      }
+      if (error || !data) {
+        if (error && isMissingJobLiens(error)) {
+          toast.message(missingJobLiensMessage());
+          if (note) void addActivity({ entityType: "job", entityId: next.jobId, type: "note", body: note });
+          return next;
+        }
+        setState((current) => {
+          const without = (current.jobLiens ?? []).filter((item) => item.jobId !== next.jobId && item.id !== next.id);
+          return { ...current, jobLiens: previous ? [previous, ...without] : without };
+        });
+        toast.error(error?.message ?? "Could not save the lien file.");
+        return null;
+      }
+      const saved = mapJobLien(data);
+      setState(place(saved));
+      if (note) void addActivity({ entityType: "job", entityId: saved.jobId, type: "note", body: note });
+      toast.success("Lien file saved.");
+      return saved;
+    },
+    [addActivity, state.jobLiens, user.companyId],
+  );
+
+  const saveLienWaiver = useCallback(
+    async (waiver: LienWaiver, file?: File | null) => {
+      if (!waiver.jobId) {
+        toast.error("This waiver needs a job.");
+        return null;
+      }
+      if (file && file.size > 25 * 1024 * 1024) {
+        toast.error(`${file.name} is over 25 MB.`);
+        return null;
+      }
+      const id = waiver.id || crypto.randomUUID();
+      let storagePath = waiver.storagePath;
+      let fileName = waiver.fileName;
+      let contentType = waiver.contentType;
+      if (file) {
+        const rawExt = file.name.split(".").pop()?.toLowerCase() ?? "";
+        const ext = rawExt && rawExt.length <= 8 && /^[a-z0-9]+$/.test(rawExt) ? rawExt : "bin";
+        try {
+          const uploaded = await uploadViaApi("job-files", file, `${waiver.jobId}/lien-waivers/${id}.${ext}`, file.name);
+          storagePath = uploaded.path;
+          fileName = file.name;
+          contentType = uploaded.contentType || file.type || "application/octet-stream";
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "Could not upload the waiver.");
+          return null;
+        }
+      }
+      const next: LienWaiver = {
+        ...waiver,
+        id,
+        party: waiver.party.trim(),
+        amount: Number.isFinite(waiver.amount) ? waiver.amount : 0,
+        storagePath,
+        fileName,
+        contentType,
+        createdAt: waiver.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      const previous = (state.lienWaivers ?? []).find((item) => item.id === next.id);
+      const place = (item: LienWaiver) => (current: CrmState) => ({
+        ...current,
+        lienWaivers: [item, ...(current.lienWaivers ?? []).filter((row) => row.id !== item.id)],
+      });
+      setState(place(next));
+      const supabase = maybeClient();
+      if (!supabase) {
+        toast.success("Lien waiver saved.");
+        return next;
+      }
+      const { data, error } = await supabase.from("lien_waivers").upsert(lienWaiverPayload(next, user.companyId)).select("*").single();
+      if (error || !data) {
+        if (error && isMissingJobLiens(error)) {
+          toast.message(missingJobLiensMessage());
+          return next;
+        }
+        if (storagePath && storagePath !== previous?.storagePath) {
+          await deleteViaApi(storagePath, "job-files").catch(() => undefined);
+        }
+        setState((current) => {
+          const without = (current.lienWaivers ?? []).filter((item) => item.id !== next.id);
+          return { ...current, lienWaivers: previous ? [previous, ...without] : without };
+        });
+        toast.error(error?.message ?? "Could not save the lien waiver.");
+        return null;
+      }
+      const saved = mapLienWaiver(data);
+      setState(place(saved));
+      if (!previous) {
+        void addActivity({
+          entityType: "job",
+          entityId: saved.jobId,
+          type: "note",
+          body: `Lien waiver recorded: ${waiverTitle(saved)}${saved.party ? ` — ${saved.party}` : ""}.`,
+        });
+      }
+      toast.success("Lien waiver saved.");
+      return saved;
+    },
+    [addActivity, state.lienWaivers, user.companyId],
+  );
+
+  const deleteLienWaiver = useCallback(
+    async (id: string) => {
+      const previous = (state.lienWaivers ?? []).find((item) => item.id === id);
+      if (!previous) return false;
+      setState((current) => ({
+        ...current,
+        lienWaivers: (current.lienWaivers ?? []).filter((item) => item.id !== id),
+      }));
+      const supabase = maybeClient();
+      if (supabase) {
+        const { error } = await supabase.from("lien_waivers").delete().eq("id", id);
+        if (error && !isMissingJobLiens(error)) {
+          setState((current) => ({
+            ...current,
+            lienWaivers: [previous, ...(current.lienWaivers ?? []).filter((item) => item.id !== id)],
+          }));
+          toast.error(error.message ?? "Could not remove the lien waiver.");
+          return false;
+        }
+        if (error && isMissingJobLiens(error)) toast.message(missingJobLiensMessage());
+      }
+      if (previous.storagePath) {
+        try {
+          await deleteViaApi(previous.storagePath, "job-files");
+        } catch {
+          toast.message("Waiver removed. The file is still in storage.");
+          return true;
+        }
+      }
+      toast.success("Lien waiver removed.");
+      return true;
+    },
+    [state.lienWaivers],
+  );
+
   const placeCloseout = useCallback(
     (record: CommissionCloseout) => (current: CrmState) => ({
       ...current,
@@ -17845,6 +18057,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       removeChartAccount,
       saveJobInsurance,
       saveJobPayAtClose,
+      saveJobLien,
+      saveLienWaiver,
+      deleteLienWaiver,
       submitCommissionCloseout,
       saveCommissionCloseoutReview,
       returnCommissionCloseout,
@@ -18074,6 +18289,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       removeChartAccount,
       saveJobInsurance,
       saveJobPayAtClose,
+      saveJobLien,
+      saveLienWaiver,
+      deleteLienWaiver,
       submitCommissionCloseout,
       saveCommissionCloseoutReview,
       returnCommissionCloseout,

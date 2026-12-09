@@ -1750,6 +1750,86 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["job_pay_at_close"]["Insert"]>;
         Relationships: [];
       };
+      job_liens: {
+        Row: {
+          id: string;
+          company_id: string;
+          job_id: string;
+          owner_name: string;
+          property_address: string;
+          state: string;
+          first_furnished_date: string | null;
+          last_furnished_date: string | null;
+          pre_lien_notice_due_date: string | null;
+          pre_lien_notice_sent_date: string | null;
+          lien_filing_deadline: string | null;
+          lien_filed_date: string | null;
+          lien_release_date: string | null;
+          status: string;
+          amount_owed: number;
+          notes: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          job_id: string;
+          owner_name?: string;
+          property_address?: string;
+          state?: string;
+          first_furnished_date?: string | null;
+          last_furnished_date?: string | null;
+          pre_lien_notice_due_date?: string | null;
+          pre_lien_notice_sent_date?: string | null;
+          lien_filing_deadline?: string | null;
+          lien_filed_date?: string | null;
+          lien_release_date?: string | null;
+          status?: string;
+          amount_owed?: number;
+          notes?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["job_liens"]["Insert"]>;
+        Relationships: [];
+      };
+      lien_waivers: {
+        Row: {
+          id: string;
+          company_id: string;
+          job_id: string;
+          lien_id: string | null;
+          direction: string;
+          condition: string;
+          scope: string;
+          waiver_date: string | null;
+          amount: number;
+          party: string;
+          storage_path: string;
+          file_name: string;
+          content_type: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          job_id: string;
+          lien_id?: string | null;
+          direction: string;
+          condition: string;
+          scope: string;
+          waiver_date?: string | null;
+          amount?: number;
+          party?: string;
+          storage_path?: string;
+          file_name?: string;
+          content_type?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["lien_waivers"]["Insert"]>;
+        Relationships: [];
+      };
       job_measurements: {
         Row: {
           id: string;
