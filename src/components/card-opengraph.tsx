@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { ImageResponse } from "next/og";
 import {
   CARD_PREVIEW_SAVE_LABEL,
@@ -40,29 +38,34 @@ type PreviewFont = {
   style: "normal";
 };
 
-function toArrayBuffer(buffer: Buffer) {
-  return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
-}
+const FONT_FILES = [
+  { weight: 500 as const, url: "https://cdn.jsdelivr.net/fontsource/fonts/inter@5.2.8/latin-500-normal.ttf" },
+  { weight: 700 as const, url: "https://cdn.jsdelivr.net/fontsource/fonts/inter@5.2.8/latin-700-normal.ttf" },
+  { weight: 800 as const, url: "https://cdn.jsdelivr.net/fontsource/fonts/inter@5.2.8/latin-800-normal.ttf" },
+];
 
-async function readPreviewFonts(): Promise<PreviewFont[]> {
-  const directory = path.join(process.cwd(), "assets/card-preview");
-  const [medium, bold, extraBold] = await Promise.all([
-    readFile(path.join(directory, "Inter-Medium.ttf")),
-    readFile(path.join(directory, "Inter-Bold.ttf")),
-    readFile(path.join(directory, "Inter-ExtraBold.ttf")),
-  ]);
-  return [
-    { name: "Inter", data: toArrayBuffer(medium), weight: 500, style: "normal" },
-    { name: "Inter", data: toArrayBuffer(bold), weight: 700, style: "normal" },
-    { name: "Inter", data: toArrayBuffer(extraBold), weight: 800, style: "normal" },
-  ];
+async function loadPreviewFonts(): Promise<PreviewFont[]> {
+  const loaded = await Promise.all(
+    FONT_FILES.map(async (file) => {
+      const response = await fetch(file.url, { signal: AbortSignal.timeout(4000) });
+      if (!response.ok) throw new Error(`Font ${file.weight} responded ${response.status}`);
+      return {
+        name: "Inter",
+        data: await response.arrayBuffer(),
+        weight: file.weight,
+        style: "normal" as const,
+      };
+    }),
+  );
+  return loaded;
 }
 
 let fontsPromise: Promise<PreviewFont[] | undefined> | undefined;
 
 function previewFonts() {
   if (!fontsPromise) {
-    fontsPromise = readPreviewFonts().catch((error: unknown) => {
+    fontsPromise = loadPreviewFonts().catch((error: unknown) => {
+      fontsPromise = undefined;
       console.error("Card preview fonts failed to load.", error);
       return undefined;
     });

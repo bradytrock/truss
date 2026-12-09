@@ -30,11 +30,6 @@ const nextConfig = {
     "*.agent.cvm.dev",
     "*.cvm.dev",
   ],
-  // Card unfurl images read these faces from disk at request time.
-  outputFileTracingIncludes: {
-    "/c/\\[short\\]/opengraph-image": ["./assets/card-preview/**/*"],
-    "/\\[company\\]/card/\\[person\\]/opengraph-image": ["./assets/card-preview/**/*"],
-  },
   experimental: {
     proxyClientMaxBodySize: "26mb",
     // Dynamic pages are not reused by the client router unless this is set.
