@@ -9,6 +9,8 @@ import {
   Phone,
   Plus,
   ReceiptText,
+  Send,
+  Stamp,
   Truck,
   type LucideIcon,
 } from "lucide-react";
@@ -30,6 +32,7 @@ type NewMenuAction = {
   detail: string;
   icon: LucideIcon;
   shortcut?: string;
+  disabled?: boolean;
   onSelect: () => void;
 };
 
@@ -63,6 +66,10 @@ export function JobNewMenu({
   onInteraction,
   onExpense,
   onPayAtClose,
+  onRequestPermit,
+  onCloseout,
+  closeoutReturned = false,
+  closeoutBusy = false,
 }: {
   pending?: boolean;
   showEstimate: boolean;
@@ -79,6 +86,11 @@ export function JobNewMenu({
   onInteraction: () => void;
   onExpense: () => void;
   onPayAtClose?: () => void;
+  onRequestPermit?: () => void;
+  /** Present only when this viewer can send the job for closeout. */
+  onCloseout?: () => void;
+  closeoutReturned?: boolean;
+  closeoutBusy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -148,16 +160,40 @@ export function JobNewMenu({
     });
   }
 
+  const field: NewMenuAction[] = [];
+  if (onRequestPermit) {
+    field.push({
+      id: "permit",
+      title: "Request permit",
+      detail: "Open a request in the permits queue",
+      icon: Stamp,
+      shortcut: "R",
+      onSelect: onRequestPermit,
+    });
+  }
+  if (onCloseout) {
+    field.push({
+      id: "closeout",
+      title: closeoutReturned ? "Send again for closeout" : "Send for closeout",
+      detail: closeoutReturned ? "Accounting sent this back" : "Send this job to accounting",
+      icon: Send,
+      shortcut: "C",
+      disabled: closeoutBusy,
+      onSelect: onCloseout,
+    });
+  }
+
   const groups = [
     sales.length ? { id: "sales", label: "Sales & billing", items: sales } : null,
     material ? { id: "materials", label: "Materials", items: [material] } : null,
     { id: "log", label: "Log on this job", items: log },
+    field.length ? { id: "field", label: fieldSectionLabel(field), items: field } : null,
   ].filter((group) => group != null);
 
   const shortcuts = new Map<string, () => void>();
   for (const group of groups) {
     for (const item of group.items) {
-      if (item.shortcut) shortcuts.set(item.shortcut.toLowerCase(), item.onSelect);
+      if (item.shortcut && !item.disabled) shortcuts.set(item.shortcut.toLowerCase(), item.onSelect);
     }
   }
 
@@ -228,6 +264,14 @@ export function JobNewMenu({
   );
 }
 
+function fieldSectionLabel(items: NewMenuAction[]) {
+  const permit = items.some((item) => item.id === "permit");
+  const closeout = items.some((item) => item.id === "closeout");
+  if (permit && closeout) return "Permits & closeout";
+  if (closeout) return "Closeout";
+  return "Permits";
+}
+
 function NewMenuRow({
   item,
   className,
@@ -242,6 +286,7 @@ function NewMenuRow({
     <DropdownMenuItem
       className={cn(rowClass, className)}
       aria-keyshortcuts={item.shortcut}
+      disabled={item.disabled}
       onClick={onSelect}
     >
       <span data-slot="new-menu-icon" className={iconClass}>

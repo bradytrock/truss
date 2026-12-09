@@ -18,7 +18,6 @@ import {
   Phone,
   Plus,
   RotateCcw,
-  Send,
   Trash2,
   User,
   XIcon,
@@ -869,6 +868,9 @@ export function JobRecord({
       showPayAtClose={showPayAtClose && allowPayAtCloseRequest}
       payAtCloseStarted={Boolean(payAtClose)}
       onPayAtClose={() => openNew("pay-at-close")}
+      onRequestPermit={() => setPermitRequestOpen(true)}
+      onCloseout={canSendCloseout ? openCloseoutForm : undefined}
+      closeoutReturned={closeout?.status === "returned"}
     />
   ) : null;
 
@@ -1058,28 +1060,6 @@ export function JobRecord({
               <Mail data-icon="inline-start" />
               Mail
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-lg bg-card"
-              disabled={deleted}
-              onClick={() => setPermitRequestOpen(true)}
-            >
-              Request permit
-            </Button>
-            {canSendCloseout ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-lg bg-card"
-                onClick={openCloseoutForm}
-              >
-                <Send data-icon="inline-start" />
-                {closeout?.status === "returned" ? "Send again for closeout" : "Send for closeout"}
-              </Button>
-            ) : null}
             {newMenu}
           </div>
         </div>
