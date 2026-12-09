@@ -76,23 +76,23 @@ export async function runCassioAction(input: {
   if (input.audience !== "owner_dm" && (yes || kind)) {
     return "Saving a change happens in a private text to this number.";
   }
-  if (yes && kind) {
-    {
-      const committed = asRecord(await call("cassio_action_commit", { p_token: input.token, p_kind: kind }));
-      if (!committed || committed.ok === false) return text(committed?.error) || "Nothing was saved.";
-      const summary = text(committed.summary);
-      if (committed.kind === "seed") {
-        const line = publicSeedLine(summary);
-        if (!line || !input.seedChatId) return "That update was not posted.";
-        const sent = await input.sendSeed(line);
-        return sent ? "Posted to the Seeds group." : "The Seeds group did not accept the update.";
-      }
-      if (committed.kind === "appointment") {
-        const line = publicSeedLine(summary.replace(/^Booked /, "Appointment set: "));
-        if (line && input.seedChatId) await input.sendSeed(line);
-      }
-      return show(summary);
+  if (yes) {
+    const committed = asRecord(await call("cassio_action_commit", { p_token: input.token, p_kind: kind }));
+    if (!committed || committed.ok === false) {
+      return `${text(committed?.error) || "That was not saved."} Do not ask for another yes.`;
     }
+    const summary = text(committed.summary);
+    if (committed.kind === "seed") {
+      const line = publicSeedLine(summary);
+      if (!line || !input.seedChatId) return "That update was not posted. Do not ask for another yes.";
+      const sent = await input.sendSeed(line);
+      return sent ? "Posted to the Seeds group." : "The Seeds group did not accept the update. Do not ask for another yes.";
+    }
+    if (committed.kind === "appointment") {
+      const line = publicSeedLine(summary.replace(/^Booked /, "Appointment set: "));
+      if (line && input.seedChatId) await input.sendSeed(line);
+    }
+    return show(summary ? `Saved. ${summary}` : "Saved.");
   }
 
   if (input.name === "estimate_activity" || input.name === "recent_updates") {

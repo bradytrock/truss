@@ -99,7 +99,7 @@ export function cassioMcpTools() {
     {
       name: "log_client_communication",
       description:
-        "In a private text from the person whose profile phone is texting, prepare a note, call, or text on the person's open job. Ask them to reply YES, then call again. Does nothing in a group.",
+        "In a private text from the person whose profile phone is texting, prepare a note, call, or text on the person's open job. Ask them to reply yes. Yes save it counts. Then call this tool again. Does nothing in a group.",
       inputSchema: {
         type: "object",
         properties: {
@@ -114,7 +114,7 @@ export function cassioMcpTools() {
     {
       name: "schedule_job_appointment",
       description:
-        "In a private text from the person whose profile phone is texting, prepare an appointment on a job. Ask them to reply YES, then call again. Does nothing in a group.",
+        "In a private text from the person whose profile phone is texting, prepare an appointment on a job. Ask them to reply yes. Yes save it counts. Then call this tool again. Does nothing in a group.",
       inputSchema: {
         type: "object",
         properties: {
@@ -145,7 +145,7 @@ export function cassioMcpTools() {
     {
       name: "create_lead",
       description:
-        "In a private text, prepare a new lead and its job. Ask for a first name, last name, a phone or email, and how they found the company. Ask them to reply YES, then call again. Does not text the homeowner.",
+        "In a private text, prepare a new lead and its job. Ask for a first name, last name, a phone or email, and how they found the company. Ask them to reply yes. Yes save it counts. Then call this tool again. Does not text the homeowner.",
       inputSchema: {
         type: "object",
         properties: {
@@ -174,7 +174,7 @@ export function cassioMcpTools() {
     {
       name: "save_contact",
       description:
-        "In a private text, add a person or update one already in the book. Ask them to reply YES, then call again.",
+        "In a private text, add a person or update one already in the book. Ask them to reply yes. Yes save it counts. Then call this tool again.",
       inputSchema: {
         type: "object",
         properties: {
@@ -191,7 +191,7 @@ export function cassioMcpTools() {
     {
       name: "update_job",
       description:
-        "In a private text, change a job's name, address, project manager, superintendent, or description. Ask them to reply YES, then call again.",
+        "In a private text, change a job's name, address, project manager, superintendent, or description. Ask them to reply yes. Yes save it counts. Then call this tool again.",
       inputSchema: {
         type: "object",
         properties: {
@@ -212,7 +212,7 @@ export function cassioMcpTools() {
     {
       name: "move_job",
       description:
-        "In a private text, move a job on the board. Columns: lead, proposal_sent, in_progress, supplementing, punch, complete, on_hold, unqualified, lost. Ask them to reply YES, then call again.",
+        "In a private text, move a job on the board. Columns: lead, proposal_sent, in_progress, supplementing, punch, complete, on_hold, unqualified, lost. Ask them to reply yes. Yes save it counts. Then call this tool again.",
       inputSchema: {
         type: "object",
         properties: {
@@ -229,7 +229,7 @@ export function cassioMcpTools() {
     {
       name: "create_invoice",
       description:
-        "In a private text, save a draft invoice on a job. It is not sent. Ask them to reply YES, then call again.",
+        "In a private text, save a draft invoice on a job. It is not sent. Ask them to reply yes. Yes save it counts. Then call this tool again.",
       inputSchema: {
         type: "object",
         properties: {
@@ -244,7 +244,7 @@ export function cassioMcpTools() {
     {
       name: "log_expense",
       description:
-        "In a private text, log a cost that has already been incurred. Job costs need a job. Office and insurance may omit the job. Ask them to reply YES, then call again. Amount is dollars.",
+        "In a private text, log a cost that has already been incurred. Job costs need a job. Office and insurance may omit the job. Ask them to reply yes. Yes save it counts. Then call this tool again. Amount is dollars.",
       inputSchema: {
         type: "object",
         properties: {
@@ -267,7 +267,7 @@ export function cassioMcpTools() {
     {
       name: "log_forecasted_expense",
       description:
-        "In a private text, log a cost that has not been incurred yet. It needs a job and a vendor. It does not post to QuickBooks. Ask them to reply YES, then call again.",
+        "In a private text, log a cost that has not been incurred yet. It needs a job and a vendor. It does not post to QuickBooks. Ask them to reply yes. Yes save it counts. Then call this tool again.",
       inputSchema: {
         type: "object",
         properties: {
@@ -288,7 +288,7 @@ export function cassioMcpTools() {
     {
       name: "log_payment",
       description:
-        "In a private text, record a payment on an invoice or a job. Ask them to reply YES, then call again. Amount is dollars.",
+        "In a private text, record a payment on an invoice or a job. Ask them to reply yes. Yes save it counts. Then call this tool again. Amount is dollars.",
       inputSchema: {
         type: "object",
         properties: {
@@ -306,7 +306,7 @@ export function cassioMcpTools() {
     {
       name: "share_lead_status",
       description:
-        "In a private text from the person whose profile phone is texting, prepare a lead status line for the one verified Seeds group. Ask them to reply YES, then call again. Never accepts a group id.",
+        "In a private text from the person whose profile phone is texting, prepare a lead status line for the one verified Seeds group. Ask them to reply yes. Yes save it counts. Then call this tool again. Never accepts a group id.",
       inputSchema: {
         type: "object",
         properties: {

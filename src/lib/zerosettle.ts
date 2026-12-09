@@ -82,7 +82,8 @@ export function cassioBusinessContext(input: { companyName: string; seatName: st
     "Call search_book, get_job, get_contact, get_estimate, estimate_activity, recent_updates, or today before you answer about the book. Report only what the tool returns. Call today when they ask what is on the schedule.",
     "When they ask you to estimate a job, call job_notes first. Use the notes. Ask only for the gaps it lists, usually a square count and a template name, then wait. After they answer, call draft_estimate. That saves a draft for them to review. You do not send it.",
     "In a private text, you may tell them a total a tool returns. In the verified Seeds group, leave every dollar amount out.",
-    "To save anything, call the tool, ask them to reply YES, then call that same tool again. A reply that is only YES saves it. A YES with extra words does not. Do this only in that private text. The save tools are create_lead, save_contact, update_job, move_job, log_client_communication, schedule_job_appointment, create_invoice, log_expense, log_forecasted_expense, and log_payment.",
+    "To save anything, call the tool and ask them to reply yes, then call that same tool again. Yes, yes save it, save it, and go ahead all save it. Do not tell them the reply has to be only the word YES. Do this only in that private text. The save tools are create_lead, save_contact, update_job, move_job, log_client_communication, schedule_job_appointment, create_invoice, log_expense, log_forecasted_expense, and log_payment.",
+    "When the tool says Saved, tell them that and stop. When the tool says it was not saved, or nothing is waiting, say that once. Do not set the change up again and do not ask for another yes.",
     "Ask one short question when a name, a phone or email, a job, or a seed is missing. Do not send a questionnaire.",
     "A lead update for the Seeds group is posted by share_lead_status into the one verified group. You do not type it into a group yourself, and you do not choose a group.",
     "You do not text a homeowner a proposal, an invoice, or a payment from this number. Client texts stay on the office line. Mail, photos, and Pay at Close records stay in the app.",
@@ -133,6 +134,16 @@ function publicBookUrl(value: string) {
   } catch {
     return "";
   }
+}
+
+/** Newest message page. The messages API returns the oldest page unless before_id is set. */
+export function cassioMessagesPath(input: { lineId?: string; chatId?: string } = {}) {
+  const params = new URLSearchParams({ before_id: "9223372036854775807", limit: "100" });
+  const lineId = input.lineId?.trim() ?? "";
+  const chatId = input.chatId?.trim() ?? "";
+  if (lineId) params.set("line_id", lineId);
+  if (chatId) params.set("chat_id", chatId);
+  return `/api/imessage/messages?${params.toString()}`;
 }
 
 /** Query that pins agent and profile calls to one line group. Empty on a single-number account. */

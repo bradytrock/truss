@@ -5,6 +5,7 @@ import {
   ZEROSETTLE_BASE,
   cassioAgentBody,
   cassioLineQuery,
+  cassioMessagesPath,
   parseCassioLine,
   resolveCassioLine,
   zerosettleFailure,
@@ -241,8 +242,7 @@ export async function sendCassioEstimateUpdate(input: { staffId: string; to: str
 }
 
 export async function zerosettleMessages(token: string, lineId: string) {
-  const query = lineId ? `?line_id=${encodeURIComponent(lineId)}` : "";
-  const { response, payload } = await zerosettleFetch(token, `/api/imessage/messages${query}`);
+  const { response, payload } = await zerosettleFetch(token, cassioMessagesPath({ lineId }));
   if (!response.ok) return [];
   return payload;
 }
@@ -263,10 +263,7 @@ export async function zerosettleGroups(token: string, lineId: string) {
 }
 
 export async function zerosettleGroupMessages(token: string, chatId: string) {
-  const { response, payload } = await zerosettleFetch(
-    token,
-    `/api/imessage/messages?chat_id=${encodeURIComponent(chatId)}`,
-  );
+  const { response, payload } = await zerosettleFetch(token, cassioMessagesPath({ chatId }));
   if (!response.ok) return null;
   return payload;
 }

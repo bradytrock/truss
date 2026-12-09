@@ -13,7 +13,8 @@ export type CassioMessage = {
   ts: number;
 };
 
-const YES = /^(yes|yep|yeah|confirm|confirmed|save|save it|do it)[.!]?$/i;
+const YES =
+  /^(?:yes|yep|yeah|yup|ok|okay|sure|confirm|confirmed|save|save it|do it|go ahead|please do)(?:[, ]+(?:please|save(?: it)?|do it|go ahead|confirm(?:ed)?))*[.!\s]*$/i;
 const MONEY =
   /\$\s?\d|\b(?:contract value|balance due|invoice total|amount due|gross margin|net profit|dollar amount)\b/i;
 
@@ -29,7 +30,10 @@ export function isOwnerHandle(handle: string, ownerPhones: string[]) {
 }
 
 export function isCassioYes(text: string) {
-  return YES.test(text.trim());
+  const cleaned = text.trim().replace(/\s+/g, " ");
+  if (!cleaned || cleaned.length > 48) return false;
+  if (/\b(?:but|instead|except|don't|dont|wait|change|actually|no)\b/i.test(cleaned)) return false;
+  return YES.test(cleaned);
 }
 
 export function textHasFinancials(text: string) {

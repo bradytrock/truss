@@ -90,7 +90,12 @@ assert.equal(guardToolText("seeds", "Balance due $1,200"), CASSIO_SILENCE);
 assert.equal(guardToolText("owner_dm", "Bryce Jones opened estimate 1042"), "Bryce Jones opened estimate 1042");
 
 assert.equal(isCassioYes("YES"), true);
+assert.equal(isCassioYes("Yes"), true);
+assert.equal(isCassioYes("Yes save it"), true);
+assert.equal(isCassioYes("yes, save it"), true);
+assert.equal(isCassioYes("go ahead"), true);
 assert.equal(isCassioYes("yes send the total"), false);
+assert.equal(isCassioYes("Yes save it but use 972"), false);
 assert.equal(textHasFinancials("contract value is high"), true);
 assert.equal(publicSeedLine("Lead update: Bryce Jones · Estimating · 12 Oak"), "Lead update: Bryce Jones · Estimating · 12 Oak");
 assert.equal(publicSeedLine("Lead update: Bryce · $8400"), "");

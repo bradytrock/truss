@@ -103,7 +103,12 @@ export async function POST(request: Request) {
       includeMoney,
       rpc: async (fn, fnArgs) => {
         const { data, error } = await db.rpc(fn, fnArgs);
-        if (error) return { ok: false, error: "The book lookup is not available yet." };
+        if (error) {
+          if (fn === "cassio_action_commit" || fn === "cassio_action_remember") {
+            return { ok: false, error: "That was not saved. Do not ask for another yes." };
+          }
+          return { ok: false, error: "The book lookup is not available yet." };
+        }
         return data;
       },
       sendSeed: async (line) => sendCassioSeedLine({ apiToken, chatId: seedChatId, lineId, text: line }),

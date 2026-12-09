@@ -4,6 +4,7 @@ import {
   cassioAgentBody,
   cassioBookUrl,
   cassioLineQuery,
+  cassioMessagesPath,
   cassioTimezone,
   looksLikeZerosettleToken,
   parseCassioLine,
@@ -93,6 +94,12 @@ assert.match(body.business_context, /estimate_activity/);
 assert.match(body.business_context, /recent_updates/);
 assert.doesNotMatch(body.business_context, /did not give you a fact/);
 assert.doesNotMatch(body.business_context, /photon/i);
+assert.match(body.business_context, /yes save it/);
+assert.match(body.business_context, /Do not tell them the reply has to be only the word YES/);
+assert.doesNotMatch(body.business_context, /A YES with extra words does not/);
+assert.match(cassioMessagesPath({ lineId: "ln_1" }), /before_id=9223372036854775807/);
+assert.match(cassioMessagesPath({ lineId: "ln_1" }), /line_id=ln_1/);
+assert.match(cassioMessagesPath({ chatId: "iMessage;+;chat1" }), /chat_id=/);
 assert.equal(cassioBookUrl("http://localhost:3847"), "");
 assert.equal(cassioBookUrl("https://localhost:3847"), "");
 assert.equal(cassioBookUrl("https://truss.example"), "https://truss.example/api/cassio/mcp");

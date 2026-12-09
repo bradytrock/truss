@@ -170,6 +170,23 @@ const lead = await runCassioAction({
 assert.match(lead, /Reply YES/);
 assert.match(lead, /Bryce Jones/);
 
+const saved = await runCassioAction({
+  name: "create_lead",
+  args: { firstName: "Brady", lastName: "Jones", phone: "1231231208", source: "past_client" },
+  token: "token",
+  audience: "owner_dm",
+  latestText: "Yes save it",
+  seedChatId: "",
+  rpc: async (name, args) => {
+    assert.equal(name, "cassio_action_commit");
+    assert.equal(args.p_kind, "lead");
+    return { ok: true, kind: "lead", summary: "Opened lead BJ120826-B for Brady Jones." };
+  },
+  sendSeed: async () => false,
+  readBook: async () => "unused",
+});
+assert.match(saved, /Saved\. Opened lead BJ120826-B/);
+
 const lookedUp = await runCassioAction({
   name: "get_job",
   args: { job: "Jones" },

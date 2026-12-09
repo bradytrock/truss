@@ -33,11 +33,11 @@ Each person connects their own ZeroSettle number. ZeroSettle hosts Cassio on tha
 - Opens from the last 14 days when you ask what is new.
 - Cassio does not text a proposal, an invoice, or a payment to a homeowner. Those still go out from the office line.
 
-Book questions are answered in a private text when the sending phone matches a profile, and in the one Seeds group you verify when that sender's phone matches a profile. In any other group, or if Truss cannot match the phone to a profile, Cassio is told to stay silent and the tools return no facts. Dollar amounts stay out of the Seeds group, and out of a private text with business development. A note or an appointment is saved from the private text, after a reply that is only YES.
+Book questions are answered in a private text when the sending phone matches a profile, and in the one Seeds group you verify when that sender's phone matches a profile. In any other group, or if Truss cannot match the phone to a profile, Cassio is told to stay silent and the tools return no facts. Dollar amounts stay out of the Seeds group, and out of a private text with business development. A note or an appointment is saved from the private text after a short yes, such as yes or yes save it.
 
 ## Run the book from the text
 
-In the private text, Cassio can look up the book and, after a reply that is only YES, save the change.
+In the private text, Cassio can look up the book and, after a short yes, save the change.
 
 - Search a person, job, estimate, or invoice, and ask what is on the schedule today or tomorrow.
 - Open a lead. Give a first and last name, a phone or email, and how they found the company.
@@ -58,7 +58,7 @@ Company estimate templates have to exist first. A line measured in squares uses 
 
 ## Communications and appointments
 
-In that private text, ask Cassio to log a note, call, or text. It saves that on the person's open job, or on the contact only when there is no open job. Ask it to book an appointment on a job the same way. It repeats the change and waits for a reply that is only YES. Then it saves. A YES with extra words does not save.
+In that private text, ask Cassio to log a note, call, or text. It saves that on the person's open job, or on the contact only when there is no open job. Ask it to book an appointment on a job the same way. It repeats the change and waits for a short yes, including yes save it. Then it saves.
 
 ## Seeds group
 
