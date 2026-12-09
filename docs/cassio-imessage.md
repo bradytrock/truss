@@ -12,6 +12,7 @@ Each person connects their own ZeroSettle number. ZeroSettle hosts Cassio on tha
    - `supabase/migrations/20261117210000_cassio_draft_estimate.sql`
    - `supabase/migrations/20261208220000_cassio_crm.sql`
    - `supabase/migrations/20261208233000_cassio_sender.sql`
+   - `supabase/migrations/20261209013000_cassio_lump_estimate.sql`
 2. Deploy this app so `/api/cassio/mcp` is on the public https site.
 3. On the host, set `SUPABASE_SERVICE_ROLE_KEY`. Lookups work without it. The text Cassio sends when a homeowner opens an estimate needs it.
 4. In ZeroSettle, the line is paid and the API token comes from that same account. Open [the ZeroSettle console](https://portal.zerosettle.io/imessage), mint an API token, and copy it. Do not paste it into chat or into source.
@@ -52,9 +53,11 @@ Mail, job photos, and Pay at Close records stay in the app. Press **Update Cassi
 
 ## Draft an estimate
 
-Text Cassio the job, such as `Estimate Jones`. Cassio reads the notes on that job and asks only for what is missing, usually the square count and which estimate template to use. After the answer, it saves a draft on the job for review. It does not send the proposal. The total is in the private text. The Seeds group can hear the estimate number and the lines, without the total.
+Text Cassio the job and a breakdown of the work with a lump-sum price, such as tear-off, new architectural shingles, flashing, and $18,500. Cassio saves a draft with those lines and that price. Line prices stay hidden. It does not send the proposal.
 
-Company estimate templates have to exist first. A line measured in squares uses the square count. Press **Update Cassio** so the draft tool is turned on, and run the draft SQL file above.
+Text Cassio the job, such as `Estimate Jones`, to build from a template instead. Cassio reads the notes on that job and asks only for what is missing, usually the square count and which estimate template to use. After the answer, it saves a draft on the job for review. The total is in the private text. The Seeds group can hear the estimate number and the lines, without the total.
+
+A lump-sum draft does not need a template. A template draft does, and a line measured in squares uses the square count. Press **Update Cassio** so the draft tool is turned on, and run the lump-sum SQL file above.
 
 ## Communications and appointments
 

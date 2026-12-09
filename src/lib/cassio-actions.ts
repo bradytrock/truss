@@ -21,6 +21,32 @@ function numberArg(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function estimateLines(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  const lines: { title: string; description: string; quantity: number; unit: string }[] = [];
+  for (const item of value) {
+    if (typeof item === "string") {
+      const title = item.trim();
+      if (title) lines.push({ title, description: "", quantity: 1, unit: "LS" });
+      continue;
+    }
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const title = text(row.title) || text(row.name);
+    const description = text(row.description);
+    const label = title || description;
+    if (!label) continue;
+    const quantity = typeof row.quantity === "number" && row.quantity > 0 ? row.quantity : 1;
+    lines.push({
+      title: title || description,
+      description: title && description && description !== title ? description : "",
+      quantity,
+      unit: text(row.unit) || "LS",
+    });
+  }
+  return lines.slice(0, 40);
+}
+
 const WRITE_KIND: Record<string, string> = {
   log_client_communication: "communication",
   schedule_job_appointment: "appointment",
@@ -133,6 +159,21 @@ export async function runCassioAction(input: {
 
   if (input.name === "draft_estimate") {
     const job = text(input.args.job) || text(input.args.query);
+    const lines = estimateLines(input.args.lines);
+    const lump = numberArg(input.args.lumpSum);
+    if (lines.length > 0 || lump !== null) {
+      if (!job) return "Name the job.";
+      if (!lines.length) return "Send the breakdown of what goes on the estimate.";
+      if (lump === null || lump <= 0) return "Send the lump-sum price.";
+      const found = await call("cassio_lump_estimate", {
+        p_token: input.token,
+        p_query: job,
+        p_lines: lines,
+        p_lump: lump,
+      });
+      const summary = formatDraftEstimate(found, includeMoney);
+      return show(includeMoney ? summary : redactFinancials(summary));
+    }
     const template = text(input.args.template);
     const squares = typeof input.args.squares === "number" ? input.args.squares : 0;
     if (!job || !template) return "Name the job and the estimate template.";

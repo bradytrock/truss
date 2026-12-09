@@ -136,6 +136,48 @@ const drafted = await runCassioAction({
 assert.match(drafted, /EST-1042/);
 assert.match(drafted, /\$12,400/);
 
+const lump = await runCassioAction({
+  name: "draft_estimate",
+  args: {
+    job: "Jones",
+    lumpSum: 18500,
+    lines: [
+      { title: "Tear off", description: "Haul debris" },
+      { title: "Architectural shingles", quantity: 28, unit: "SQ" },
+    ],
+  },
+  token: "token",
+  audience: "owner_dm",
+  latestText: "Jones: tear off, 28 SQ architectural, lump sum 18500",
+  seedChatId: "",
+  rpc: async (name, args) => {
+    assert.equal(name, "cassio_lump_estimate");
+    assert.equal(args.p_lump, 18500);
+    const lines = args.p_lines as { title: string; quantity: number; unit: string }[];
+    assert.equal(lines[0]?.title, "Tear off");
+    assert.equal(lines[1]?.quantity, 28);
+    assert.equal(lines[1]?.unit, "SQ");
+    return {
+      ok: true,
+      number: "EST-1043",
+      code: "BJ081926-A",
+      name: "Jones",
+      lines: [
+        { title: "Tear off", quantity: 1, unit: "LS" },
+        { title: "Architectural shingles", quantity: 28, unit: "SQ" },
+      ],
+      total: 18500,
+      lump: true,
+      status: "draft",
+    };
+  },
+  sendSeed: async () => false,
+  readBook: async () => "unused",
+});
+assert.match(lump, /EST-1043/);
+assert.match(lump, /Lump sum \$18,500/);
+assert.match(lump, /Line prices are hidden/);
+
 const draftedGroup = await runCassioAction({
   name: "draft_estimate",
   args: { job: "Jones", template: "Architectural", squares: 28 },

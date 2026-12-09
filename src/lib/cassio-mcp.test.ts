@@ -67,6 +67,22 @@ const draft = formatDraftEstimate(
 assert.match(draft, /EST-1042/);
 assert.match(draft, /\$12,400/);
 assert.match(draft, /not sent/);
+const lumpDraft = formatDraftEstimate(
+  {
+    ok: true,
+    number: "EST-1043",
+    code: "BJ081926-A",
+    name: "Jones",
+    lines: [{ title: "Tear off", quantity: 1, unit: "LS" }],
+    total: 18500,
+    lump: true,
+    status: "draft",
+  },
+  true,
+);
+assert.match(lumpDraft, /Lump sum \$18,500/);
+assert.match(lumpDraft, /Line prices are hidden/);
+assert.match(lumpDraft, /not sent/);
 const groupDraft = formatDraftEstimate(
   { ok: true, number: "EST-1042", code: "BJ081926-A", name: "Jones", lines: [], total: 12400, status: "draft" },
   false,

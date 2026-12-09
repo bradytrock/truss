@@ -130,15 +130,30 @@ export function cassioMcpTools() {
     {
       name: "draft_estimate",
       description:
-        "Save a draft estimate on a job from a company template. Call job_notes first and ask for a square count and a template when those are missing. Does not send the estimate. Pass squares as 0 to use the measured squares on the job.",
+        "Save a draft estimate on a job. Does not send it. For a texted breakdown, pass lines and lumpSum and do not ask for a template. For a template draft, call job_notes first and pass template and squares. Pass squares as 0 to use the measured squares on the job.",
       inputSchema: {
         type: "object",
         properties: {
           job: { type: "string", description: "Job code or person name." },
-          template: { type: "string", description: "Estimate template name." },
+          template: { type: "string", description: "Estimate template name. Omit when lines and lumpSum are set." },
           squares: { type: "number", description: "Roof squares. 0 uses the measure already on the job." },
+          lumpSum: { type: "number", description: "Lump-sum price in dollars. The customer price for this draft." },
+          lines: {
+            type: "array",
+            description: "Scope breakdown. One item per part of the work, in the order they sent it.",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                description: { type: "string" },
+                quantity: { type: "number" },
+                unit: { type: "string" },
+              },
+              required: ["title"],
+            },
+          },
         },
-        required: ["job", "template"],
+        required: ["job"],
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -451,14 +466,16 @@ export function formatDraftEstimate(payload: unknown, includeTotal: boolean) {
         .filter(Boolean)
     : [];
   const total = typeof row.total === "number" ? row.total : null;
+  const lump = row.lump === true;
   const money =
     includeTotal && total !== null
-      ? `Total $${Math.round(total).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.`
+      ? `${lump ? "Lump sum" : "Total"} $${Math.round(total).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.`
       : "";
   return [
     `Draft ${number} is on ${who || "the job"} for review.`,
     lines.length ? lines.join(", ") : "The template had no lines.",
     money,
+    lump ? "Line prices are hidden." : "",
     "It was not sent.",
   ]
     .filter(Boolean)

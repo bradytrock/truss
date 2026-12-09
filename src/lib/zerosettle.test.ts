@@ -86,6 +86,8 @@ assert.match(body.business_context, /private text/);
 assert.match(body.business_context, /verified Seeds group/);
 assert.match(body.business_context, /job_notes/);
 assert.match(body.business_context, /draft_estimate/);
+assert.match(body.business_context, /lump-sum price/);
+assert.match(body.business_context, /lumpSum/);
 assert.match(body.business_context, /do not send it/);
 assert.doesNotMatch(body.business_context, /\$\d/);
 assert.match(body.business_context, /search_book/);
@@ -161,6 +163,16 @@ assert.match(draftSql, /cassio_draft_estimate/);
 assert.match(draftSql, /'draft'/);
 assert.doesNotMatch(draftSql, /contract_value/);
 assert.doesNotMatch(draftSql, /photon/i);
+
+const lumpSql = readFileSync(
+  new URL("../../supabase/migrations/20261209013000_cassio_lump_estimate.sql", import.meta.url),
+  "utf8",
+);
+assert.match(lumpSql, /cassio_lump_estimate/);
+assert.match(lumpSql, /subtotal_override/);
+assert.match(lumpSql, /hide_line_prices/);
+assert.match(lumpSql, /'draft'/);
+assert.doesNotMatch(lumpSql, /photon/i);
 
 const crmSql = readFileSync(new URL("../../supabase/migrations/20261208220000_cassio_crm.sql", import.meta.url), "utf8");
 assert.match(crmSql, /cassio_crm_read/);
