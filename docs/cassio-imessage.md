@@ -10,6 +10,8 @@ Each person connects their own ZeroSettle number. ZeroSettle hosts Cassio on tha
    - `supabase/migrations/20261117190000_cassio_actions.sql`
    - `supabase/migrations/20261117200000_cassio_note_on_job.sql`
    - `supabase/migrations/20261117210000_cassio_draft_estimate.sql`
+   - `supabase/migrations/20261208220000_cassio_crm.sql`
+   - `supabase/migrations/20261208233000_cassio_sender.sql`
 2. Deploy this app so `/api/cassio/mcp` is on the public https site.
 3. On the host, set `SUPABASE_SERVICE_ROLE_KEY`. Lookups work without it. The text Cassio sends when a homeowner opens an estimate needs it.
 4. In ZeroSettle, the line is paid and the API token comes from that same account. Open [the ZeroSettle console](https://portal.zerosettle.io/imessage), mint an API token, and copy it. Do not paste it into chat or into source.
@@ -24,13 +26,29 @@ Each person connects their own ZeroSettle number. ZeroSettle hosts Cassio on tha
 
 ## What Cassio can see
 
-- Estimates on jobs you own, jobs where you are the project manager, and jobs you are assigned to.
-- Company admins and directors can see the company's estimates.
+- Cassio reads the phone number on the incoming text and matches it to the phone on a person's profile in this company. That person's role is the book Cassio uses.
+- A company admin, director, or accountant sees the company. A team lead or team admin sees their team. Business development sees the leads they sourced, without dollar amounts. Everyone else sees their own jobs. A locked profile cannot use the number.
+- The phone saved on the profile has to be the phone they text from.
 - For a match: estimate number and name, status, when it was sent, how many times it was opened, and the last open time.
 - Opens from the last 14 days when you ask what is new.
-- Cassio cannot send estimates, invoices, or payments from a text.
+- Cassio does not text a proposal, an invoice, or a payment to a homeowner. Those still go out from the office line.
 
-Book questions are answered in a private text from the phone on your profile, or the phone saved on the ZeroSettle line, and in the one Seeds group you verify. In any other group, or if Truss cannot tell who sent the text, Cassio is told to stay silent and the tools return no facts. Dollar amounts stay out of the Seeds group. A note or an appointment is saved from the private text, after a reply that is only YES.
+Book questions are answered in a private text when the sending phone matches a profile, and in the one Seeds group you verify when that sender's phone matches a profile. In any other group, or if Truss cannot match the phone to a profile, Cassio is told to stay silent and the tools return no facts. Dollar amounts stay out of the Seeds group, and out of a private text with business development. A note or an appointment is saved from the private text, after a reply that is only YES.
+
+## Run the book from the text
+
+In the private text, Cassio can look up the book and, after a reply that is only YES, save the change.
+
+- Search a person, job, estimate, or invoice, and ask what is on the schedule today or tomorrow.
+- Open a lead. Give a first and last name, a phone or email, and how they found the company.
+- Add or update a person.
+- Change a job's name, address, project manager, or description, and move it on the board.
+- Log a note, call, or text, and book an appointment.
+- Draft an estimate from a template. It is not sent.
+- Save a draft invoice. It is not sent.
+- Log a cost that has been incurred, a forecast that has not, or a payment.
+
+Mail, job photos, and Pay at Close records stay in the app. Press **Update Cassio** after this change so the new tools are turned on, and run the CRM SQL file above.
 
 ## Draft an estimate
 

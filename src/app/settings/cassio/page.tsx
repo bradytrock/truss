@@ -163,8 +163,8 @@ export default function CassioLineSettingsPage() {
           <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
             <li>Subscribe in the ZeroSettle console, then mint an API token there.</li>
             <li>Paste it here on the live site and press Connect. If it is already connected, leave the token blank and press Update {ASSISTANT_NAME}.</li>
-            <li>Text that number from your own phone. Ask whether a homeowner opened an estimate.</li>
-            <li>Book questions are answered in that private text and in the verified Seeds group. Any other group stays quiet. Dollar amounts stay in the private text.</li>
+            <li>Text that number from the phone on your profile. Cassio matches that number to the profile and uses the book for that seat. Ask about a job, open a lead, move a card, or log a cost. Reply YES when it repeats the change.</li>
+            <li>Book questions are answered in that private text and in the verified Seeds group, for the person whose phone matches a profile. Changes are saved only from that private text. Any other group, or a phone that is not on a profile, stays quiet. Dollar amounts stay in the private text, and off a business development seat.</li>
           </ol>
         </div>
 
@@ -182,7 +182,7 @@ export default function CassioLineSettingsPage() {
             </p>
             <p className="text-muted-foreground">
               {info.bookReady
-                ? `In a private text from your phone, this number can look up estimate opens, draft an estimate for you to review, log a communication, and book an appointment after you reply YES. Dollar amounts stay in that private text.`
+                ? `In a private text, this number matches the sender's phone to their profile and uses that person's book. It can look up the book, draft an estimate, log a communication, and book an appointment after they reply YES.`
                 : `Press Update ${ASSISTANT_NAME} on the live site so this number can look up your book.`}
             </p>
             {info.sharesSender ? (

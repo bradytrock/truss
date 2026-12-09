@@ -17,6 +17,14 @@ export const CASSIO_WRITE_TOOLS = [
   "schedule_job_appointment",
   "share_lead_status",
   "draft_estimate",
+  "create_lead",
+  "save_contact",
+  "update_job",
+  "move_job",
+  "create_invoice",
+  "log_expense",
+  "log_forecasted_expense",
+  "log_payment",
 ];
 
 export type HostedCassioLine = {

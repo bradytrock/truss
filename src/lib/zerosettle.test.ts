@@ -78,14 +78,17 @@ assert.equal(body.goal_enabled, false);
 assert.deepEqual(body.triggers, []);
 assert.match(body.business_context, /Maya Chen/);
 assert.match(body.business_context, /Northline/);
-assert.match(body.business_context, /cannot send estimates, invoices, or payments/);
+assert.match(body.business_context, /do not text a homeowner a proposal, an invoice, or a payment/i);
 assert.match(body.business_context, /Stay silent/);
+assert.match(body.business_context, /phone on a person's profile/);
 assert.match(body.business_context, /private text/);
 assert.match(body.business_context, /verified Seeds group/);
 assert.match(body.business_context, /job_notes/);
 assert.match(body.business_context, /draft_estimate/);
 assert.match(body.business_context, /do not send it/);
 assert.doesNotMatch(body.business_context, /\$\d/);
+assert.match(body.business_context, /search_book/);
+assert.match(body.business_context, /create_lead/);
 assert.match(body.business_context, /estimate_activity/);
 assert.match(body.business_context, /recent_updates/);
 assert.doesNotMatch(body.business_context, /did not give you a fact/);
@@ -151,6 +154,12 @@ assert.match(draftSql, /cassio_draft_estimate/);
 assert.match(draftSql, /'draft'/);
 assert.doesNotMatch(draftSql, /contract_value/);
 assert.doesNotMatch(draftSql, /photon/i);
+
+const crmSql = readFileSync(new URL("../../supabase/migrations/20261208220000_cassio_crm.sql", import.meta.url), "utf8");
+assert.match(crmSql, /cassio_crm_read/);
+assert.match(crmSql, /cassio_crm_apply/);
+assert.match(crmSql, /'lead', 'contact', 'job', 'move', 'invoice', 'expense', 'forecast', 'payment'/);
+assert.doesNotMatch(crmSql, /photon/i);
 
 for (const file of [
   "./zerosettle.ts",
