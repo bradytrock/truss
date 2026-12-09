@@ -68,6 +68,7 @@ const GROUPS: NavGroup[] = [
     label: "Company",
     items: [
       { href: "/settings", label: "Company profile", icon: Building2, admin: true, accounting: false, automations: false },
+      { href: "/settings/permits", label: "Permit notifications", icon: FileText, admin: true, accounting: false, automations: false },
       { href: "/settings/locations", label: "Locations & reviews", icon: MapPin, admin: true, accounting: false, automations: false },
     ],
   },
@@ -122,6 +123,7 @@ const CRUMBS: Array<[string, string]> = [
   ["/settings/people/voice", "Phone & texting"],
   ["/settings/people", "People"],
   ["/settings/locations", "Locations & reviews"],
+  ["/settings/permits", "Permit notifications"],
   ["/settings/phone", "Phone & texting"],
   ["/settings/calling", "Phone & texting"],
   ["/settings/photon", "Phone & texting"],
