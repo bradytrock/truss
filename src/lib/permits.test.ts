@@ -10,8 +10,18 @@ import {
   isExpiringSoon,
   isInternalPermitMailbox,
   jobCloseoutBlock,
+  PERMIT_TYPE_LABELS,
+  activePermitNeededByPreset,
+  defaultPermitNeededBy,
+  formatPermitNeededBy,
   jurisdictionFromAddress,
   nextExpirationReminder,
+  openPermitCount,
+  permitAssigneeCaption,
+  permitJurisdictionSuggestion,
+  permitPacketFiles,
+  permitRequestSummary,
+  permitThisWeekDay,
   nextInactivityReminder,
   nextPermitNumber,
   normalizePermitNotificationSettings,
@@ -461,6 +471,58 @@ const noFee = planStatusDeliveries({
   actorName: "Casey",
 });
 assert.equal(noFee.some((delivery) => delivery.kind === "fee_due"), false);
+
+assert.equal(PERMIT_TYPE_LABELS.new_construction, "Decking / structural");
+assert.equal(PERMIT_TYPE_LABELS.reroof, "Reroof");
+
+assert.equal(
+  permitJurisdictionSuggestion({ city: "Trinidad", state: "TX", location: "410 Shady Oaks Ln, Trinidad, TX" }),
+  "City of Trinidad, TX",
+);
+assert.equal(permitJurisdictionSuggestion({ city: "", state: "", location: "100 Main St, Frisco, TX 75034" }), "Frisco, TX");
+
+assert.equal(permitThisWeekDay("2026-12-09"), "2026-12-11");
+assert.equal(permitThisWeekDay("2026-12-11"), "2026-12-11");
+assert.equal(permitThisWeekDay("2026-12-12"), "2026-12-18");
+assert.equal(permitThisWeekDay("2026-12-13"), "2026-12-18");
+assert.equal(defaultPermitNeededBy("2026-12-14T08:00:00"), "2026-12-14");
+assert.equal(defaultPermitNeededBy(""), "");
+assert.equal(formatPermitNeededBy("2026-12-14"), "Mon, Dec 14");
+assert.equal(activePermitNeededByPreset("2026-12-14", "2026-12-09", "2026-12-14"), "before_build");
+assert.equal(activePermitNeededByPreset("2026-12-11", "2026-12-09", "2026-12-14"), "this_week");
+assert.equal(activePermitNeededByPreset("2026-12-09", "2026-12-09", "2026-12-14"), "asap");
+assert.equal(activePermitNeededByPreset("2026-12-09", "2026-12-09", "2026-12-09"), "before_build");
+assert.equal(activePermitNeededByPreset("2026-12-20", "2026-12-09", "2026-12-14"), null);
+
+assert.equal(
+  permitRequestSummary("Hailey Overby", 2),
+  "Goes to the permits queue as Requested, assigned to Hailey Overby. 2 files attached.",
+);
+assert.equal(permitRequestSummary("Hailey Overby", 1), "Goes to the permits queue as Requested, assigned to Hailey Overby. 1 file attached.");
+assert.equal(permitRequestSummary("", 0), "Goes to the permits queue as Requested, unassigned. No files attached.");
+assert.equal(permitAssigneeCaption({ office: true, title: "Controller", openCount: 2, roleLabel: "Accounting" }), "Office · 2 open");
+assert.equal(permitAssigneeCaption({ office: false, title: "Production", openCount: 4, roleLabel: "Project manager" }), "Production");
+assert.equal(openPermitCount([{ assigneeStaffId: "hailey", status: "requested" }, { assigneeStaffId: "hailey", status: "closed" }, { assigneeStaffId: "kyle", status: "issued" }], "hailey"), 1);
+
+const packet = permitPacketFiles({
+  signedContractFileIds: ["contract"],
+  measurementFileIds: ["measure"],
+  files: [
+    { id: "photo", name: "front.jpg", mimeType: "image/jpeg", path: "jobs/front.jpg", url: "" },
+    { id: "wind", name: "Windstorm product approval.pdf", mimeType: "application/pdf", path: "jobs/wind.pdf", url: "https://files/wind" },
+    { id: "measure", name: "EagleView.pdf", mimeType: "application/pdf", path: "jobs/ev.pdf", url: "https://files/ev" },
+    { id: "contract", name: "Dana Whitfield signed.pdf", mimeType: "application/pdf", path: "jobs/contract.pdf", url: "https://files/contract" },
+    { id: "skip", name: "notes.txt", mimeType: "text/plain", path: "../secret", url: "" },
+  ],
+});
+assert.deepEqual(
+  packet.map((file) => ({ id: file.id, label: file.label, checked: file.checked })),
+  [
+    { id: "contract", label: "Signed contract", checked: true },
+    { id: "measure", label: "Roof measurement report", checked: true },
+    { id: "wind", label: "Windstorm / product approval sheet", checked: false },
+  ],
+);
 
 for (const relative of ["permits-server.ts", "permits-send.ts", "../app/api/permits/route.ts", "../app/api/cron/permits/route.ts"]) {
   const text = readFileSync(new URL(`./${relative}`, import.meta.url), "utf8");
