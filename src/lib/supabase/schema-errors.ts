@@ -327,7 +327,7 @@ export function missingJobPayAtCloseMessage() {
   return `Saved in this browser. Run ${JOB_PAY_AT_CLOSE_SQL}, then ${JOB_PAY_AT_CLOSE_HOMEOWNER_SQL}, in the SQL editor so the pay-at-close file stays on the job.`;
 }
 
-export const JOB_LIENS_SQL = "supabase/migrations/20261209180000_job_liens.sql";
+export const JOB_LIENS_SQL = "supabase/migrations/20261209190000_job_liens.sql";
 
 export function isMissingJobLiens(error: { message?: string; code?: string } | null | undefined) {
   if (!error) return false;
