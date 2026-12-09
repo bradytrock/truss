@@ -340,10 +340,23 @@ const resent = newCommissionCloseout({
   },
 });
 assert.equal(resent.status, "submitted");
-assert.deepEqual(resent.ventPhotoIds, ["p1"]);
+assert.deepEqual(resent.ventPhotoIds, ["other"]);
 assert.equal(resent.ventNote, "");
-assert.equal(resent.ventCompliant, true);
+assert.equal(resent.ventCompliant, false);
 assert.equal(resent.notes, "again");
+const kept = newCommissionCloseout({
+  id: "new",
+  jobId: "job_1",
+  submittedBy: "staff_1",
+  submittedByName: "Ada",
+  expenses: [],
+  now: "2026-10-03T00:00:00.000Z",
+  notes: "again",
+  previous: { ...resent, ventPhotoIds: ["p1"], ventNote: "", ventCompliant: true },
+});
+assert.deepEqual(kept.ventPhotoIds, ["p1"]);
+assert.equal(kept.ventNote, "");
+assert.equal(kept.ventCompliant, true);
 
 const differed = compareJobExpenses(
   [

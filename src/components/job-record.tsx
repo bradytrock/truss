@@ -39,6 +39,7 @@ import { JobPhotosPanel } from "@/components/job-photos-panel";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { JobFinancials } from "@/components/job-financials";
 import { JobCloseout } from "@/components/job-closeout";
+import { CloseoutSubmitForm } from "@/components/closeout-submit-form";
 import { JobInsurancePanel } from "@/components/job-insurance-panel";
 import { JobLiensPanel } from "@/components/job-liens-panel";
 import { JobPermits, RequestPermitDialog } from "@/components/job-permits";
@@ -134,8 +135,7 @@ import { PhotoChecklistBadge } from "@/components/photo-checklist-view";
 import { useJobPhotoChecklist } from "@/components/job-photo-checklist";
 import { confirmWorkColumnMove } from "@/lib/photo-checklist-client";
 import { photoChecklistDetail } from "@/lib/photo-checklist";
-import { CloseoutVentDialog } from "@/components/closeout-vents";
-import { canSubmitProjectCloseout, closeoutHasVentRecord } from "@/lib/commission-closeout";
+import { canSubmitProjectCloseout } from "@/lib/commission-closeout";
 import {
   canCreateEstimates,
   canCreatePages,
@@ -485,10 +485,8 @@ export function JobRecord({
   const [codeOpen, setCodeOpen] = useState(false);
   const [codeDraft, setCodeDraft] = useState(job.code);
   const [reviewBusy, setReviewBusy] = useState(false);
-  const [closeoutBusy, setCloseoutBusy] = useState(false);
   const [permitRequestOpen, setPermitRequestOpen] = useState(false);
-  const [ventOpen, setVentOpen] = useState(false);
-  const [ventSession, setVentSession] = useState(0);
+  const [closeoutFormOpen, setCloseoutFormOpen] = useState(false);
 
   const canTrash = canDeleteJobs(crm.viewer) && !crm.impersonatedStaff;
   const deleted = isDeletedJob(job);
@@ -834,6 +832,27 @@ export function JobRecord({
     }
   }
 
+  function openCloseoutForm() {
+    if (!expanded) onToggleExpand?.();
+    setCloseoutFormOpen(true);
+  }
+
+  if (closeoutFormOpen) {
+    return (
+      <div className={cn("flex h-full min-h-0 flex-col", className)}>
+        <CloseoutSubmitForm
+          job={job}
+          onCancel={() => setCloseoutFormOpen(false)}
+          onClose={onClose}
+          onSubmitted={() => {
+            setCloseoutFormOpen(false);
+            setJobTab("closeout");
+          }}
+        />
+      </div>
+    );
+  }
+
   const newMenu = !deleted ? (
     <JobNewMenu
       pending={estimatePending || materialPending}
@@ -1055,21 +1074,7 @@ export function JobRecord({
                 variant="outline"
                 size="sm"
                 className="rounded-lg bg-card"
-                disabled={closeoutBusy}
-                onClick={() => {
-                  if (closeout && closeoutHasVentRecord(closeout)) {
-                    setCloseoutBusy(true);
-                    void crm
-                      .submitCommissionCloseout(job.id)
-                      .then((saved) => {
-                        if (saved) setJobTab("closeout");
-                      })
-                      .finally(() => setCloseoutBusy(false));
-                    return;
-                  }
-                  setVentSession((value) => value + 1);
-                  setVentOpen(true);
-                }}
+                onClick={openCloseoutForm}
               >
                 <Send data-icon="inline-start" />
                 {closeout?.status === "returned" ? "Send again for closeout" : "Send for closeout"}
@@ -1975,7 +1980,7 @@ export function JobRecord({
 
         {showCloseout ? (
           <TabsContent value="closeout" className="mt-0">
-            <JobCloseout job={job} />
+            <JobCloseout job={job} onSendAgain={canSendCloseout ? openCloseoutForm : undefined} />
           </TabsContent>
         ) : null}
 
@@ -2067,24 +2072,6 @@ export function JobRecord({
         job={job}
         open={permitRequestOpen}
         onOpenChange={setPermitRequestOpen}
-      />
-      <CloseoutVentDialog
-        key={ventSession}
-        jobId={job.id}
-        open={ventOpen}
-        busy={closeoutBusy}
-        onOpenChange={setVentOpen}
-        onSubmit={(vents) => {
-          setCloseoutBusy(true);
-          void crm
-            .submitCommissionCloseout(job.id, "", vents)
-            .then((saved) => {
-              if (!saved) return;
-              setVentOpen(false);
-              setJobTab("closeout");
-            })
-            .finally(() => setCloseoutBusy(false));
-        }}
       />
       <AddPhotoDialog open={photoOpen} onOpenChange={setPhotoOpen} jobId={job.id} />
       <PhotoViewer

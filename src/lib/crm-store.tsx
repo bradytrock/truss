@@ -11313,9 +11313,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         );
         return null;
       }
-      const keepVents = closeoutHasVentRecord(previous);
-      if (!keepVents) {
-        const ventBlock = ventSubmitBlock(vents ?? { photoIds: [], note: "" });
+      if (vents) {
+        const ventBlock = ventSubmitBlock(vents);
+        if (ventBlock) {
+          toast.error(ventBlock);
+          return null;
+        }
+      } else if (!closeoutHasVentRecord(previous)) {
+        const ventBlock = ventSubmitBlock({ photoIds: [], note: "" });
         if (ventBlock) {
           toast.error(ventBlock);
           return null;

@@ -1,10 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CloseoutVentDialog, CloseoutVentRecord } from "@/components/closeout-vents";
+import { CloseoutVentRecord } from "@/components/closeout-vents";
 import { CommissionSheetView } from "@/components/commission-sheet";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { useCrm } from "@/lib/crm-store";
 import {
   buildCommissionSheet,
@@ -13,21 +12,17 @@ import {
   closeoutHasVentRecord,
   closeoutIsFinal,
   finalCloseoutLines,
-  type VentCloseoutInput,
 } from "@/lib/commission-closeout";
 import { isBusinessDevelopment } from "@/lib/bd";
 import { expensesForJob, forecastedExpensesForJob, paymentsForJob } from "@/lib/job-financials";
 import { isDeletedJob } from "@/lib/job-record";
 import type { Job } from "@/lib/types";
 
-export function JobCloseout({ job }: { job: Job }) {
+export function JobCloseout({ job, onSendAgain }: { job: Job; onSendAgain?: () => void }) {
   const crm = useCrm();
   const actor = crm.effectiveStaff;
   const closeout = (crm.commissionCloseouts ?? []).find((item) => item.jobId === job.id) ?? null;
-  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [ventOpen, setVentOpen] = useState(false);
-  const [ventSession, setVentSession] = useState(0);
   const client = job.clientId ? crm.clients.find((item) => item.id === job.clientId) : null;
   const contact = job.primaryContactId ? crm.contacts.find((item) => item.id === job.primaryContactId) : null;
   const opportunity = job.opportunityId ? crm.opportunities.find((item) => item.id === job.opportunityId) : null;
@@ -93,23 +88,6 @@ export function JobCloseout({ job }: { job: Job }) {
         })
       : false;
 
-  async function submit(vents?: VentCloseoutInput) {
-    if (!vents && !closeoutHasVentRecord(closeout)) {
-      setVentSession((value) => value + 1);
-      setVentOpen(true);
-      return;
-    }
-    setBusy(true);
-    try {
-      const saved = await crm.submitCommissionCloseout(job.id, note, vents);
-      if (!saved) return;
-      setNote("");
-      setVentOpen(false);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function markPayout() {
     if (!closeout) return;
     setBusy(true);
@@ -124,18 +102,10 @@ export function JobCloseout({ job }: { job: Job }) {
 
   return (
     <section className="space-y-3 rounded-md border p-3">
-      {canSubmit && closeout.status === "returned" ? (
-        <div className="space-y-2">
-          <Textarea
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder="Note for accounting"
-            aria-label="Note for accounting"
-          />
-          <Button type="button" disabled={busy} onClick={() => void submit()}>
-            Send again for closeout
-          </Button>
-        </div>
+      {canSubmit && closeout.status === "returned" && onSendAgain ? (
+        <Button type="button" onClick={onSendAgain}>
+          Send again for closeout
+        </Button>
       ) : null}
       <CommissionSheetView
         sheet={sheet}
@@ -174,14 +144,6 @@ export function JobCloseout({ job }: { job: Job }) {
         </p>
       ) : null}
       {closeoutHasVentRecord(closeout) ? <CloseoutVentRecord closeout={closeout} photos={crm.photos} /> : null}
-      <CloseoutVentDialog
-        key={ventSession}
-        jobId={job.id}
-        open={ventOpen}
-        busy={busy}
-        onOpenChange={setVentOpen}
-        onSubmit={(vents) => void submit(vents)}
-      />
     </section>
   );
 }

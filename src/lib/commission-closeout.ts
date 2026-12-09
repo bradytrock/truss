@@ -924,8 +924,18 @@ export function newCommissionCloseout(input: {
   previous?: CommissionCloseout | null;
 }): CommissionCloseout {
   const previous = input.previous;
-  const keepVents = closeoutHasVentRecord(previous);
-  const vents = keepVents ? null : normalizeVentCloseout(input.vents ?? { photoIds: [], note: "" });
+  const explicitVents = input.vents != null;
+  const vents = explicitVents
+    ? normalizeVentCloseout(input.vents ?? { photoIds: [], note: "" })
+    : closeoutHasVentRecord(previous)
+      ? { photoIds: previous?.ventPhotoIds ?? [], note: previous?.ventNote ?? "" }
+      : { photoIds: [] as string[], note: "" };
+  const previousIds = previous?.ventPhotoIds ?? [];
+  const sameVents =
+    Boolean(previous) &&
+    vents.photoIds.length === previousIds.length &&
+    vents.photoIds.every((id, index) => id === previousIds[index]) &&
+    vents.note.trim() === (previous?.ventNote ?? "").trim();
   return {
     id: previous?.id || input.id,
     jobId: input.jobId,
@@ -947,9 +957,9 @@ export function newCommissionCloseout(input: {
     varianceAck: false,
     notes: input.notes.trim(),
     expenseAdjustments: previous?.expenseAdjustments ?? [],
-    ventPhotoIds: keepVents ? previous!.ventPhotoIds : vents!.photoIds,
-    ventNote: keepVents ? previous!.ventNote : vents!.note,
-    ventCompliant: keepVents ? previous!.ventCompliant : false,
+    ventPhotoIds: vents.photoIds,
+    ventNote: vents.note,
+    ventCompliant: sameVents ? Boolean(previous?.ventCompliant) : false,
     updatedAt: input.now,
   };
 }
