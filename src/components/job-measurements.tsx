@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
+import { RoofDiagramViewer } from "@/components/roof-diagram-viewer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCrm } from "@/lib/crm-store";
@@ -30,7 +31,6 @@ import {
   type DerivedRoof,
   type DiagramEdgeKind,
   type MeasurementSource,
-  type RoofDiagram,
 } from "@/lib/solar-roof";
 import type { MeasuredStructure } from "@/lib/solar-structures";
 import { cn } from "@/lib/utils";
@@ -425,13 +425,23 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
         <>
           <div className="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
             <div>
-              <RoofFigure
+              <RoofDiagramViewer
                 imageUrl={roofImageSrc(selected.imageUrl)}
                 diagram={roof.diagram}
                 hideLabels={hideLabels}
                 imageryDate={roof.imageryDate}
                 predatesLabel={predatesStart ? startDate : predatesLoss ? lossDate : ""}
                 predatesKind={predatesStart ? "job start" : "date of loss"}
+                structures={(selected.structures ?? []).map((item) => ({
+                  id: item.id,
+                  name: item.name,
+                  included: item.included !== false,
+                  isMain: item.isMain,
+                  roofFound: item.roofFound,
+                  squares: item.approxSquares,
+                  imageUrl: item.imageUrl ? roofImageSrc(item.imageUrl) : "",
+                  diagram: item.roof?.diagram ?? null,
+                }))}
                 onToggleLabels={() => setHideLabels((value) => !value)}
               />
             </div>
@@ -644,126 +654,6 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
   );
 }
 
-function RoofFigure({
-  imageUrl,
-  diagram,
-  hideLabels,
-  imageryDate,
-  predatesLabel,
-  predatesKind,
-  onToggleLabels,
-}: {
-  imageUrl: string;
-  diagram: RoofDiagram;
-  hideLabels: boolean;
-  imageryDate: string | null;
-  predatesLabel: string;
-  predatesKind: string;
-  onToggleLabels: () => void;
-}) {
-  const width = diagram.width || 640;
-  const height = diagram.height || 400;
-  const rises = diagram.planes.map((plane) => plane.pitchRise);
-  const maxRise = Math.max(1, ...rises, 1);
-  const labeled = diagram.edges
-    .filter((edge) => edge.feet >= 8 && edge.points.length >= 2)
-    .sort((a, b) => b.feet - a.feet)
-    .slice(0, 14);
-  const font = Math.max(12, width / 46);
-  const [failedUrl, setFailedUrl] = useState("");
-  const imageFailed = Boolean(imageUrl) && failedUrl === imageUrl;
-  return (
-    <div>
-      <div
-        className="relative overflow-hidden rounded-xl bg-[#1c3a2a]"
-        style={{ aspectRatio: `${width} / ${height}` }}
-      >
-        {imageUrl && !imageFailed ? (
-          // The aerial is the measurement background. Next/Image would require remote patterns for every storage host.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={imageUrl}
-            alt="Satellite view of the roof"
-            className="absolute inset-0 h-full w-full object-cover text-transparent"
-            onError={() => setFailedUrl(imageUrl)}
-          />
-        ) : null}
-        {diagram.planes.length || diagram.edges.length ? (
-          <svg viewBox={`0 0 ${width} ${height}`} className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid meet">
-            {diagram.planes.map((plane) => (
-              <polygon
-                key={plane.id}
-                points={plane.points.map((point) => `${point.x},${point.y}`).join(" ")}
-                fill={`rgba(120, 53, 15, ${0.35 + (plane.pitchRise / maxRise) * 0.4})`}
-                stroke="none"
-              />
-            ))}
-            {diagram.edges.map((edge, index) => (
-              <polyline
-                key={`${edge.kind}-${index}`}
-                points={edge.points.map((point) => `${point.x},${point.y}`).join(" ")}
-                fill="none"
-                stroke={EDGE_COLOR[edge.kind]}
-                strokeWidth={Math.max(2, width / 180)}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            ))}
-            {hideLabels
-              ? null
-              : diagram.planes.map((plane) => {
-                  const center = centroid(plane.points);
-                  return (
-                    <Label key={`pitch-${plane.id}`} x={center.x} y={center.y} text={plane.pitch} font={font} />
-                  );
-                })}
-            {hideLabels
-              ? null
-              : labeled.map((edge, index) => {
-                  const center = midpoint(edge.points);
-                  return <Label key={`len-${index}`} x={center.x} y={center.y} text={`${Math.round(edge.feet)}'`} font={font} />;
-                })}
-          </svg>
-        ) : null}
-        <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-          {imageryDate ? <span className="rounded-full bg-neutral-950/80 px-2 py-1 text-[11px] font-medium text-white">Imagery {formatMeasureDate(imageryDate)}</span> : null}
-          {predatesLabel ? (
-            <span className="rounded-full bg-amber-200 px-2 py-1 text-[11px] font-medium text-amber-950">
-              Predates {formatMeasureDate(predatesLabel, false)} {predatesKind}
-            </span>
-          ) : null}
-        </div>
-        <button type="button" className="absolute top-3 right-3 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium shadow" onClick={onToggleLabels}>
-          {hideLabels ? "Show labels" : "Hide labels"}
-        </button>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-        {(["ridge", "hip", "valley", "eave", "rake"] as const).map((kind) => (
-          <span key={kind} className="inline-flex items-center gap-1">
-            <span className="size-2 rounded-full" style={{ background: EDGE_COLOR[kind] }} />
-            {kind[0]?.toUpperCase()}
-            {kind.slice(1)}
-          </span>
-        ))}
-        <span className="ml-auto">Facet shade = pitch</span>
-      </div>
-    </div>
-  );
-}
-
-function Label({ x, y, text, font }: { x: number; y: number; text: string; font: number }) {
-  const width = text.length * font * 0.62 + font * 0.8;
-  const height = font * 1.35;
-  return (
-    <g>
-      <rect x={x - width / 2} y={y - height / 2} width={width} height={height} rx={font * 0.28} fill="#111" />
-      <text x={x} y={y + font * 0.32} textAnchor="middle" fill="white" fontSize={font} fontWeight={600} fontFamily="ui-sans-serif, system-ui, sans-serif">
-        {text}
-      </text>
-    </g>
-  );
-}
-
 function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="rounded-xl border p-3">
@@ -790,19 +680,6 @@ function Field({ name, label, defaultValue }: { name: string; label: string; def
       <Input name={name} defaultValue={defaultValue} className="mt-1 h-8" />
     </label>
   );
-}
-
-function centroid(points: Array<{ x: number; y: number }>) {
-  if (!points.length) return { x: 0, y: 0 };
-  const sum = points.reduce((acc, point) => ({ x: acc.x + point.x, y: acc.y + point.y }), { x: 0, y: 0 });
-  return { x: sum.x / points.length, y: sum.y / points.length };
-}
-
-function midpoint(points: Array<{ x: number; y: number }>) {
-  const mid = points[Math.floor(points.length / 2)] ?? points[0];
-  const prev = points[Math.max(0, Math.floor(points.length / 2) - 1)] ?? mid;
-  if (!mid || !prev) return { x: 0, y: 0 };
-  return { x: (mid.x + prev.x) / 2, y: (mid.y + prev.y) / 2 };
 }
 
 function edgeFeet(roof: DerivedRoof, kind: DiagramEdgeKind | "drip") {
