@@ -46,6 +46,8 @@ import {
 } from "@/lib/work-board";
 import { canDeleteJobs, jobMatchesOwnerFilter } from "@/lib/visibility";
 import { dedupeJobsByOpportunity, isDeletedJob, jobRecordHref } from "@/lib/job-record";
+import { confirmWorkColumnMove } from "@/lib/photo-checklist-client";
+import { livePhotos } from "@/lib/photo-trash";
 import type { Estimate, EstimateLine, Job, Opportunity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -223,6 +225,14 @@ export function JobsBoard({
       return;
     }
     void (async () => {
+      const proceed = await confirmWorkColumnMove({
+        jobId: job.id,
+        column: overColumn,
+        companyId: crm.user.companyId,
+        trades: job.trades,
+        livePhotoIds: new Set(livePhotos(crm.photos, job.id).map((photo) => photo.id)),
+      });
+      if (!proceed) return;
       await crm.moveWork(job.id, overColumn);
       const label = WORK_COLUMN_LABELS[overColumn];
       toast.success(

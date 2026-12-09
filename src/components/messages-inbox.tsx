@@ -74,6 +74,8 @@ import { formatInboxTime, formatPhone, formatTime, initials } from "@/lib/format
 import { firstName, formatPhoneInput, looksLikePhone } from "@/lib/phone";
 import { mailHref } from "@/lib/job-emails";
 import { jobRecordHref } from "@/lib/job-record";
+import { confirmWorkColumnMove } from "@/lib/photo-checklist-client";
+import { livePhotos } from "@/lib/photo-trash";
 import { estimateTotals } from "@/lib/estimate-totals";
 import { uploadViaApi } from "@/lib/storage/client-upload";
 import { cn } from "@/lib/utils";
@@ -2209,7 +2211,17 @@ function JobContext({
                 const column = next.column;
                 if (!column) return;
                 setMoving(true);
-                void crm.moveWork(job.id, column).finally(() => setMoving(false));
+                void (async () => {
+                  const proceed = await confirmWorkColumnMove({
+                    jobId: job.id,
+                    column,
+                    companyId: crm.user.companyId,
+                    trades: job.trades,
+                    livePhotoIds: new Set(livePhotos(crm.photos, job.id).map((photo) => photo.id)),
+                  });
+                  if (!proceed) return;
+                  await crm.moveWork(job.id, column);
+                })().finally(() => setMoving(false));
               }}
             >
               {next.action}

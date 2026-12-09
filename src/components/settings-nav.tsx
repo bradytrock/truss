@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from
 import {
   Bell,
   Building2,
+  Camera,
   FileText,
   Folder,
   History,
@@ -102,6 +103,7 @@ const GROUPS: NavGroup[] = [
     items: [
       { href: "/settings/automations", label: "Automations", icon: Sparkles, admin: true, accounting: false, automations: true },
       { href: "/settings/files", label: "File directory", icon: Folder, admin: true, accounting: false, automations: false },
+      { href: "/settings/photo-checklists", label: "Photo checklists", icon: Camera, admin: true, accounting: false, automations: false },
       { href: "/settings/integrations", label: "Integrations", icon: Plug, admin: true, accounting: true, automations: false },
     ],
   },
@@ -131,6 +133,7 @@ const CRUMBS: Array<[string, string]> = [
   ["/settings/scope-rules", "Scope rules"],
   ["/settings/documents", "Documents & margin"],
   ["/settings/files", "File directory"],
+  ["/settings/photo-checklists", "Photo checklists"],
   ["/settings/integrations", "Integrations"],
   ["/settings/audit", "Audit trail"],
   ["/settings/cards", "Cards"],

@@ -2452,6 +2452,124 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["job_photos"]["Insert"]>;
         Relationships: [];
       };
+      photo_checklist_templates: {
+        Row: {
+          id: string;
+          company_id: string;
+          name: string;
+          description: string;
+          trade: string | null;
+          seed_key: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          name: string;
+          description?: string;
+          trade?: string | null;
+          seed_key?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["photo_checklist_templates"]["Insert"]>;
+        Relationships: [];
+      };
+      photo_checklist_template_items: {
+        Row: {
+          id: string;
+          company_id: string;
+          template_id: string;
+          name: string;
+          description: string;
+          required: boolean;
+          sort_order: number;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          template_id: string;
+          name: string;
+          description?: string;
+          required?: boolean;
+          sort_order?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["photo_checklist_template_items"]["Insert"]>;
+        Relationships: [];
+      };
+      job_photo_checklist_applications: {
+        Row: {
+          id: string;
+          company_id: string;
+          job_id: string;
+          template_id: string;
+          dismissed: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          job_id: string;
+          template_id: string;
+          dismissed?: boolean;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["job_photo_checklist_applications"]["Insert"]>;
+        Relationships: [];
+      };
+      job_photo_checklist_items: {
+        Row: {
+          id: string;
+          company_id: string;
+          job_id: string;
+          template_id: string | null;
+          template_item_id: string | null;
+          name: string;
+          description: string;
+          required: boolean;
+          sort_order: number;
+          na_reason: string;
+          na_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          job_id: string;
+          template_id?: string | null;
+          template_item_id?: string | null;
+          name: string;
+          description?: string;
+          required?: boolean;
+          sort_order?: number;
+          na_reason?: string;
+          na_at?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["job_photo_checklist_items"]["Insert"]>;
+        Relationships: [];
+      };
+      job_photo_checklist_links: {
+        Row: {
+          id: string;
+          company_id: string;
+          job_id: string;
+          item_id: string;
+          photo_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          job_id: string;
+          item_id: string;
+          photo_id: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["job_photo_checklist_links"]["Insert"]>;
+        Relationships: [];
+      };
       photo_audit_events: {
         Row: {
           id: string;
