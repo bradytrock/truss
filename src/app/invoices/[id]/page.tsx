@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Download } from "lucide-react";
+import { InvoiceTextPayStatus, TextToPayDialog } from "@/components/text-to-pay-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BackToJobButton } from "@/components/back-to-job";
@@ -53,12 +54,19 @@ import {
   invoiceTotal,
   paidOnInvoice,
 } from "@/lib/money";
+import {
+  textToPayAudience,
+  textToPayCollectibleFromBooks,
+  textToPayGuard,
+} from "@/lib/text-to-pay";
 
 export default function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const crm = useCrm();
   const invoice = crm.getInvoice(id);
   const [payOpen, setPayOpen] = useState(false);
+  const [textPayOpen, setTextPayOpen] = useState(false);
+  const [textPayRefresh, setTextPayRefresh] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [chooseContractOpen, setChooseContractOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -104,6 +112,35 @@ export default function InvoiceDetailPage() {
   const total = invoiceTotal(record.id, crm.invoiceLines);
   const paid = paidOnInvoice(record.id, crm.payments);
   const balance = invoiceBalance(record.id, crm.invoiceLines, crm.payments);
+  const payRecipients = textToPayAudience({
+    homeowners: job
+      ? homeownersOnJob(job, crm.contacts).map((contact) => ({
+          id: contact.id,
+          name: contact.name,
+          phone: contact.phone,
+          title: contact.title,
+          isReferralPartner: contact.isReferralPartner,
+        }))
+      : [],
+    shareContacts: shareContactsForInvoice(record, {
+      clients: crm.clients,
+      contacts: crm.contacts,
+      jobs: crm.jobs,
+      opportunities: crm.opportunities,
+      estimates: crm.estimates,
+    }).map((person) => ({
+      id: person.id,
+      name: person.name,
+      phone: person.phone,
+      title: person.role ?? "",
+    })),
+  });
+  const collectible = textToPayCollectibleFromBooks(record.id, lines, payments);
+  const payGuard = textToPayGuard({
+    balance: collectible,
+    mobileCount: payRecipients.length,
+    status: record.status,
+  });
   const editLock = invoiceEditLock({ status: record.status, qbStatus: record.qbStatus, paid });
   const customer = crm.customerName(record);
   const opportunityId = job?.opportunityId || estimate?.opportunityId;
@@ -256,6 +293,23 @@ export default function InvoiceDetailPage() {
               Record payment
             </Button>
           ) : null}
+          {record.status !== "void" ? (
+            <span
+              className="inline-flex"
+              title={payGuard.ok ? "Text the homeowner a card payment link" : payGuard.reason}
+            >
+              <Button
+                variant="outline"
+                disabled={!payGuard.ok}
+                className={payGuard.ok ? undefined : "pointer-events-none"}
+                onClick={() => {
+                  if (payGuard.ok) setTextPayOpen(true);
+                }}
+              >
+                Text to pay
+              </Button>
+            </span>
+          ) : null}
           {status !== "void" && status !== "paid" ? (
             <Button
               variant="outline"
@@ -298,6 +352,8 @@ export default function InvoiceDetailPage() {
           </CardHeader>
         </Card>
       </section>
+
+      <InvoiceTextPayStatus invoiceId={record.id} payments={payments} refreshKey={textPayRefresh} />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-4">
@@ -498,6 +554,25 @@ export default function InvoiceDetailPage() {
       </div>
 
       <RecordPaymentDialog open={payOpen} onOpenChange={setPayOpen} invoiceId={record.id} />
+      <TextToPayDialog
+        open={textPayOpen}
+        onOpenChange={setTextPayOpen}
+        invoiceId={record.id}
+        invoiceNumber={record.number}
+        companyName={letterhead.name}
+        recipients={payRecipients}
+        onTexted={async (sent) => {
+          await crm.logOutboundText({
+            to: sent.to,
+            content: sent.content,
+            jobId: record.jobId,
+            contactId: sent.contactId,
+            name: sent.name,
+            handle: sent.handle,
+          });
+          setTextPayRefresh((value) => value + 1);
+        }}
+      />
       <ChooseContractDialog
         open={chooseContractOpen}
         onOpenChange={setChooseContractOpen}
