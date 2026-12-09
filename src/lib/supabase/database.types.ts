@@ -1464,6 +1464,74 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["invoice_lines"]["Insert"]>;
         Relationships: [];
       };
+      invoice_text_pay_links: {
+        Row: {
+          id: string;
+          company_id: string;
+          invoice_id: string;
+          job_id: string | null;
+          amount: number;
+          checkout_session_id: string;
+          url: string;
+          expires_at: string | null;
+          paid_at: string | null;
+          payment_id: string | null;
+          created_by: string;
+          created_by_staff_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          invoice_id: string;
+          job_id?: string | null;
+          amount: number;
+          checkout_session_id?: string;
+          url?: string;
+          expires_at?: string | null;
+          paid_at?: string | null;
+          payment_id?: string | null;
+          created_by?: string;
+          created_by_staff_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["invoice_text_pay_links"]["Insert"]>;
+        Relationships: [];
+      };
+      invoice_text_pay_sends: {
+        Row: {
+          id: string;
+          company_id: string;
+          link_id: string;
+          invoice_id: string;
+          phone: string;
+          contact_id: string | null;
+          recipient_name: string;
+          sent_at: string;
+          sent_by: string;
+          sent_by_staff_id: string | null;
+          message_handle: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          link_id: string;
+          invoice_id: string;
+          phone: string;
+          contact_id?: string | null;
+          recipient_name?: string;
+          sent_at?: string;
+          sent_by?: string;
+          sent_by_staff_id?: string | null;
+          message_handle?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["invoice_text_pay_sends"]["Insert"]>;
+        Relationships: [];
+      };
       payments: {
         Row: {
           id: string;
