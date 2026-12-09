@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { LayoutGrid, Menu, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useCrm } from "@/lib/crm-store";
+import { PermitCloseoutHost } from "@/components/permit-closeout-host";
 import { onboardingStep } from "@/lib/invite-onboarding";
 import { createClient } from "@/lib/supabase/client";
 import { jobRecordHref } from "@/lib/job-record";
@@ -117,6 +118,7 @@ function navSections(options: { bdOnly: boolean }): NavSection[] {
           { href: "/messages", label: "Inbox" },
           { href: "/calls", label: "Calls" },
           { href: "/jobs", label: "Jobs" },
+          { href: "/permits", label: "Permits" },
           { href: "/map", label: "Map" },
           { href: "/contacts", label: "Agents & contacts" },
           { href: "/tasks", label: "Tasks" },
@@ -133,6 +135,7 @@ function navSections(options: { bdOnly: boolean }): NavSection[] {
         { href: "/messages", label: "Inbox" },
         { href: "/calls", label: "Calls" },
         { href: "/jobs", label: "Jobs" },
+        { href: "/permits", label: "Permits" },
         { href: "/map", label: "Map" },
         { href: "/contacts", label: "Contacts" },
         { href: "/calendar", label: "Calendar" },
@@ -371,6 +374,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         <ScopeBanners />
+        <PermitCloseoutHost />
         <main
           className={cn(
             "bg-background",

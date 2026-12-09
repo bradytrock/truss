@@ -225,6 +225,8 @@ import { CLERK_UNLINKED_PROFILE } from "@/lib/clerk-profile";
 import { railwayDatabaseEnabled } from "@/lib/railway-rest";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { reportPermitCloseoutBlock } from "@/lib/permits";
+import { readJobPermitCloseoutBlock } from "@/lib/permits-guard";
 import { findStaffForProfile, isUnsignedDemo, namesMatch, staffMemberFromProfile } from "@/lib/seats";
 import {
   jobPatch,
@@ -3850,9 +3852,20 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [recordCompanyAudit, state.jobs, state.opportunities]
   );
 
+  async function blockOpenPermits(jobId: string) {
+    if (!isSupabaseConfigured()) return false;
+    const block = await readJobPermitCloseoutBlock(createClient(), jobId);
+    if (!block) return false;
+    reportPermitCloseoutBlock(block);
+    return true;
+  }
+
   const updateJob = useCallback(async (id: string, input: Partial<Job>, options?: { skipAudit?: boolean }) => {
     const before = state.jobs.find((job) => job.id === id);
     const patch = normalizeTradePatch(before, input);
+    if (patch.status === "complete" && before && before.status !== "complete") {
+      if (await blockOpenPermits(id)) return false;
+    }
     const apply = () =>
       setState((prev) => ({
         ...prev,
@@ -11308,6 +11321,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           return null;
         }
       }
+      if (await blockOpenPermits(jobId)) return null;
       const now = new Date().toISOString();
       const next = newCommissionCloseout({
         id: crypto.randomUUID(),
@@ -11444,6 +11458,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.error(block || ventBlock);
         return null;
       }
+      if (await blockOpenPermits(job.id)) return null;
       const now = new Date().toISOString();
       const next: CommissionCloseout = {
         ...draft,
@@ -11505,6 +11520,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         );
         return null;
       }
+      if (await blockOpenPermits(job.id)) return null;
       const now = new Date().toISOString();
       const next: CommissionCloseout = {
         ...current,
