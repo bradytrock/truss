@@ -43,6 +43,7 @@ type StaffNotice = {
   body: string;
   created_at: string;
   read_at: string | null;
+  href?: string | null;
 };
 
 type InboxSnapshot = {
@@ -139,12 +140,23 @@ function NotificationsSession() {
     const loadNotices = () => {
       void createClient()
         .from("staff_notices")
-        .select("id, body, created_at, read_at")
+        .select("id, body, created_at, read_at, href")
         .eq("profile_id", user.id)
         .order("created_at", { ascending: false })
         .limit(20)
-        .then(({ data }) => {
-          if (!cancelled) setNotices(data ?? []);
+        .then(async ({ data, error }) => {
+          if (cancelled) return;
+          if (!error) {
+            setNotices(data ?? []);
+            return;
+          }
+          const fallback = await createClient()
+            .from("staff_notices")
+            .select("id, body, created_at, read_at")
+            .eq("profile_id", user.id)
+            .order("created_at", { ascending: false })
+            .limit(20);
+          if (!cancelled) setNotices(fallback.data ?? []);
         });
     };
     run();
@@ -241,7 +253,7 @@ function NotificationsSession() {
                     onClick={() => {
                       void readNotices([notice.id]);
                       setOpen(false);
-                      router.push("/settings/people");
+                      router.push(notice.href?.startsWith("/") ? notice.href : "/settings/people");
                     }}
                     className="flex w-full gap-2 px-3 py-2.5 text-left hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
                   >
