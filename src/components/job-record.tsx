@@ -40,6 +40,7 @@ import { PhotoViewer } from "@/components/photo-viewer";
 import { JobFinancials } from "@/components/job-financials";
 import { JobCloseout } from "@/components/job-closeout";
 import { JobInsurancePanel } from "@/components/job-insurance-panel";
+import { JobPermits, RequestPermitDialog } from "@/components/job-permits";
 import { JobPayAtClosePanel } from "@/components/job-pay-at-close-panel";
 import { JobPaperTab } from "@/components/job-paper-tab";
 import { JobStormChip } from "@/components/job-storm-chip";
@@ -471,6 +472,7 @@ export function JobRecord({
   const [codeDraft, setCodeDraft] = useState(job.code);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [closeoutBusy, setCloseoutBusy] = useState(false);
+  const [permitRequestOpen, setPermitRequestOpen] = useState(false);
   const [ventOpen, setVentOpen] = useState(false);
   const [ventSession, setVentSession] = useState(0);
 
@@ -1022,6 +1024,16 @@ export function JobRecord({
             >
               <Mail data-icon="inline-start" />
               Mail
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-lg bg-card"
+              disabled={deleted}
+              onClick={() => setPermitRequestOpen(true)}
+            >
+              Request permit
             </Button>
             {canSendCloseout ? (
               <Button
@@ -1683,6 +1695,7 @@ export function JobRecord({
                   )}
                 </WorkRow>
               ) : null}
+              <JobPermits job={job} onRequest={() => setPermitRequestOpen(true)} />
               <WorkRow
                 label="Tasks"
                 action={
@@ -1993,6 +2006,11 @@ export function JobRecord({
         </DialogContent>
       </Dialog>
 
+      <RequestPermitDialog
+        job={job}
+        open={permitRequestOpen}
+        onOpenChange={setPermitRequestOpen}
+      />
       <CloseoutVentDialog
         key={ventSession}
         jobId={job.id}

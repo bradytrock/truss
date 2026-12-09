@@ -39,6 +39,9 @@ jobs:
           if [ "$hour" = "13" ] && [ "$minute" -lt 15 ]; then
             call /api/cron/tasks 120
           fi
+          if [ "$hour" = "12" ] && [ "$minute" -lt 15 ]; then
+            call /api/cron/permits 120
+          fi
           if [ "$hour" = "14" ] && [ "$minute" -lt 15 ]; then
             call /api/cron/realtor-listings 300
           fi

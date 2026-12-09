@@ -307,6 +307,7 @@ export type Database = {
           profile_id: string;
           kind: string;
           body: string;
+          href: string;
           created_at: string;
           read_at: string | null;
         };
@@ -316,10 +317,181 @@ export type Database = {
           profile_id: string;
           kind: string;
           body: string;
+          href?: string;
           created_at?: string;
           read_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["staff_notices"]["Insert"]>;
+        Relationships: [];
+      };
+      permits: {
+        Row: {
+          id: string;
+          company_id: string;
+          job_id: string;
+          number: string;
+          permit_type: string;
+          status: string;
+          jurisdiction: string;
+          needed_by: string | null;
+          notes: string;
+          assignee_staff_id: string | null;
+          requested_by: string | null;
+          requested_by_name: string;
+          permit_number: string;
+          issued_on: string | null;
+          expires_on: string | null;
+          fee_amount: number | null;
+          permit_pdf_name: string;
+          permit_pdf_path: string;
+          permit_pdf_url: string;
+          final_document_name: string;
+          final_document_path: string;
+          final_document_url: string;
+          attachments: Json;
+          deny_reason: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          job_id: string;
+          number: string;
+          permit_type: string;
+          status?: string;
+          jurisdiction?: string;
+          needed_by?: string | null;
+          notes?: string;
+          assignee_staff_id?: string | null;
+          requested_by?: string | null;
+          requested_by_name?: string;
+          permit_number?: string;
+          issued_on?: string | null;
+          expires_on?: string | null;
+          fee_amount?: number | null;
+          permit_pdf_name?: string;
+          permit_pdf_path?: string;
+          permit_pdf_url?: string;
+          final_document_name?: string;
+          final_document_path?: string;
+          final_document_url?: string;
+          attachments?: Json;
+          deny_reason?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["permits"]["Insert"]>;
+        Relationships: [];
+      };
+      permit_inspections: {
+        Row: {
+          id: string;
+          company_id: string;
+          permit_id: string;
+          inspected_on: string;
+          inspection_type: string;
+          result: string;
+          notes: string;
+          created_by: string | null;
+          created_by_name: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          permit_id: string;
+          inspected_on: string;
+          inspection_type: string;
+          result: string;
+          notes?: string;
+          created_by?: string | null;
+          created_by_name?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["permit_inspections"]["Insert"]>;
+        Relationships: [];
+      };
+      permit_events: {
+        Row: {
+          id: string;
+          company_id: string;
+          permit_id: string;
+          job_id: string | null;
+          kind: string;
+          from_status: string;
+          to_status: string;
+          body: string;
+          actor_staff_id: string | null;
+          actor_name: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          permit_id: string;
+          job_id?: string | null;
+          kind: string;
+          from_status?: string;
+          to_status?: string;
+          body?: string;
+          actor_staff_id?: string | null;
+          actor_name?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["permit_events"]["Insert"]>;
+        Relationships: [];
+      };
+      permit_notification_settings: {
+        Row: {
+          company_id: string;
+          request_roles: string[];
+          request_staff_ids: string[];
+          fee_roles: string[];
+          fee_staff_ids: string[];
+          updated_at: string;
+        };
+        Insert: {
+          company_id: string;
+          request_roles?: string[];
+          request_staff_ids?: string[];
+          fee_roles?: string[];
+          fee_staff_ids?: string[];
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["permit_notification_settings"]["Insert"]>;
+        Relationships: [];
+      };
+      permit_deliveries: {
+        Row: {
+          id: string;
+          company_id: string;
+          permit_id: string;
+          staff_id: string;
+          channel: string;
+          kind: string;
+          dedupe_key: string;
+          subject: string;
+          body: string;
+          href: string;
+          created_at: string;
+          sent_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          permit_id: string;
+          staff_id: string;
+          channel: string;
+          kind: string;
+          dedupe_key: string;
+          subject?: string;
+          body?: string;
+          href?: string;
+          created_at?: string;
+          sent_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["permit_deliveries"]["Insert"]>;
         Relationships: [];
       };
       clients: {
@@ -4313,6 +4485,24 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      permit_sweep_context: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      permit_commit_sweep: {
+        Args: { p_plan: Json };
+        Returns: Json;
+      };
+      leave_staff_notice: {
+        Args: {
+          p_company: string;
+          p_profile: string;
+          p_kind: string;
+          p_body: string;
+          p_href: string;
+        };
+        Returns: undefined;
+      };
       notification_allows: {
         Args: { p_staff_id: string; p_kind: string; p_channel: string };
         Returns: boolean;
