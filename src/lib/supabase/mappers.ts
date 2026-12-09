@@ -30,6 +30,16 @@ import { parsePageTemplate, parsePhotoReportPages } from "@/lib/photo-report";
 import { customFieldsJson, fillJobRecord, parseCustomFields } from "@/lib/job-record";
 import { fillCompanyFile, parseCompanyFileCategory } from "@/lib/company-files";
 import { parseMarket } from "@/lib/market";
+import {
+  isLienStatus,
+  isWaiverCondition,
+  isWaiverDirection,
+  isWaiverScope,
+  isoDateOnly,
+  normalizeLienState,
+  type JobLien,
+  type LienWaiver,
+} from "@/lib/liens";
 import { storedPhone } from "@/lib/phone";
 import { resolveStoredFileUrl, normalizeObjectKey } from "@/lib/storage/urls";
 import type { Database, Json } from "@/lib/supabase/database.types";
@@ -1326,6 +1336,46 @@ export function mapJobPayAtClose(
       ip: row.application_ip,
       userAgent: row.application_user_agent,
     }),
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapJobLien(row: Database["public"]["Tables"]["job_liens"]["Row"]): JobLien {
+  return {
+    id: row.id,
+    jobId: row.job_id,
+    ownerName: row.owner_name ?? "",
+    propertyAddress: row.property_address ?? "",
+    state: normalizeLienState(row.state),
+    firstFurnishedDate: isoDateOnly(row.first_furnished_date),
+    lastFurnishedDate: isoDateOnly(row.last_furnished_date),
+    preLienNoticeDueDate: isoDateOnly(row.pre_lien_notice_due_date),
+    preLienNoticeSentDate: isoDateOnly(row.pre_lien_notice_sent_date),
+    lienFilingDeadline: isoDateOnly(row.lien_filing_deadline),
+    lienFiledDate: isoDateOnly(row.lien_filed_date),
+    lienReleaseDate: isoDateOnly(row.lien_release_date),
+    status: isLienStatus(row.status) ? row.status : "monitoring",
+    amountOwed: Number(row.amount_owed) || 0,
+    notes: row.notes ?? "",
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapLienWaiver(row: Database["public"]["Tables"]["lien_waivers"]["Row"]): LienWaiver {
+  return {
+    id: row.id,
+    jobId: row.job_id,
+    lienId: row.lien_id ?? "",
+    direction: isWaiverDirection(row.direction) ? row.direction : "received",
+    condition: isWaiverCondition(row.condition) ? row.condition : "conditional",
+    scope: isWaiverScope(row.scope) ? row.scope : "partial",
+    waiverDate: isoDateOnly(row.waiver_date),
+    amount: Number(row.amount) || 0,
+    party: row.party ?? "",
+    storagePath: row.storage_path ?? "",
+    fileName: row.file_name ?? "",
+    contentType: row.content_type ?? "",
+    createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }

@@ -40,11 +40,18 @@ import { PhotoViewer } from "@/components/photo-viewer";
 import { JobFinancials } from "@/components/job-financials";
 import { JobCloseout } from "@/components/job-closeout";
 import { JobInsurancePanel } from "@/components/job-insurance-panel";
+import { JobLiensPanel } from "@/components/job-liens-panel";
 import { JobPermits, RequestPermitDialog } from "@/components/job-permits";
 import { JobPayAtClosePanel } from "@/components/job-pay-at-close-panel";
 import { JobPaperTab } from "@/components/job-paper-tab";
 import { JobStormChip } from "@/components/job-storm-chip";
 import { claimTotals } from "@/lib/insurance";
+import {
+  LIEN_STATUS_LABELS,
+  isoDateFromLocalDate,
+  lienUrgency,
+  lienUrgencyLabel,
+} from "@/lib/liens";
 import {
   PAY_AT_CLOSE_STATUS_LABELS,
   RECOMMENDATION_LABELS,
@@ -134,6 +141,7 @@ import {
   canManageJobPhotos,
   canRequestPayAtClose,
   canViewInsurance,
+  canViewLiens,
   canViewPayAtClose,
   canViewJobPaper,
   canViewProjectFinancials,
@@ -150,7 +158,7 @@ import { JobRelatedContacts } from "@/components/job-related-contacts";
 import { JobTagField } from "@/components/job-tag-field";
 import { jobTagSuggestions } from "@/lib/job-tags";
 
-const JOB_TABS = ["overview", "photos", "files", "insurance", "pay-at-close", "financials", "closeout", "paper"] as const;
+const JOB_TABS = ["overview", "photos", "files", "insurance", "liens", "pay-at-close", "financials", "closeout", "paper"] as const;
 type JobTab = (typeof JOB_TABS)[number];
 
 function parseJobTab(raw: string | null): JobTab {
@@ -422,9 +430,14 @@ export function JobRecord({
   const showFinancials = canViewProjectFinancials(seatRole);
   const showPaper = canViewJobPaper(seatRole);
   const showInsurance = canViewInsurance(seatRole);
+  const showLiens = canViewLiens(seatRole);
   const showPayAtClose = canViewPayAtClose(seatRole);
   const allowPayAtCloseRequest = canRequestPayAtClose(seatRole);
   const payAtClose = (crm.jobPayAtClose ?? []).find((item) => item.jobId === job.id);
+  const lienFile = (crm.jobLiens ?? []).find((item) => item.jobId === job.id);
+  const lienToday = isoDateFromLocalDate(new Date());
+  const lienLabel = lienFile ? lienUrgencyLabel(lienFile, lienToday) : null;
+  const lienTone = lienFile ? lienUrgency(lienFile, lienToday) : "none";
   // The tab and overview card only appear once a request has been started from New.
   const payAtCloseStarted = showPayAtClose && payAtClose != null;
   const allowEstimates = canCreateEstimates(seatRole);
@@ -440,6 +453,7 @@ export function JobRecord({
     (requestedTab === "financials" && !showFinancials) ||
     (requestedTab === "paper" && !showPaper) ||
     (requestedTab === "insurance" && !showInsurance) ||
+    (requestedTab === "liens" && !showLiens) ||
     (requestedTab === "pay-at-close" && !payAtCloseStarted) ||
     (requestedTab === "closeout" && !showCloseout)
       ? "overview"
@@ -1080,6 +1094,16 @@ export function JobRecord({
                 ) : null}
               </TabsTrigger>
             ) : null}
+            {showLiens ? (
+              <TabsTrigger value="liens" className="flex-none px-0 after:bg-primary">
+                Liens
+                {lienLabel ? (
+                  <span className={lienTone === "overdue" ? "text-destructive" : "text-amber-700"}>
+                    {lienTone === "overdue" ? "Overdue" : "Due"}
+                  </span>
+                ) : null}
+              </TabsTrigger>
+            ) : null}
             {payAtCloseStarted ? (
               <TabsTrigger value="pay-at-close" className="flex-none px-0 after:bg-primary">
                 Pay at close
@@ -1521,6 +1545,25 @@ export function JobRecord({
               action={featuredEstimate || fileCount > 0 ? "Go to files" : "Upload"}
               onClick={() => setJobTab("files")}
             />
+            {showLiens ? (
+              <SummaryCard
+                eyebrow="Liens"
+                title={lienFile ? LIEN_STATUS_LABELS[lienFile.status] : "Not tracking"}
+                detail={
+                  lienFile
+                    ? [
+                        lienFile.amountOwed ? `${formatCurrencyFull(lienFile.amountOwed)} owed` : null,
+                        lienFile.lienFilingDeadline ? `filing estimate ${formatDate(lienFile.lienFilingDeadline)}` : "no filing date yet",
+                        lienLabel,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : "Furnished dates, filing deadline, and lien waivers."
+                }
+                action={lienFile ? "Open lien file" : "Track lien"}
+                onClick={() => setJobTab("liens")}
+              />
+            ) : null}
             {showInsurance ? (
               <SummaryCard
                 eyebrow="Insurance"
@@ -1866,6 +1909,12 @@ export function JobRecord({
         {showInsurance ? (
           <TabsContent value="insurance" className="mt-0">
             <JobInsurancePanel job={job} readOnly={deleted} />
+          </TabsContent>
+        ) : null}
+
+        {showLiens ? (
+          <TabsContent value="liens" className="mt-0">
+            <JobLiensPanel job={job} readOnly={deleted} />
           </TabsContent>
         ) : null}
 

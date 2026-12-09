@@ -231,6 +231,11 @@ export function canViewInsurance(role: SeatRole | undefined) {
   return Boolean(role) && role !== "business_development";
 }
 
+/** Company lien desk and the job Liens tab. Business development does not track lien deadlines. */
+export function canViewLiens(role: SeatRole | undefined) {
+  return Boolean(role) && role !== "business_development";
+}
+
 /**
  * Pay at Close desk and the job Pay at Close tab. This is company money carried
  * to a closing, so it follows project financials.

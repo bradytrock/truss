@@ -327,6 +327,25 @@ export function missingJobPayAtCloseMessage() {
   return `Saved in this browser. Run ${JOB_PAY_AT_CLOSE_SQL}, then ${JOB_PAY_AT_CLOSE_HOMEOWNER_SQL}, in the SQL editor so the pay-at-close file stays on the job.`;
 }
 
+export const JOB_LIENS_SQL = "supabase/migrations/20261209190000_job_liens.sql";
+
+export function isMissingJobLiens(error: { message?: string; code?: string } | null | undefined) {
+  if (!error) return false;
+  const message = error.message ?? "";
+  return (
+    error.code === "PGRST204" ||
+    error.code === "PGRST205" ||
+    message.includes("schema cache") ||
+    message.includes("Could not find the") ||
+    message.includes("job_liens") ||
+    message.includes("lien_waivers")
+  );
+}
+
+export function missingJobLiensMessage() {
+  return `Saved in this browser. Run ${JOB_LIENS_SQL} in the SQL editor so lien deadlines and waivers stay on the job.`;
+}
+
 export const COMMISSION_CLOSEOUT_SQL = "supabase/migrations/20261012120000_commission_closeouts.sql";
 export const COMMISSION_CLOSEOUT_ADJUSTMENTS_SQL =
   "supabase/migrations/20261014160000_closeout_expense_adjustments.sql";

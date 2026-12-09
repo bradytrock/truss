@@ -50,12 +50,14 @@ import {
   canManageAutomations,
   canViewAccounting,
   canViewInsurance,
+  canViewLiens,
   canViewPayAtClose,
   canViewProjectFinancials,
   canViewTraining,
   canCreateEstimates,
 } from "@/lib/visibility";
 import { groupLoginAsTargets, readLoginAsRecent, recentLoginAsTargets, rememberLoginAsRecent } from "@/lib/login-as";
+import { isoDateFromLocalDate, lienAttentionCount } from "@/lib/liens";
 import { isInboxPath } from "@/lib/inbox";
 import { messageThreads } from "@/lib/job-messages";
 import { openedAtFor, threadUnreadCount } from "@/lib/message-threads";
@@ -149,6 +151,7 @@ function navSections(options: { bdOnly: boolean }): NavSection[] {
         { href: "/invoices", label: "Invoices" },
         { href: "/commissions", label: "Commissions" },
         { href: "/insurance", label: "Insurance" },
+        { href: "/liens", label: "Liens" },
         { href: "/pay-at-close", label: "Pay at close" },
       ],
     },
@@ -190,6 +193,7 @@ function itemIsActive(pathname: string, href: string) {
   if (href === "/accounting") return pathname === "/accounting" || pathname.startsWith("/accounting/");
   if (href === "/jobs") return pathname.startsWith("/jobs") || pathname.startsWith("/material-orders");
   if (href === "/insurance") return pathname === "/insurance" || pathname.startsWith("/insurance/");
+  if (href === "/liens") return pathname === "/liens" || pathname.startsWith("/liens/");
   if (href === "/pay-at-close") return pathname === "/pay-at-close" || pathname.startsWith("/pay-at-close/");
   if (href === "/map") return pathname === "/map" || pathname.startsWith("/map?") || pathname === "/storm" || pathname.startsWith("/storm/");
   if (href === "/messages") return isInboxPath(pathname);
@@ -240,6 +244,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       "/invoices",
       "/commissions",
       "/insurance",
+      "/liens",
       "/pay-at-close",
       "/training",
       "/photos",
@@ -579,7 +584,7 @@ function LivePulse({ tone = "light" }: { tone?: "light" | "dark" }) {
 }
 
 function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
-  const { effectiveStaff, returningClientLeads, tasks, jobs, book, user } = useCrm();
+  const { effectiveStaff, returningClientLeads, tasks, jobs, jobLiens, book, user } = useCrm();
   const notificationPrefs = useSavedNotificationPrefs(effectiveStaff?.id);
   const inboxUnread = useMemo(() => {
     const messages = Array.isArray(book?.messages) ? book.messages : [];
@@ -599,6 +604,10 @@ function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => vo
       ? 0
       : actionableReturningClientNotices(returningClientLeads, effectiveStaff).length;
   const homeBadge = returningCount + actionableJobCodeReviews(tasks, jobs, effectiveStaff).length;
+  const lienBadge =
+    effectiveStaff && canViewLiens(effectiveStaff.role)
+      ? lienAttentionCount(jobLiens ?? [], isoDateFromLocalDate(new Date()))
+      : 0;
   const navOptions = {
     showReports: Boolean(effectiveStaff && canViewReports(effectiveStaff.role)),
     showAccounting: Boolean(effectiveStaff && canViewAccounting(effectiveStaff.role)),
@@ -666,6 +675,11 @@ function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => vo
                     {inboxUnread > 99 ? "99+" : inboxUnread}
                   </span>
                 ) : null}
+                {item.href === "/liens" && lienBadge > 0 ? (
+                  <span className="ml-auto min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-medium text-primary-foreground">
+                    {lienBadge > 99 ? "99+" : lienBadge}
+                  </span>
+                ) : null}
               </Link>
             );
           })}
@@ -729,10 +743,11 @@ export function SearchTrigger() {
   const pathname = usePathname();
   const onSettings = pathname.startsWith("/settings") && !isAutomationBuilderPath(pathname);
   const router = useRouter();
-  const { opportunities, jobs, contacts, estimates, invoices, materialOrders, materialOrderTemplates, viewer, effectiveStaff, tasks, jobInsurance, jobPayAtClose } = useCrm();
+  const { opportunities, jobs, contacts, estimates, invoices, materialOrders, materialOrderTemplates, viewer, effectiveStaff, tasks, jobInsurance, jobLiens, jobPayAtClose } = useCrm();
   const seatRole = effectiveStaff?.role ?? viewer?.role;
   const showFinancials = canViewProjectFinancials(seatRole);
   const showInsurance = canViewInsurance(seatRole);
+  const showLiens = canViewLiens(seatRole);
   const showPayAtClose = canViewPayAtClose(seatRole);
   const showEstimates = canCreateEstimates(seatRole);
   const showTraining = canViewTraining(seatRole);
@@ -935,6 +950,38 @@ export function SearchTrigger() {
                       {claim.claimNumber ? ` · ${claim.claimNumber}` : ""}
                     </span>
                     <span className="ml-auto truncate text-[10px] text-muted-foreground">{job?.name}</span>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+            ) : null}
+            {showLiens ? (
+            <CommandGroup heading="Liens">
+              <CommandItem
+                value="liens lien tracker mechanic materialman waiver deadline"
+                onSelect={() => {
+                  setOpen(false);
+                  router.push("/liens");
+                }}
+              >
+                Lien tracker
+              </CommandItem>
+              {(jobLiens ?? []).map((record) => {
+                const job = jobs.find((item) => item.id === record.jobId);
+                return (
+                  <CommandItem
+                    key={record.id}
+                    value={`${record.ownerName} ${record.propertyAddress} ${record.state} ${job?.name ?? ""} ${job?.code ?? ""} lien waiver`}
+                    onSelect={() => {
+                      setOpen(false);
+                      router.push(jobRecordHref(record.jobId, { tab: "liens" }));
+                    }}
+                  >
+                    <span className="min-w-0 truncate">
+                      {job?.name ?? "Lien file"}
+                      {record.ownerName ? ` · ${record.ownerName}` : ""}
+                    </span>
+                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{job?.code}</span>
                   </CommandItem>
                 );
               })}

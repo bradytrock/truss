@@ -80,6 +80,8 @@ export const seedState: CrmState = {
   chartAccounts: [],
   jobInsurance: extraJobInsurance,
   jobPayAtClose: [],
+  jobLiens: [],
+  lienWaivers: [],
   commissionCloseouts: [],
   refundRequests: [],
   materialOrders: [],

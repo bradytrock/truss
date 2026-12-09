@@ -1632,6 +1632,10 @@ export interface CrmState {
   jobInsurance: import("@/lib/insurance").JobInsurance[];
   /** One pay-at-close underwriting file per job: property record, liens, checklist, and risk report. */
   jobPayAtClose: import("@/lib/pay-at-close").JobPayAtClose[];
+  /** One mechanic's / materialman's lien file per job. */
+  jobLiens: import("@/lib/liens").JobLien[];
+  /** Lien waivers received or given on a job. */
+  lienWaivers: import("@/lib/liens").LienWaiver[];
   /** One commission closeout per job. */
   commissionCloseouts: import("@/lib/commission-closeout").CommissionCloseout[];
   /** Refunds requested from a job and processed in Accounting. */
