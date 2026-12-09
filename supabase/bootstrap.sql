@@ -44324,8 +44324,6 @@ exception
   when undefined_object then null;
 end $$;
 
-notify pgrst, 'reload schema';
-
 -- ========== 20261209190000_job_liens.sql ==========
 -- Mechanic's / materialman's lien files and lien waivers, one file per job.
 -- Deadlines stored here are the office's estimate from the app rule table.
@@ -44425,3 +44423,5 @@ exception
   when duplicate_object then null;
   when undefined_object then null;
 end $$;
+
+notify pgrst, 'reload schema';
