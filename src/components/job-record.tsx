@@ -122,6 +122,10 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { PhotoReportBuilder } from "@/components/photo-report-builder";
+import { PhotoChecklistBadge } from "@/components/photo-checklist-view";
+import { useJobPhotoChecklist } from "@/components/job-photo-checklist";
+import { confirmWorkColumnMove } from "@/lib/photo-checklist-client";
+import { photoChecklistDetail } from "@/lib/photo-checklist";
 import { CloseoutVentDialog } from "@/components/closeout-vents";
 import { canSubmitProjectCloseout, closeoutHasVentRecord } from "@/lib/commission-closeout";
 import {
@@ -544,6 +548,7 @@ export function JobRecord({
   const client = crm.getClient(job.clientId);
   const primary = crm.getContact(job.primaryContactId);
   const photos = livePhotos(crm.photos, job.id);
+  const photoChecklist = useJobPhotoChecklist(job.id, job.trades, photos);
   const gallery = sortPhotos(photos, "newest");
   const reports = crm.photoReports.filter((report) => report.jobId === job.id);
   const openReport = reportId ? reports.find((report) => report.id === reportId) : undefined;
@@ -854,8 +859,18 @@ export function JobRecord({
                 if (!value || deleted) return;
                 const column = value as WorkColumn;
                 if (column === pipelineColumn || column === "deleted") return;
-                void crm.moveWork(job.id, column);
-                toast.success("Pipeline status updated.");
+                void (async () => {
+                  const proceed = await confirmWorkColumnMove({
+                    jobId: job.id,
+                    column,
+                    companyId: crm.user.companyId,
+                    trades: job.trades,
+                    livePhotoIds: new Set(photos.map((photo) => photo.id)),
+                  });
+                  if (!proceed) return;
+                  await crm.moveWork(job.id, column);
+                  toast.success("Pipeline status updated.");
+                })();
               }}
               items={WORK_COLUMNS.filter((column) => column !== "deleted" || pipelineColumn === "deleted").map((column) => ({
                 value: column,
@@ -874,6 +889,9 @@ export function JobRecord({
                 ))}
               </SelectContent>
             </Select>
+            {photoChecklist.schemaMissing || photoChecklist.loading ? null : (
+              <PhotoChecklistBadge progress={photoChecklist.progress} onOpen={() => setJobTab("photos")} />
+            )}
             <Select
               value={job.market || "residential"}
               disabled={deleted}
@@ -1496,6 +1514,23 @@ export function JobRecord({
               href={featuredEstimate ? `/estimates/${featuredEstimate.id}` : undefined}
               onClick={featuredEstimate || deleted || !allowEstimates ? undefined : promptJobEstimate}
             />
+            {photoChecklist.schemaMissing ? null : (
+              <SummaryCard
+                eyebrow="Required photos"
+                title={
+                  photoChecklist.loading
+                    ? "Checking photos"
+                    : photoChecklist.progress.complete
+                      ? "Photos complete"
+                      : photoChecklist.progress.hasItems
+                        ? `${photoChecklist.progress.satisfied}/${photoChecklist.progress.required} required`
+                        : "No checklist yet"
+                }
+                detail={photoChecklist.loading ? "Looking up the shots this job asks for." : photoChecklistDetail(photoChecklist.progress)}
+                action="Open photos"
+                onClick={() => setJobTab("photos")}
+              />
+            )}
             <SummaryCard
               eyebrow="Files"
               title={fileCount > 0 ? `${fileCount} uploaded` : "No files yet"}
