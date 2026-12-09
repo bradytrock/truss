@@ -2007,6 +2007,8 @@ export type Database = {
           lien_release_date: string | null;
           status: string;
           amount_owed: number;
+          county_recorder: string;
+          homestead: string;
           notes: string;
           updated_at: string;
         };
@@ -2026,6 +2028,8 @@ export type Database = {
           lien_release_date?: string | null;
           status?: string;
           amount_owed?: number;
+          county_recorder?: string;
+          homestead?: string;
           notes?: string;
           updated_at?: string;
         };

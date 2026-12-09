@@ -49,7 +49,7 @@ import { claimTotals } from "@/lib/insurance";
 import {
   LIEN_STATUS_LABELS,
   isoDateFromLocalDate,
-  lienUrgency,
+  lienIsOpen,
   lienUrgencyLabel,
 } from "@/lib/liens";
 import {
@@ -441,7 +441,7 @@ export function JobRecord({
   const lienFile = (crm.jobLiens ?? []).find((item) => item.jobId === job.id);
   const lienToday = isoDateFromLocalDate(new Date());
   const lienLabel = lienFile ? lienUrgencyLabel(lienFile, lienToday) : null;
-  const lienTone = lienFile ? lienUrgency(lienFile, lienToday) : "none";
+  const lienOpen = Boolean(lienFile && lienIsOpen(lienFile.status));
   // The tab and overview card only appear once a request has been started from New.
   const payAtCloseStarted = showPayAtClose && payAtClose != null;
   const allowEstimates = canCreateEstimates(seatRole);
@@ -1115,9 +1115,9 @@ export function JobRecord({
             {showLiens ? (
               <TabsTrigger value="liens" className="flex-none px-0 after:bg-primary">
                 Liens
-                {lienLabel ? (
-                  <span className={lienTone === "overdue" ? "text-destructive" : "text-amber-700"}>
-                    {lienTone === "overdue" ? "Overdue" : "Due"}
+                {lienOpen ? (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums">
+                    1
                   </span>
                 ) : null}
               </TabsTrigger>
@@ -1232,11 +1232,11 @@ export function JobRecord({
           <div
             className={cn(
               "grid gap-6 px-4 py-5 sm:px-5 lg:items-start",
-              tab !== "paper" && tab !== "files" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
+              tab !== "paper" && tab !== "files" && tab !== "liens" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
             )}
           >
-            {/* Paper and Files are full-width views; the job sidebar stays on every other tab. */}
-            {tab === "paper" || tab === "files" ? null : (
+            {/* Paper, Files, and Liens are full-width views; the job sidebar stays on every other tab. */}
+            {tab === "paper" || tab === "files" || tab === "liens" ? null : (
             <aside className="min-w-0 space-y-4">
               <section>
                 <p className="mb-2 text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
@@ -1949,7 +1949,15 @@ export function JobRecord({
 
         {showLiens ? (
           <TabsContent value="liens" className="mt-0">
-            <JobLiensPanel job={job} readOnly={deleted} />
+            <JobLiensPanel
+              job={job}
+              readOnly={deleted}
+              financials={
+                showFinancials
+                  ? { invoiced: books?.invoiced ?? 0, draftEstimate: draftEstimateTotal }
+                  : null
+              }
+            />
           </TabsContent>
         ) : null}
 

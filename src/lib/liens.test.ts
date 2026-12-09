@@ -2,20 +2,28 @@ import assert from "node:assert/strict";
 import {
   LIEN_DATE_DISCLAIMER,
   LIEN_DEADLINE_RULES,
+  addCalendarDays,
   addCalendarMonths,
   buildLienTrackerRows,
   computedFilingDeadline,
   computedPreLienDue,
+  dayOfNthMonthAfter,
   emptyJobLien,
+  filingDeadlinePhrase,
+  foreclosureDeadline,
   jobLienPayload,
+  knownStateCode,
   lienActivityNote,
   lienAttentionCount,
   lienIsOpen,
+  lienReminderDates,
   lienRuleForState,
+  lienStateMismatch,
   lienUrgency,
   lienUrgencyLabel,
   lienWaiverPayload,
   nearestActionableDeadline,
+  projectedFilingDeadline,
   resolveLienStatus,
   suggestLienStatus,
   waiverTitle,
@@ -57,9 +65,35 @@ const furnished: JobLien = {
 assert.equal(computedFilingDeadline(furnished), "2026-10-15");
 assert.equal(computedPreLienDue(furnished), null);
 assert.equal(lienRuleForState("Oklahoma")?.state, "OK");
-assert.equal(lienRuleForState("TX"), null);
-assert.equal(computedFilingDeadline({ ...furnished, state: "TX" }), null);
 assert.equal(computedFilingDeadline({ ...furnished, lastFurnishedDate: null }), null);
+
+const texas = lienRuleForState("TX");
+assert.ok(texas);
+assert.equal(texas.citation, "Texas Prop. Code ch. 53");
+assert.equal(texas.ownerCopyDaysAfterFiling, 5);
+assert.equal(texas.foreclosureYearsAfterFilingDeadline, 1);
+assert.equal(filingDeadlinePhrase(texas), "15th day of 3rd month after completion");
+assert.equal(dayOfNthMonthAfter("2026-12-09", 3, 15), "2027-03-15");
+assert.equal(dayOfNthMonthAfter("2026-01-31", 1, 31), "2026-02-28");
+assert.equal(computedFilingDeadline({ ...furnished, state: "TX", lastFurnishedDate: "2026-12-09" }), "2027-03-15");
+assert.equal(
+  projectedFilingDeadline({ ...furnished, state: "TX", lastFurnishedDate: null, firstFurnishedDate: "2026-12-09" }),
+  "2027-03-15",
+);
+assert.equal(projectedFilingDeadline({ ...furnished, state: "TX", lastFurnishedDate: null, firstFurnishedDate: null }), null);
+assert.equal(foreclosureDeadline("2027-03-15", texas), "2028-03-15");
+assert.deepEqual(
+  lienReminderDates("2027-03-15").map((item) => item.date),
+  ["2027-02-13", "2027-03-08"],
+);
+assert.equal(addCalendarDays("2027-03-15", -30), "2027-02-13");
+assert.equal(knownStateCode("Texas"), "TX");
+assert.equal(knownStateCode("tx"), "TX");
+assert.equal(knownStateCode(""), null);
+assert.equal(knownStateCode("Nope"), null);
+assert.equal(lienStateMismatch("OK", "TX"), "TX");
+assert.equal(lienStateMismatch("Texas", "TX"), null);
+assert.equal(lienStateMismatch("OK", ""), null);
 
 const dayRule: LienDeadlineRule = {
   state: "ZZ",
@@ -213,6 +247,8 @@ assert.equal(payload.state, "OK");
 assert.equal(payload.lien_filing_deadline, "2026-10-15");
 assert.equal(payload.status, "monitoring");
 assert.equal(payload.owner_name, "Ada Owner");
+assert.equal(payload.county_recorder, "");
+assert.equal(payload.homestead, "unknown");
 
 assert.match(lienActivityNote(undefined, prepared) ?? "", /Lien tracking started/);
 assert.equal(

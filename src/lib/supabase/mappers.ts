@@ -31,6 +31,7 @@ import { customFieldsJson, fillJobRecord, parseCustomFields } from "@/lib/job-re
 import { fillCompanyFile, parseCompanyFileCategory } from "@/lib/company-files";
 import { parseMarket } from "@/lib/market";
 import {
+  isHomesteadStatus,
   isLienStatus,
   isWaiverCondition,
   isWaiverDirection,
@@ -1356,6 +1357,8 @@ export function mapJobLien(row: Database["public"]["Tables"]["job_liens"]["Row"]
     lienReleaseDate: isoDateOnly(row.lien_release_date),
     status: isLienStatus(row.status) ? row.status : "monitoring",
     amountOwed: Number(row.amount_owed) || 0,
+    countyRecorder: row.county_recorder ?? "",
+    homestead: isHomesteadStatus(row.homestead) ? row.homestead : "unknown",
     notes: row.notes ?? "",
     updatedAt: row.updated_at,
   };

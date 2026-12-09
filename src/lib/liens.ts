@@ -13,6 +13,10 @@
 export const LIEN_DATE_DISCLAIMER =
   "Estimate — verify with your attorney. These dates come from the lien rule table, not a filed legal opinion.";
 
+/** Shown at the bottom of the job lien tile. */
+export const LIEN_TILE_DISCLAIMER =
+  "Dates are estimates from the lien rule table, not legal advice. Confirm deadlines and homestead requirements with your attorney before filing.";
+
 export const DEFAULT_LIEN_STATE = "OK";
 
 /** Open files that still need a filing or a release. */
@@ -36,6 +40,20 @@ export const LIEN_STATUS_LABELS: Record<LienStatus, string> = {
   filed: "Filed",
   released: "Released",
   paid: "Paid",
+};
+
+/** The four stages on the lien tile. Paid and released share the last stage. */
+export const LIEN_TILE_STAGES = ["monitoring", "notice_sent", "filed", "paid"] as const;
+
+export const LIEN_TILE_STAGE_LABELS = ["Monitoring", "Notice sent", "Lien filed", "Paid / released"] as const;
+
+export const HOMESTEAD_STATUSES = ["unknown", "confirmed", "not_homestead"] as const;
+export type HomesteadStatus = (typeof HOMESTEAD_STATUSES)[number];
+
+export const HOMESTEAD_LABELS: Record<HomesteadStatus, string> = {
+  unknown: "Not confirmed",
+  confirmed: "Confirmed",
+  not_homestead: "Not a homestead",
 };
 
 /** Still on the books. Not needed, released, and paid are closed. */
@@ -73,24 +91,49 @@ export const WAIVER_SCOPE_LABELS: Record<WaiverScope, string> = {
 
 export type LienRuleRole = "original_contractor" | "subcontractor" | "materialman";
 
+export const LIEN_ROLE_LABELS: Record<LienRuleRole, string> = {
+  original_contractor: "Original contractor",
+  subcontractor: "Subcontractor",
+  materialman: "Material supplier",
+};
+
+export type LienMonthDayDeadline = {
+  /** Day of the target month, usually 15. Clamped when the month is shorter. */
+  day: number;
+  /** Calendar months after the month of last furnishing. 3 from December is March. */
+  monthsAfter: number;
+};
+
 export type LienDeadlineRule = {
   /** Two-letter state code, e.g. "OK". */
   state: string;
   name: string;
   role: LienRuleRole;
   /**
-   * Calendar months after last furnishing. Used when set.
+   * Calendar months after last furnishing. Used when the month-day rule is unset.
    * Leave null and set filingDaysAfterLastFurnished for a day-count state.
    */
   filingMonthsAfterLastFurnished: number | null;
-  /** Calendar days after last furnishing, used only when months is null. */
+  /** Calendar days after last furnishing, used only when the other filing rules are unset. */
   filingDaysAfterLastFurnished: number | null;
+  /**
+   * Affidavit due on a fixed day of a later calendar month.
+   * The 15th day of the 3rd month after December is March 15.
+   * Checked before the month-count and day-count fields.
+   */
+  filingDayOfMonthAfterLastFurnished?: LienMonthDayDeadline | null;
   /**
    * Calendar days after first furnishing for a pre-lien notice.
    * Null means this rule does not calculate a pre-lien due date
    * (the office can still type one).
    */
   preLienDaysAfterFirstFurnished: number | null;
+  /** Calendar days after the affidavit is filed to send a copy to the owner. */
+  ownerCopyDaysAfterFiling?: number | null;
+  /** Whole years after the filing deadline to bring a foreclosure suit. */
+  foreclosureYearsAfterFilingDeadline?: number | null;
+  /** Short cite on the lien tile, e.g. "Texas Prop. Code ch. 53". */
+  citation?: string;
   summary: string;
 };
 
@@ -104,6 +147,21 @@ export const LIEN_DEADLINE_RULES: readonly LienDeadlineRule[] = [
     preLienDaysAfterFirstFurnished: null,
     summary:
       "Oklahoma, original contractor: a lien statement is due 4 months after the date labor or materials were last furnished.",
+  },
+  {
+    state: "TX",
+    name: "Texas",
+    role: "original_contractor",
+    filingMonthsAfterLastFurnished: null,
+    filingDaysAfterLastFurnished: null,
+    // Office planning row for the lien tile. Confirm the month count with counsel.
+    filingDayOfMonthAfterLastFurnished: { day: 15, monthsAfter: 3 },
+    preLienDaysAfterFirstFurnished: null,
+    ownerCopyDaysAfterFiling: 5,
+    foreclosureYearsAfterFilingDeadline: 1,
+    citation: "Texas Prop. Code ch. 53",
+    summary:
+      "Texas, original contractor: a lien affidavit is due on the 15th day of the 3rd month after completion. Send a copy to the owner within 5 days of filing. Suit to foreclose is 1 year after the filing deadline.",
   },
 ];
 
@@ -180,6 +238,9 @@ export interface JobLien {
   lienReleaseDate: string | null;
   status: LienStatus;
   amountOwed: number;
+  /** County clerk the affidavit would be filed with. Office note, not a lookup. */
+  countyRecorder: string;
+  homestead: HomesteadStatus;
   notes: string;
   updatedAt: string;
 }
@@ -223,6 +284,33 @@ type DateParts = { y: number; m: number; d: number };
 
 export function isLienStatus(value: string): value is LienStatus {
   return (LIEN_STATUSES as readonly string[]).includes(value);
+}
+
+export function isHomesteadStatus(value: string): value is HomesteadStatus {
+  return (HOMESTEAD_STATUSES as readonly string[]).includes(value);
+}
+
+/** A real state on the job site. Blank and unknown text stay null so they do not become Oklahoma. */
+export function knownStateCode(value: string | null | undefined) {
+  const raw = (value ?? "").trim();
+  if (!raw) return null;
+  const upper = raw.toUpperCase();
+  if (US_STATES.some((item) => item.code === upper)) return upper;
+  const byName = US_STATES.find((item) => item.name.toLowerCase() === raw.toLowerCase());
+  return byName?.code ?? null;
+}
+
+export function lienStateName(value: string | null | undefined) {
+  const code = knownStateCode(value) ?? normalizeLienState(value);
+  return US_STATES.find((item) => item.code === code)?.name ?? code;
+}
+
+/** Property state when it is a known state and the lien file is using a different one. */
+export function lienStateMismatch(lienState: string | null | undefined, propertyState: string | null | undefined) {
+  const property = knownStateCode(propertyState);
+  if (!property) return null;
+  if (normalizeLienState(lienState) === property) return null;
+  return property;
 }
 
 export function isWaiverDirection(value: string): value is WaiverDirection {
@@ -280,6 +368,49 @@ function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+/** Day of the Nth calendar month after `iso`'s month. December + 3 months, day 15, is March 15. */
+export function dayOfNthMonthAfter(iso: string, monthsAfter: number, day: number) {
+  const parts = parseIsoDate(iso);
+  if (!parts || !Number.isFinite(monthsAfter) || !Number.isFinite(day)) return null;
+  const total = parts.y * 12 + (parts.m - 1) + monthsAfter;
+  const year = Math.floor(total / 12);
+  const month = (total % 12) + 1;
+  const clamped = Math.min(Math.max(1, Math.trunc(day)), daysInMonth(year, month));
+  return formatIsoDate({ y: year, m: month, d: clamped });
+}
+
+function ordinal(n: number) {
+  const mod = n % 100;
+  if (mod >= 11 && mod <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
+/** Short line under the filing dot on the lien timeline. */
+export function filingDeadlinePhrase(rule: LienDeadlineRule | null) {
+  const monthDay = rule?.filingDayOfMonthAfterLastFurnished;
+  if (monthDay) {
+    return `${ordinal(monthDay.day)} day of ${ordinal(monthDay.monthsAfter)} month after completion`;
+  }
+  if (rule?.filingMonthsAfterLastFurnished != null) {
+    const count = rule.filingMonthsAfterLastFurnished;
+    return count === 1 ? "1 month after last furnishing" : `${count} months after last furnishing`;
+  }
+  if (rule?.filingDaysAfterLastFurnished != null) {
+    const count = rule.filingDaysAfterLastFurnished;
+    return count === 1 ? "1 day after last furnishing" : `${count} days after last furnishing`;
+  }
+  return null;
+}
+
 /** Add calendar months. Day 31 lands on the last day when the target month is shorter. */
 export function addCalendarMonths(iso: string, months: number) {
   const parts = parseIsoDate(iso);
@@ -329,6 +460,10 @@ export function computedFilingDeadline(
   if (!last) return null;
   const rule = lienRuleForState(record.state, rules);
   if (!rule) return null;
+  if (rule.filingDayOfMonthAfterLastFurnished) {
+    const { day, monthsAfter } = rule.filingDayOfMonthAfterLastFurnished;
+    return dayOfNthMonthAfter(last, monthsAfter, day);
+  }
   if (rule.filingMonthsAfterLastFurnished != null) {
     return addCalendarMonths(last, rule.filingMonthsAfterLastFurnished);
   }
@@ -336,6 +471,50 @@ export function computedFilingDeadline(
     return addCalendarDays(last, rule.filingDaysAfterLastFurnished);
   }
   return null;
+}
+
+/**
+ * Filing date for the tile. Uses last furnishing when it is set, otherwise
+ * first furnishing, so the office can see a deadline before completion is locked.
+ * The saved deadline still waits for last furnishing.
+ */
+export function projectedFilingDeadline(
+  record: Pick<JobLien, "state" | "firstFurnishedDate" | "lastFurnishedDate">,
+  rules: readonly LienDeadlineRule[] = LIEN_DEADLINE_RULES,
+) {
+  const anchor = isoDateOnly(record.lastFurnishedDate) ?? isoDateOnly(record.firstFurnishedDate);
+  if (!anchor) return null;
+  return computedFilingDeadline({ state: record.state, lastFurnishedDate: anchor }, rules);
+}
+
+export function filingDeadlineIsLocked(record: Pick<JobLien, "lastFurnishedDate">) {
+  return Boolean(isoDateOnly(record.lastFurnishedDate));
+}
+
+export function foreclosureDeadline(filingDeadline: string | null, rule: LienDeadlineRule | null) {
+  if (!filingDeadline || !rule?.foreclosureYearsAfterFilingDeadline) return null;
+  return addCalendarMonths(filingDeadline, rule.foreclosureYearsAfterFilingDeadline * 12);
+}
+
+export type LienReminder = {
+  date: string;
+  label: string;
+  audience: "pm" | "office";
+};
+
+/** The two reminders drawn on the lien tile, counted back from the filing deadline. */
+export function lienReminderDates(deadline: string | null): LienReminder[] {
+  if (!deadline) return [];
+  const monthOut = addCalendarDays(deadline, -30);
+  const weekOut = addCalendarDays(deadline, -7);
+  const reminders: LienReminder[] = [];
+  if (monthOut) {
+    reminders.push({ date: monthOut, label: "30 days before filing deadline", audience: "pm" });
+  }
+  if (weekOut) {
+    reminders.push({ date: weekOut, label: "7 days before filing deadline", audience: "office" });
+  }
+  return reminders;
 }
 
 export function computedPreLienDue(
@@ -386,6 +565,8 @@ export function withLienDeadlines(
     propertyAddress: record.propertyAddress.trim(),
     notes: record.notes,
     amountOwed: Number.isFinite(record.amountOwed) ? record.amountOwed : 0,
+    countyRecorder: (record.countyRecorder ?? "").trim(),
+    homestead: isHomesteadStatus(record.homestead) ? record.homestead : "unknown",
     firstFurnishedDate: blankDate(record.firstFurnishedDate),
     lastFurnishedDate: blankDate(record.lastFurnishedDate),
     preLienNoticeSentDate: blankDate(record.preLienNoticeSentDate),
@@ -477,6 +658,8 @@ export function emptyJobLien(
     lienReleaseDate: null,
     status: "monitoring",
     amountOwed: 0,
+    countyRecorder: "",
+    homestead: "unknown",
     notes: "",
     updatedAt: extras?.updatedAt ?? new Date(0).toISOString(),
   };
@@ -527,6 +710,8 @@ export function jobLienPayload(record: JobLien, companyId: string) {
     lien_release_date: next.lienReleaseDate,
     status: next.status,
     amount_owed: next.amountOwed,
+    county_recorder: next.countyRecorder.trim(),
+    homestead: isHomesteadStatus(next.homestead) ? next.homestead : "unknown",
     notes: next.notes,
     updated_at: next.updatedAt,
   };
