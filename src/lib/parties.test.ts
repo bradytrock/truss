@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import {
   canAddSecondHomeowner,
   coOwnerContact,
+  contactsOnJob,
   customerContactDetails,
+  homeownersOnJob,
   isCompanyCustomerName,
   isJobHomeowner,
   jobHomeownersForEstimate,
@@ -233,6 +235,20 @@ assert.equal(
     dana.id,
   ),
   null,
+);
+
+const everyone = [dana, jordan, adjuster, manager];
+assert.deepEqual(
+  contactsOnJob(undefined, everyone).map((person) => person.id),
+  [],
+);
+assert.deepEqual(
+  homeownersOnJob(undefined, everyone, [dana.id]).map((person) => person.id),
+  [dana.id],
+);
+assert.deepEqual(
+  homeownersOnJob(job({ id: "j1", primaryContactId: dana.id }), everyone).map((person) => person.id),
+  [dana.id],
 );
 
 console.log("parties.test.ts ok");

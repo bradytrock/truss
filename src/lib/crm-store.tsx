@@ -5982,6 +5982,17 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         input.jobId ||
         state.jobs.find((job) => job.opportunityId === opportunityId)?.id ||
         null;
+      if (!pipelineJobId && opportunityId && supabase) {
+        const { data: leadJob } = await supabase
+          .from("jobs")
+          .select("id")
+          .eq("company_id", user.companyId)
+          .eq("opportunity_id", opportunityId)
+          .is("deleted_at", null)
+          .limit(1)
+          .maybeSingle();
+        pipelineJobId = leadJob?.id ?? null;
+      }
       const linked = siteFromLinked(pipelineJobId, opportunityId, state.jobs, state.opportunities);
       const template = input.templateId
         ? state.estimateTemplates.find((item) => item.id === input.templateId)
