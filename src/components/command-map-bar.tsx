@@ -13,6 +13,7 @@ export function CommandMapBar({
   showHail,
   showWarnings,
   showOutlook,
+  showCells,
   showPins,
   showCrew,
   onLayer,
@@ -32,9 +33,10 @@ export function CommandMapBar({
   showHail: boolean;
   showWarnings: boolean;
   showOutlook: boolean;
+  showCells: boolean;
   showPins: boolean;
   showCrew: boolean;
-  onLayer: (layer: "radar" | "warnings" | "hail" | "pins" | "outlook", next: boolean) => void;
+  onLayer: (layer: "radar" | "warnings" | "hail" | "pins" | "outlook" | "cells", next: boolean) => void;
   onToggleCrew: () => void;
   warningCount: number;
   jobCount: number;
@@ -104,14 +106,7 @@ export function CommandMapBar({
         onClick={() => onLayer("warnings", !showWarnings)}
       />
       <LayerPill label="SPC outlook" on={showOutlook} onClick={() => onLayer("outlook", !showOutlook)} />
-      <button
-        type="button"
-        disabled
-        title="Cell tracks are not on this feed."
-        className="inline-flex h-9 shrink-0 cursor-not-allowed items-center rounded-full border border-[#e6e6e6] bg-white px-3 text-sm text-[#a1a1aa] shadow-sm"
-      >
-        Storm tracks
-      </button>
+      <LayerPill label="Storm tracks" on={showCells} onClick={() => onLayer("cells", !showCells)} />
       <LayerPill
         label={`Jobs · ${jobCount}`}
         on={showPins}
