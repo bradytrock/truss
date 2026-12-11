@@ -30,7 +30,7 @@ export default function CompanyCamSettingsPage() {
     >
       <IntegrationSettingsChrome
         title="CompanyCam"
-        description="Connect this company's own CompanyCam account. Jobs can link a project and copy those photos into Azure."
+        description="Connect this company's own CompanyCam account. A job picks up the CompanyCam project at the same address, and those photos are copied into the gallery."
       >
         <CompanyCamSettingsForm />
       </IntegrationSettingsChrome>
@@ -154,7 +154,7 @@ function CompanyCamSettingsForm() {
           <CardTitle>Photo webhook</CardTitle>
           <CardDescription>
             Saving a token registers this URL with that CompanyCam account. Photos added or edited
-            on a linked project are copied into this company's storage. The gallery reads that
+            on the project at the job&apos;s address are copied into this company&apos;s storage. The gallery reads that
             copy. Opening the job also drops photos that were removed in CompanyCam. Keys expire
             in CompanyCam, so paste a fresh one before the current key stops working.
           </CardDescription>

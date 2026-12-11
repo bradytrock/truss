@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { storeCompanyCamWebhookPhoto } from "@/lib/companycam-server";
+import { attachCompanyCamWebhookProject, storeCompanyCamWebhookPhoto } from "@/lib/companycam-server";
 import { companyCamSignatureMatches, parseCompanyCamWebhook } from "@/lib/companycam";
 import { railwayClientOptions } from "@/lib/railway-rest";
 import { getSupabaseKey, getSupabaseUrl } from "@/lib/supabase/env";
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, skipped: true, reason: event.eventType || "ignored" });
   }
 
-  const stored = await storeCompanyCamWebhookPhoto(supabase, { token, photo: event.photo });
+  let stored = await storeCompanyCamWebhookPhoto(supabase, { token, photo: event.photo });
   if (stored.error) {
     if (isMissingCompanyCam(stored.error)) {
       return NextResponse.json({ ok: true, skipped: true, reason: "run_companycam_sql" });
@@ -64,7 +64,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: stored.error.message }, { status: 503 });
   }
 
-  const row = stored.data && typeof stored.data === "object" ? (stored.data as Record<string, unknown>) : null;
+  let row = stored.data && typeof stored.data === "object" ? (stored.data as Record<string, unknown>) : null;
+  if (row?.skipped === true && row.reason === "project_not_linked") {
+    try {
+      const attached = await attachCompanyCamWebhookProject(supabase, {
+        webhookToken: token,
+        projectId: event.photo.projectId,
+      });
+      if (attached.linked) {
+        stored = await storeCompanyCamWebhookPhoto(supabase, { token, photo: event.photo });
+        if (stored.error) {
+          if (isMissingCompanyCam(stored.error)) {
+            return NextResponse.json({ ok: true, skipped: true, reason: "run_companycam_sql" });
+          }
+          return NextResponse.json({ error: stored.error.message }, { status: 503 });
+        }
+        row = stored.data && typeof stored.data === "object" ? (stored.data as Record<string, unknown>) : null;
+      }
+    } catch {
+      // The photo stays unlinked until the job is opened or CompanyCam sends it again.
+    }
+  }
   if (row?.ok === false && (row.error === "invalid_token" || row.error === "missing_token")) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
