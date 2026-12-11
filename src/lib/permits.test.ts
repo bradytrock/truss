@@ -530,4 +530,53 @@ for (const relative of ["permits-server.ts", "permits-send.ts", "../app/api/perm
   assert.doesNotMatch(text, /adjuster/i, relative);
 }
 
+const cronRoute = readFileSync(new URL("../app/api/cron/permits/route.ts", import.meta.url), "utf8");
+assert.match(cronRoute, /CRON_SECRET/);
+assert.match(cronRoute, /staffAuthorized/);
+assert.match(cronRoute, /status: 401/);
+assert.match(cronRoute, /SUPABASE_SERVICE_ROLE_KEY/);
+assert.match(cronRoute, /permit_sweep_context/);
+assert.match(cronRoute, /permit_commit_sweep/);
+assert.doesNotMatch(cronRoute, /createAnonClient/);
+assert.doesNotMatch(cronRoute, /getSupabaseKey\(/);
+assert.match(cronRoute, /SUPABASE_SERVICE_ROLE_KEY is not set/);
+
+const lockdownPath = new URL("../../supabase/migrations/20261209230000_permit_sweep_lockdown.sql", import.meta.url);
+const lockdown = readFileSync(lockdownPath, "utf8");
+const bootstrap = readFileSync(new URL("../../supabase/bootstrap.sql", import.meta.url), "utf8");
+const lockedFromApi = [
+  "public.permit_sweep_context()",
+  "public.permit_commit_sweep(jsonb)",
+  "public.permit_closeout_block_message(uuid)",
+  "public.permits_block_job_closeout()",
+  "public.permits_validate()",
+  "public.permits_audit()",
+  "public.permit_inspections_guard()",
+  "public.permit_settings_guard()",
+  "public.permit_deliveries_guard()",
+];
+for (const signature of lockedFromApi) {
+  const revoke = `revoke execute on function ${signature} from anon, authenticated, public;`;
+  assert.ok(lockdown.includes(revoke), revoke);
+  assert.ok(bootstrap.includes(revoke), `bootstrap missing ${revoke}`);
+}
+assert.match(lockdown, /grant execute on function public\.permit_sweep_context\(\) to service_role;/);
+assert.match(lockdown, /grant execute on function public\.permit_commit_sweep\(jsonb\) to service_role;/);
+assert.doesNotMatch(lockdown, /to anon/);
+assert.doesNotMatch(lockdown, /grant execute on function public\.permit_sweep_context\(\) to authenticated/);
+assert.doesNotMatch(lockdown, /grant execute on function public\.permit_commit_sweep\(jsonb\) to authenticated/);
+assert.match(
+  lockdown,
+  /revoke execute on function public\.leave_staff_notice\(uuid, uuid, text, text, text\) from anon, public;/,
+);
+assert.match(
+  lockdown,
+  /grant execute on function public\.leave_staff_notice\(uuid, uuid, text, text, text\) to authenticated;/,
+);
+assert.equal(bootstrap.includes(lockdown.trim()), true);
+const envExample = readFileSync(new URL("../../.env.example", import.meta.url), "utf8");
+assert.match(envExample, /SUPABASE_SERVICE_ROLE_KEY/);
+assert.match(envExample, /permit sweep/i);
+assert.match(envExample, /Railway/);
+
 console.log("permits.test.ts ok");

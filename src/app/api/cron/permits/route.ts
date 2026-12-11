@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { appOrigin } from "@/lib/app-origin";
 import {
@@ -8,10 +9,10 @@ import {
   utcDay,
 } from "@/lib/permits";
 import { deliverPermitEmails } from "@/lib/permits-send";
-import { createAnonClient } from "@/lib/supabase/anon";
 import { readSessionUser } from "@/lib/session-user";
-import { createClient } from "@/lib/supabase/server";
-import type { Json } from "@/lib/supabase/database.types";
+import type { Database, Json } from "@/lib/supabase/database.types";
+import { getSupabaseUrl } from "@/lib/supabase/env";
+import { createClient as createServerClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,12 +28,22 @@ function cronAuthorized(request: Request) {
 
 async function staffAuthorized() {
   try {
-    const supabase = await createClient();
+    const supabase = await createServerClient();
     const user = await readSessionUser(supabase);
     return Boolean(user);
   } catch {
     return false;
   }
+}
+
+/** Service role only. permit_sweep_context and permit_commit_sweep are not granted to anon. */
+function serviceClient() {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+  const url = getSupabaseUrl();
+  if (!serviceKey || !url) return null;
+  return createClient<Database>(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 }
 
 function commitEmails(value: unknown) {
@@ -65,7 +76,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const supabase = createAnonClient();
+  const supabase = serviceClient();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: "SUPABASE_SERVICE_ROLE_KEY is not set.", reminded: 0 },
+      { status: 500 },
+    );
+  }
   const contextResult = await supabase.rpc("permit_sweep_context");
   if (contextResult.error) {
     return NextResponse.json({ error: contextResult.error.message, reminded: 0 }, { status: 500 });
