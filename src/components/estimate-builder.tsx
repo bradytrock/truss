@@ -249,13 +249,10 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
       : coOwnerContact(job, crm.contacts, estimate.contactId);
   const secondSignerName = secondContact?.name || inferredCoOwner?.name || null;
   const jobPhotos = useMemo(
-    () =>
-      estimate.jobId
-        ? crm.photos.filter((photo) => photo.jobId === estimate.jobId && !photo.deletedAt)
-        : [],
-    [crm.photos, estimate.jobId],
+    () => (job ? crm.photos.filter((photo) => photo.jobId === job.id && !photo.deletedAt) : []),
+    [crm.photos, job],
   );
-  const galleryHint = estimate.jobId
+  const galleryHint = job
     ? jobPhotos.length === 0
       ? "This job does not have photos yet. Add them on the job record, then attach them here."
       : undefined
@@ -1705,7 +1702,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
         onTexted={(sent) =>
           crm.logOutboundText({
             ...sent,
-            jobId: estimate.jobId,
+            jobId: job?.id ?? estimate.jobId,
             opportunityId: estimate.opportunityId,
             contactId: sent.contactId || estimate.contactId,
           })
@@ -1713,7 +1710,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
         onEmailed={(sent) =>
           crm.logOutboundEmail({
             ...sent,
-            jobId: estimate.jobId,
+            jobId: job?.id ?? estimate.jobId,
             opportunityId: estimate.opportunityId,
             contactId: sent.contactId || estimate.contactId,
           })
