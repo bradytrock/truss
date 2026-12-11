@@ -40183,7 +40183,6 @@ $$;
 revoke all on function public.shared_estimate(text) from public;
 grant execute on function public.shared_estimate(text) to anon, authenticated;
 
-
 -- ========== 20261208180000_invoice_contract_types.sql ==========
 -- Named invoice contracts at the company (IAF, Final Invoice, and so on),
 -- plus which contract an invoice uses. The default body stays in default_invoice_terms.
@@ -40205,6 +40204,652 @@ set invoice_contract_types = jsonb_build_array(
 )
 where coalesce(invoice_contract_types, '[]'::jsonb) = '[]'::jsonb
   and coalesce(trim(default_invoice_terms), '') <> '';
+
+-- ========== 20261208190000_activity_mentions.sql ==========
+-- Who was @mentioned on a job / lead / client activity note.
+-- Tagging someone in Activity should notify them on Home and by email.
+
+alter table public.activities
+  add column if not exists author_staff_id text,
+  add column if not exists mentioned_staff_ids text[] not null default '{}';
+
+create index if not exists activities_mentions_idx
+  on public.activities using gin (mentioned_staff_ids);
+
+-- ========== 20261208191500_discount_description.sql ==========
+-- Optional label for the document-level discount (estimates + templates).
+-- Shown on proposals/PDFs and used as the discount line description when converting to an invoice.
+-- Fall back to "Discount" / "Discount (n%)" when blank.
+
+alter table public.estimates
+  add column if not exists discount_description text not null default '';
+
+alter table public.estimate_templates
+  add column if not exists discount_description text not null default '';
+
+create or replace function public.estimate_discount_line_label(
+  p_kind text,
+  p_value numeric,
+  p_description text
+) returns text
+language sql
+immutable
+as $$
+  select case
+    when nullif(trim(coalesce(p_description, '')), '') is not null
+      then trim(p_description)
+    when coalesce(p_kind, 'percent') = 'percent'
+      then 'Discount (' || trim(to_char(coalesce(p_value, 0), 'FM999990.###')) || '%)'
+    else 'Discount'
+  end;
+$$;
+
+revoke all on function public.estimate_discount_line_label(text, numeric, text) from public;
+grant execute on function public.estimate_discount_line_label(text, numeric, text) to anon, authenticated;
+
+
+create or replace function public.shared_estimate(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  est public.estimates%rowtype;
+  company public.companies%rowtype;
+  contact_name text;
+  contact_phone text;
+  contact_email text;
+  second_name text;
+  second_phone text;
+  second_email text;
+  customer_name text;
+  work_market text;
+  v_token text;
+  v_role text;
+begin
+  if p_token is null or length(trim(p_token)) < 6 then
+    return null;
+  end if;
+  v_token := trim(p_token);
+  select * into est
+  from public.estimates
+  where share_token = v_token
+     or (second_share_token <> '' and second_share_token = v_token)
+  limit 1;
+  if not found then
+    return null;
+  end if;
+
+  if est.second_contact_id is not null
+     and est.second_share_token <> ''
+     and est.second_share_token = v_token
+     and est.share_token is distinct from v_token then
+    v_role := 'second';
+  else
+    v_role := 'primary';
+  end if;
+
+  if est.status = 'sent' then
+    update public.estimates set status = 'viewed' where id = est.id;
+    est.status := 'viewed';
+  end if;
+
+  select * into company from public.companies where id = est.company_id;
+  select c.name, c.phone, c.email
+    into contact_name, contact_phone, contact_email
+  from public.contacts c
+  where c.id = coalesce(
+    est.contact_id,
+    (select j.primary_contact_id from public.jobs j where j.id = est.job_id),
+    (select o.primary_contact_id from public.opportunities o where o.id = est.opportunity_id)
+  );
+  select c.name, c.phone, c.email
+    into second_name, second_phone, second_email
+  from public.contacts c
+  where c.id = est.second_contact_id;
+  customer_name := coalesce(contact_name, 'Homeowner');
+  if second_name is not null and second_name <> '' and second_name is distinct from contact_name then
+    customer_name := customer_name || ' and ' || second_name;
+  end if;
+  select coalesce(
+    (select nullif(j.market, '') from public.jobs j where j.id = est.job_id),
+    (select nullif(o.market, '') from public.opportunities o where o.id = est.opportunity_id),
+    'residential'
+  ) into work_market;
+  return jsonb_build_object(
+    'customer', customer_name,
+    'customerPhone', coalesce(contact_phone, ''),
+    'customerEmail', coalesce(contact_email, ''),
+    'primaryCustomer', coalesce(contact_name, 'Homeowner'),
+    'secondCustomer', second_name,
+    'secondCustomerPhone', coalesce(second_phone, ''),
+    'secondCustomerEmail', coalesce(second_email, ''),
+    'viewerSigner', v_role,
+    'market', work_market,
+    'company', jsonb_build_object(
+      'name', coalesce(company.name, ''),
+      'slug', coalesce(company.slug, ''),
+      'phone', coalesce(company.phone, ''),
+      'email', coalesce(company.email, ''),
+      'website', coalesce(company.website, ''),
+      'street', coalesce(company.street, ''),
+      'city', coalesce(company.city, ''),
+      'state', coalesce(company.state, ''),
+      'postalCode', coalesce(company.postal_code, ''),
+      'licenseNumber', coalesce(company.license_number, ''),
+      'logoUrl', coalesce(company.logo_url, ''),
+      'paymentVenmo', coalesce(company.payment_venmo, ''),
+      'paymentZelle', coalesce(company.payment_zelle, ''),
+      'paymentCashapp', coalesce(company.payment_cashapp, ''),
+      'paymentPaypal', coalesce(company.payment_paypal, ''),
+      'paymentNote', coalesce(company.payment_note, '')
+    ),
+    'projectManager', public.document_project_manager(est.company_id, est.job_id, est.opportunity_id),
+    'estimate', jsonb_build_object(
+      'id', est.id,
+      'number', est.number,
+      'name', est.name,
+      'clientId', est.client_id,
+      'opportunityId', est.opportunity_id,
+      'jobId', est.job_id,
+      'contactId', est.contact_id,
+      'secondContactId', est.second_contact_id,
+      'status', est.status,
+      'notes', coalesce(est.notes, ''),
+      'validUntil', est.valid_until,
+      'sentAt', est.sent_at,
+      'acceptedAt', est.accepted_at,
+      'secondAcceptedAt', est.second_accepted_at,
+      'ownerSignedAt', est.owner_signed_at,
+      'ownerSignedName', est.owner_signed_name,
+      'ownerSignedImage', coalesce(est.owner_signed_image, ''),
+      'ownerSignedStaffId', est.owner_signed_staff_id,
+      'ownerSignedTitle', coalesce(est.owner_signed_title, ''),
+      'createdAt', est.created_at,
+      'taxRate', case when work_market = 'commercial' then est.tax_rate else 0 end,
+      'discountKind', est.discount_kind,
+      'discountValue', est.discount_value,
+      'discountDescription', coalesce(est.discount_description, ''),
+      'depositKind', est.deposit_kind,
+      'depositValue', est.deposit_value,
+      'marginPercent', coalesce(est.margin_percent, 0),
+      'intro', est.intro,
+      'terms', est.terms,
+      'street', est.street,
+      'city', est.city,
+      'state', est.state,
+      'postalCode', est.postal_code,
+      'shareToken', est.share_token,
+      'secondShareToken', est.second_share_token,
+      'signatureName', coalesce(est.signature_name, ''),
+      'signatureImage', coalesce(est.signature_image, ''),
+      'secondSignatureName', coalesce(est.second_signature_name, ''),
+      'secondSignatureImage', coalesce(est.second_signature_image, ''),
+      'subtotalOverride', est.subtotal_override,
+      'hideLinePrices', coalesce(est.hide_line_prices, false),
+      'packageMode', coalesce(est.package_mode, ''),
+      'selectedPackage', coalesce(est.selected_package, 'better'),
+      'signedContractFileId', est.signed_contract_file_id,
+      'signedContractFileName', coalesce((
+        select f.name from public.job_files f where f.id = est.signed_contract_file_id
+      ), '')
+    ),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', line.id,
+        'estimateId', line.estimate_id,
+        'catalogItemId', line.catalog_item_id,
+        'title', line.title,
+        'description', line.description,
+        'quantity', line.quantity,
+        'unit', line.unit,
+        'unitCost', line.unit_cost,
+        'sortOrder', line.sort_order,
+        'groupName', line.group_name,
+        'optional', line.optional,
+        'selected', line.selected,
+        'taxable', line.taxable,
+        'package', coalesce(line.package, ''),
+        'photoIds', coalesce(line.photo_ids, '{}'::uuid[]),
+        'photos', (
+          select coalesce(jsonb_agg(
+            jsonb_build_object(
+              'id', photo.id,
+              'imageUrl', photo.image_url,
+              'caption', coalesce(photo.caption, '')
+            ) order by ord.ord
+          ), '[]'::jsonb)
+          from unnest(coalesce(line.photo_ids, '{}'::uuid[])) with ordinality as ord(id, ord)
+          join public.job_photos photo on photo.id = ord.id
+        )
+      ) order by line.sort_order)
+      from public.estimate_lines line
+      where line.estimate_id = est.id
+    ), '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', payment.id,
+        'invoiceId', payment.invoice_id,
+        'jobId', payment.job_id,
+        'estimateId', payment.estimate_id,
+        'amount', payment.amount,
+        'method', payment.method,
+        'paidAt', payment.paid_at,
+        'reference', payment.reference,
+        'postingStatus', payment.posting_status
+      ) order by payment.paid_at)
+      from public.payments payment
+      where payment.estimate_id = est.id
+        and payment.posting_status in ('pending', 'posted')
+    ), '[]'::jsonb),
+    'files', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', attachment.id,
+        'name', attachment.name,
+        'mimeType', coalesce(attachment.mime_type, ''),
+        'sizeBytes', coalesce(attachment.size_bytes, 0),
+        'url', coalesce(attachment.url, ''),
+        'storagePath', coalesce(attachment.storage_path, ''),
+        'createdAt', attachment.created_at
+      ) order by attachment.created_at)
+      from public.estimate_files attachment
+      where attachment.estimate_id = est.id
+        and attachment.company_id = est.company_id
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function public.shared_estimate(text) from public;
+grant execute on function public.shared_estimate(text) to anon, authenticated;
+
+
+create or replace function public.convert_estimate_to_invoice(
+  p_client_request_id uuid,
+  p_estimate_id uuid,
+  p_lines jsonb default null,
+  p_name text default null,
+  p_notes text default null,
+  p_due_at date default null,
+  p_terms text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  est public.estimates%rowtype;
+  job public.jobs%rowtype;
+  inv public.invoices%rowtype;
+  v_number text;
+  v_share text;
+  v_terms text;
+  v_name text;
+  v_notes text;
+  v_due date;
+  v_lines jsonb;
+  v_line jsonb;
+  v_sort integer;
+  v_line_subtotal numeric(14, 2);
+  v_subtotal numeric(14, 2);
+  v_discount numeric(14, 2);
+  v_taxable numeric(14, 2);
+  v_tax numeric(14, 2);
+  v_desc text;
+  v_qty numeric(14, 4);
+  v_unit text;
+  v_cost numeric(14, 2);
+begin
+  v_company := public.current_company_id();
+  if v_company is null then
+    return jsonb_build_object('ok', false, 'error', 'Not signed in.');
+  end if;
+  if p_client_request_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Client request id is required.');
+  end if;
+  if p_estimate_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Estimate id is required.');
+  end if;
+
+  select * into inv
+  from public.invoices
+  where company_id = v_company
+    and client_request_id = p_client_request_id
+  limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', true,
+      'duplicate', true,
+      'invoice_id', inv.id,
+      'number', inv.number,
+      'draw_kind', inv.draw_kind,
+      'draw_index', inv.draw_index,
+      'estimate_id', inv.estimate_id,
+      'job_id', inv.job_id,
+      'status', inv.status,
+      'due_at', inv.due_at,
+      'name', inv.name,
+      'share_token', inv.share_token
+    );
+  end if;
+
+  select * into est
+  from public.estimates
+  where id = p_estimate_id
+    and company_id = v_company
+  limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Estimate not found.');
+  end if;
+
+  if est.job_id is not null then
+    select * into job from public.jobs where id = est.job_id and company_id = v_company;
+  end if;
+  if not found and est.opportunity_id is not null then
+    select * into job
+    from public.jobs
+    where opportunity_id = est.opportunity_id
+      and company_id = v_company
+    limit 1;
+  end if;
+
+  if p_lines is not null and jsonb_typeof(p_lines) = 'array' and jsonb_array_length(p_lines) > 0 then
+    v_lines := p_lines;
+  else
+    -- Copy included estimate lines (package-aware). Lump-sum / discount / tax
+    -- match the web invoiceLinesFromEstimate shape when possible.
+    select coalesce(sum(line.quantity * line.unit_cost), 0) into v_line_subtotal
+    from public.estimate_lines line
+    where line.estimate_id = est.id
+      and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+      and (
+        coalesce(est.package_mode, '') <> 'gbb'
+        or coalesce(line.package, '') = ''
+        or line.package = coalesce(est.selected_package, 'better')
+      );
+
+    if v_line_subtotal <= 0 and est.subtotal_override is null then
+      return jsonb_build_object('ok', false, 'error', 'Add at least one included line before converting.');
+    end if;
+
+    if est.subtotal_override is not null or coalesce(est.hide_line_prices, false) then
+      if est.subtotal_override is not null then
+        v_subtotal := round(est.subtotal_override::numeric, 2);
+      else
+        v_subtotal := round(v_line_subtotal * (1 + greatest(coalesce(est.margin_percent, 0), 0) / 100.0), 2);
+      end if;
+      v_lines := jsonb_build_array(
+        jsonb_build_object(
+          'description', coalesce(nullif(trim(est.name), ''), 'Contract work'),
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', v_subtotal,
+          'sort_order', 0
+        )
+      );
+    else
+      select coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'description', case
+              when coalesce(nullif(trim(line.description), ''), '') <> ''
+                   and coalesce(nullif(trim(line.title), ''), '') <> ''
+                   and trim(line.description) is distinct from trim(line.title)
+                then trim(line.title) || E'\n\n' || trim(line.description)
+              else coalesce(nullif(trim(line.title), ''), nullif(trim(line.description), ''), 'Item')
+            end,
+            'quantity', line.quantity,
+            'unit', coalesce(line.unit, ''),
+            'unit_cost', line.unit_cost,
+            'sort_order', coalesce(line.sort_order, 0)
+          )
+          order by coalesce(line.sort_order, 0), line.id
+        ),
+        '[]'::jsonb
+      )
+      into v_lines
+      from public.estimate_lines line
+      where line.estimate_id = est.id
+        and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+        and (
+          coalesce(est.package_mode, '') <> 'gbb'
+          or coalesce(line.package, '') = ''
+          or line.package = coalesce(est.selected_package, 'better')
+        );
+
+      if est.subtotal_override is not null then
+        v_subtotal := round(est.subtotal_override::numeric, 2);
+      else
+        v_subtotal := round(v_line_subtotal * (1 + greatest(coalesce(est.margin_percent, 0), 0) / 100.0), 2);
+      end if;
+    end if;
+
+    if coalesce(est.discount_kind, 'percent') = 'percent' then
+      v_discount := round(v_subtotal * coalesce(est.discount_value, 0) / 100, 2);
+    else
+      v_discount := least(v_subtotal, coalesce(est.discount_value, 0));
+    end if;
+    v_discount := coalesce(v_discount, 0);
+
+    if v_discount > 0 then
+      v_lines := v_lines || jsonb_build_array(
+        jsonb_build_object(
+          'description', public.estimate_discount_line_label(
+            est.discount_kind,
+            est.discount_value,
+            est.discount_description
+          ),
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', -v_discount,
+          'sort_order', jsonb_array_length(v_lines)
+        )
+      );
+    end if;
+
+    select coalesce(sum(line.quantity * line.unit_cost), 0) into v_taxable
+    from public.estimate_lines line
+    where line.estimate_id = est.id
+      and coalesce(line.taxable, true) = true
+      and (coalesce(line.optional, false) = false or coalesce(line.selected, true) = true)
+      and (
+        coalesce(est.package_mode, '') <> 'gbb'
+        or coalesce(line.package, '') = ''
+        or line.package = coalesce(est.selected_package, 'better')
+      );
+
+    if v_line_subtotal > 0 and (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) then
+      v_taxable := round(v_subtotal * (v_taxable / v_line_subtotal), 2);
+    elsif (est.subtotal_override is not null or coalesce(est.margin_percent, 0) > 0) and v_line_subtotal = 0 then
+      v_taxable := v_subtotal;
+    end if;
+
+    v_tax := 0;
+    if v_subtotal > 0 then
+      v_tax := round(
+        greatest(0, v_taxable - v_discount * (v_taxable / v_subtotal)) * coalesce(est.tax_rate, 0) / 100,
+        2
+      );
+    end if;
+
+    if v_tax > 0 then
+      v_lines := v_lines || jsonb_build_array(
+        jsonb_build_object(
+          'description', 'Tax (' || trim(to_char(coalesce(est.tax_rate, 0), 'FM999990.###')) || '%)',
+          'quantity', 1,
+          'unit', '',
+          'unit_cost', v_tax,
+          'sort_order', jsonb_array_length(v_lines)
+        )
+      );
+    end if;
+  end if;
+
+  if v_lines is null or jsonb_typeof(v_lines) <> 'array' or jsonb_array_length(v_lines) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'Add at least one included line before converting.');
+  end if;
+
+  v_name := coalesce(nullif(trim(p_name), ''), nullif(trim(est.name), ''), 'Invoice');
+  v_notes := coalesce(p_notes, est.notes, '');
+  v_due := coalesce(p_due_at, (current_date + 30));
+  if p_terms is not null then
+    v_terms := p_terms;
+  else
+    select coalesce(c.default_invoice_terms, '') into v_terms
+    from public.companies c
+    where c.id = v_company;
+  end if;
+
+  v_number := public.allocate_invoice_number(v_company);
+  v_share := encode(extensions.gen_random_bytes(16), 'hex');
+
+  begin
+    insert into public.invoices (
+      company_id,
+      number,
+      name,
+      client_id,
+      job_id,
+      estimate_id,
+      status,
+      issued_at,
+      due_at,
+      notes,
+      terms,
+      share_token,
+      qb_status,
+      draw_kind,
+      draw_index,
+      client_request_id
+    ) values (
+      v_company,
+      v_number,
+      v_name,
+      coalesce(est.client_id, job.client_id),
+      coalesce(job.id, est.job_id),
+      est.id,
+      'draft',
+      current_date,
+      v_due,
+      v_notes,
+      coalesce(v_terms, ''),
+      v_share,
+      'not_in_qb',
+      '',
+      null,
+      p_client_request_id
+    )
+    returning * into inv;
+  exception
+    when unique_violation then
+      select * into inv
+      from public.invoices
+      where company_id = v_company and client_request_id = p_client_request_id
+      limit 1;
+      if found then
+        return jsonb_build_object(
+          'ok', true,
+          'duplicate', true,
+          'invoice_id', inv.id,
+          'number', inv.number,
+          'draw_kind', inv.draw_kind,
+          'draw_index', inv.draw_index,
+          'estimate_id', inv.estimate_id,
+          'job_id', inv.job_id,
+          'status', inv.status,
+          'due_at', inv.due_at,
+          'name', inv.name,
+          'share_token', inv.share_token
+        );
+      end if;
+      raise;
+  end;
+
+  v_sort := 0;
+  for v_line in
+    select value from jsonb_array_elements(v_lines) as t(value)
+  loop
+    v_desc := coalesce(
+      nullif(trim(v_line->>'description'), ''),
+      nullif(trim(v_line->>'title'), ''),
+      'Item'
+    );
+    v_qty := coalesce((v_line->>'quantity')::numeric, 1);
+    v_unit := coalesce(v_line->>'unit', '');
+    v_cost := coalesce(
+      (v_line->>'unit_cost')::numeric,
+      (v_line->>'unitCost')::numeric,
+      0
+    );
+    v_sort := coalesce(
+      (v_line->>'sort_order')::integer,
+      (v_line->>'sortOrder')::integer,
+      v_sort
+    );
+
+    insert into public.invoice_lines (
+      company_id,
+      invoice_id,
+      description,
+      quantity,
+      unit,
+      unit_cost,
+      sort_order
+    ) values (
+      v_company,
+      inv.id,
+      v_desc,
+      v_qty,
+      v_unit,
+      round(v_cost, 2),
+      v_sort
+    );
+    v_sort := v_sort + 1;
+  end loop;
+
+  return jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'invoice_id', inv.id,
+    'number', inv.number,
+    'draw_kind', inv.draw_kind,
+    'draw_index', inv.draw_index,
+    'estimate_id', inv.estimate_id,
+    'job_id', inv.job_id,
+    'status', inv.status,
+    'due_at', inv.due_at,
+    'name', inv.name,
+    'share_token', inv.share_token,
+    'line_count', jsonb_array_length(v_lines)
+  );
+end;
+$$;
+
+revoke all on function public.convert_estimate_to_invoice(uuid, uuid, jsonb, text, text, date, text) from public;
+grant execute on function public.convert_estimate_to_invoice(uuid, uuid, jsonb, text, text, date, text) to authenticated;
+
+-- ========== 20261208210000_measurement_structures.sql ==========
+-- Multi-structure satellite pins on a measurement, and cache keyed by pin coords
+-- so a moved pin does not reuse another building's lookup.
+
+alter table public.job_measurements
+  add column if not exists structures jsonb not null default '[]'::jsonb;
+
+comment on column public.job_measurements.structures is
+  'Pins for satellite measurement: [{id,name,lat,lng,isMain,included,...}]. Combined totals stay on the row; per-structure roofs live under measurements.structures.';
+
+-- Cache was unique on (company_id, address_key). Include coord_key so each pin
+-- location has its own entry. Drop the old unique, keep address lookups indexed.
+alter table public.solar_measurement_cache
+  drop constraint if exists solar_measurement_cache_company_id_address_key_key;
+
+create unique index if not exists solar_measurement_cache_company_address_coord_uidx
+  on public.solar_measurement_cache (company_id, address_key, coord_key);
+
+notify pgrst, 'reload schema';
 
 -- ========== 20261208220000_cassio_crm.sql ==========
 -- Cassio can run the seat's book from a private text.
@@ -41280,6 +41925,7 @@ grant execute on function public.cassio_crm_apply(uuid, uuid, text, text, jsonb)
 
 notify pgrst, 'reload schema';
 
+-- ========== 20261208233000_cassio_sender.sql ==========
 -- Cassio matches the phone that is texting to the phone on a profile
 -- in this company, then uses that person's book and permissions.
 
@@ -43515,7 +44161,6 @@ grant execute on function public.cassio_lump_estimate(text, text, jsonb, numeric
 
 notify pgrst, 'reload schema';
 
-
 -- ========== 20261209120000_photo_checklists.sql ==========
 -- Required photo checklists. A company defines templates (optionally for one trade).
 -- Applying a template copies its shots onto the job. Tagging a job photo, including
@@ -43829,7 +44474,7 @@ end $$;
 
 notify pgrst, 'reload schema';
 
--- permits module (20261209180000_permits.sql)
+-- ========== 20261209180000_permits.sql ==========
 -- Building permits: request from a job, track inspections, and block job
 -- closeout while any permit is still open. Notices are in-app and email to
 -- internal company users. Thresholds below match PERMIT_THRESHOLDS in
@@ -44637,6 +45282,8 @@ exception
   when undefined_object then null;
 end $$;
 
+notify pgrst, 'reload schema';
+
 -- ========== 20261209190000_job_liens.sql ==========
 -- Mechanic's / materialman's lien files and lien waivers, one file per job.
 -- Deadlines stored here are the office's estimate from the app rule table.
@@ -44737,7 +45384,20 @@ exception
   when undefined_object then null;
 end $$;
 
-notify pgrst, 'reload schema';
+-- ========== 20261209220000_job_lien_tile.sql ==========
+-- County clerk and homestead notes on the lien tile.
+-- Homestead is the office's flag, not a title search.
+
+alter table public.job_liens
+  add column if not exists county_recorder text not null default '',
+  add column if not exists homestead text not null default 'unknown';
+
+alter table public.job_liens drop constraint if exists job_liens_homestead_check;
+
+alter table public.job_liens
+  add constraint job_liens_homestead_check check (
+    homestead in ('unknown', 'confirmed', 'not_homestead')
+  );
 
 -- ========== 20261209223000_invoice_text_to_pay.sql ==========
 -- Text-to-pay links for invoices. Staff create a Stripe Checkout session for the
@@ -44839,3 +45499,438 @@ create trigger invoice_text_pay_link_paid
 revoke all on function public.mark_invoice_text_pay_link_paid() from public;
 
 notify pgrst, 'reload schema';
+
+-- ========== 20261211153000_cassio_yard_sign_seed.sql ==========
+-- Allow Cassio text leads to use the Yard Sign seed (MFS-10).
+-- lead_source columns stay free text; this only widens cassio_crm_apply's picker check.
+
+create or replace function public.cassio_crm_apply(
+  p_staff uuid,
+  p_company uuid,
+  p_seat text,
+  p_kind text,
+  p_payload jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_role text;
+  v_job public.jobs%rowtype;
+  v_contact public.contacts%rowtype;
+  v_invoice public.invoices%rowtype;
+  v_first text;
+  v_last text;
+  v_name text;
+  v_phone text;
+  v_email text;
+  v_source text;
+  v_market text;
+  v_project public.project_type;
+  v_street text;
+  v_city text;
+  v_state text;
+  v_postal text;
+  v_site text;
+  v_notes text;
+  v_llc text;
+  v_client uuid;
+  v_code text;
+  v_opp uuid;
+  v_title text;
+  v_amount numeric;
+  v_account text;
+  v_method text;
+  v_date date;
+  v_number text;
+  v_column text;
+  v_status public.job_status;
+  v_stage public.pipeline_stage;
+  v_summary text;
+begin
+  select m.role::text into v_role from public.team_members m where m.id = p_staff;
+  if v_role is null then
+    return jsonb_build_object('ok', false, 'error', 'This number is not connected to a Truss book.');
+  end if;
+
+  if p_kind in ('invoice', 'expense', 'forecast', 'payment') and v_role = 'business_development' then
+    return jsonb_build_object('ok', false, 'error', 'This seat does not write invoices, expenses, or payments.');
+  end if;
+
+  if p_kind = 'lead' then
+    v_first := trim(coalesce(p_payload->>'firstName', ''));
+    v_last := trim(coalesce(p_payload->>'lastName', ''));
+    v_phone := trim(coalesce(p_payload->>'phone', ''));
+    v_email := lower(trim(coalesce(p_payload->>'email', '')));
+    v_source := lower(trim(coalesce(p_payload->>'source', '')));
+    v_notes := trim(coalesce(p_payload->>'notes', ''));
+    v_street := trim(coalesce(p_payload->>'street', ''));
+    v_city := trim(coalesce(p_payload->>'city', ''));
+    v_state := coalesce(nullif(trim(coalesce(p_payload->>'state', '')), ''), 'TX');
+    v_postal := trim(coalesce(p_payload->>'postalCode', ''));
+    v_llc := trim(coalesce(p_payload->>'llcName', ''));
+    if v_first = '' or v_last = '' then
+      return jsonb_build_object('ok', false, 'error', 'A lead needs a first and last name.');
+    end if;
+    if v_phone = '' and v_email = '' then
+      return jsonb_build_object('ok', false, 'error', 'A lead needs a phone or an email.');
+    end if;
+    if v_source not in (
+      'podium', 'website', 'google_ad', 'phone', 'angies_list', 'realtor', 'referral',
+      'sales_team', 'yard_sign', 'text_main_line', 'past_client', 'chatgpt', 'social_media',
+      'contractor_connection', 'email_campaign', 'marketing_social'
+    ) then
+      return jsonb_build_object('ok', false, 'error', 'Pick a seed such as phone, website, referral, or realtor.');
+    end if;
+    if v_source in ('realtor', 'referral') and trim(coalesce(p_payload->>'referralName', '')) = '' then
+      return jsonb_build_object('ok', false, 'error', 'Name who sent them.');
+    end if;
+    v_market := case when lower(trim(coalesce(p_payload->>'market', ''))) = 'commercial' then 'commercial' else 'residential' end;
+    v_project := case when v_market = 'commercial' then 'commercial'::public.project_type else 'restoration'::public.project_type end;
+    v_site := trim(both ' ' from concat_ws(', ',
+      nullif(v_street, ''),
+      nullif(trim(concat_ws(' ', v_city, v_state)), ''),
+      nullif(v_postal, '')
+    ));
+    v_name := trim(v_first || ' ' || v_last);
+    v_title := case when v_site <> '' then v_last || ' — ' || v_site else v_name end;
+
+    if v_llc <> '' then
+      select c.id into v_client
+      from public.clients c
+      where c.company_id = p_company and lower(c.name) = lower(v_llc)
+      limit 1;
+      if v_client is null then
+        insert into public.clients (company_id, name, type, city, state, notes)
+        values (p_company, v_llc, 'owner', v_city, v_state, '')
+        returning id into v_client;
+      end if;
+    end if;
+
+    select * into v_contact
+    from public.contacts c
+    where c.company_id = p_company
+      and (
+        (length(public.voice_phone_key(v_phone)) >= 7 and public.voice_phone_key(c.phone) = public.voice_phone_key(v_phone))
+        or (v_email <> '' and lower(trim(c.email)) = v_email)
+      )
+    limit 1;
+    if v_contact.id is null then
+      insert into public.contacts (
+        company_id, client_id, name, title, email, phone, owner_staff_id, is_referral_partner
+      ) values (
+        p_company, v_client, v_name, case when v_llc <> '' then 'Owner' else 'Homeowner' end,
+        v_email, v_phone, p_staff, false
+      )
+      returning * into v_contact;
+    else
+      update public.contacts
+      set
+        phone = case when v_phone <> '' then v_phone else phone end,
+        email = case when v_email <> '' then v_email else email end,
+        client_id = coalesce(client_id, v_client),
+        owner_staff_id = p_staff
+      where id = v_contact.id
+      returning * into v_contact;
+    end if;
+
+    v_code := public.voice_next_job_code(p_company, p_seat);
+    insert into public.opportunities (
+      company_id, name, client_id, primary_contact_id, stage, value, location,
+      project_type, market, delivery_method, estimator, owner_staff_id, originator_staff_id,
+      win_probability, next_step, code, lead_source, referral_name,
+      street, city, state, postal_code, notes
+    ) values (
+      p_company, v_title, v_client, v_contact.id, 'pursuing', 0,
+      coalesce(nullif(v_site, ''), 'Address TBD'),
+      v_project, v_market, 'fixed_price', p_seat, p_staff, p_staff,
+      20, 'Call back within 5 minutes.', v_code, v_source,
+      trim(coalesce(p_payload->>'referralName', '')),
+      v_street, v_city, v_state, v_postal, v_notes
+    )
+    returning id into v_opp;
+
+    insert into public.jobs (
+      company_id, opportunity_id, name, client_id, primary_contact_id, status, contract_value,
+      start_date, project_manager, location, owner_staff_id, code, description,
+      street, city, state, postal_code, project_type, market, lead_source
+    ) values (
+      p_company, v_opp, v_title, v_client, v_contact.id, 'precon', 0,
+      current_date, p_seat, coalesce(nullif(v_site, ''), 'Address TBD'), p_staff, v_code, v_notes,
+      v_street, v_city, v_state, v_postal, v_project, v_market, v_source
+    )
+    returning * into v_job;
+
+    insert into public.activities (company_id, entity_type, entity_id, type, body, author)
+    values (
+      p_company, 'job', v_job.id, 'note',
+      'Opened from a text to Cassio.' || case when v_notes <> '' then ' ' || v_notes else '' end,
+      p_seat
+    );
+    insert into public.tasks (company_id, title, due_at, related_type, related_id, assignee)
+    values (p_company, 'Call ' || v_name || ' back', current_date, 'job', v_job.id, p_seat);
+
+    v_summary := 'Opened lead ' || v_code || ' for ' || v_name || '.';
+    return jsonb_build_object('ok', true, 'summary', v_summary);
+  end if;
+
+  if p_kind = 'contact' then
+    v_name := trim(coalesce(p_payload->>'name', ''));
+    if v_name = '' then
+      return jsonb_build_object('ok', false, 'error', 'A person needs a name.');
+    end if;
+    if nullif(p_payload->>'contactId', '') is not null then
+      update public.contacts
+      set
+        name = v_name,
+        title = coalesce(nullif(trim(coalesce(p_payload->>'title', '')), ''), title),
+        phone = coalesce(nullif(trim(coalesce(p_payload->>'phone', '')), ''), phone),
+        email = coalesce(nullif(trim(coalesce(p_payload->>'email', '')), ''), email),
+        is_referral_partner = case
+          when p_payload ? 'isReferralPartner' then coalesce((p_payload->>'isReferralPartner')::boolean, is_referral_partner)
+          else is_referral_partner
+        end
+      where id = (p_payload->>'contactId')::uuid
+        and company_id = p_company
+      returning * into v_contact;
+      if v_contact.id is null then
+        return jsonb_build_object('ok', false, 'error', 'That person is not in this book.');
+      end if;
+      return jsonb_build_object('ok', true, 'summary', 'Updated ' || v_contact.name || '.');
+    end if;
+    insert into public.contacts (
+      company_id, name, title, email, phone, owner_staff_id, is_referral_partner
+    ) values (
+      p_company,
+      v_name,
+      coalesce(nullif(trim(coalesce(p_payload->>'title', '')), ''), 'Homeowner'),
+      trim(coalesce(p_payload->>'email', '')),
+      trim(coalesce(p_payload->>'phone', '')),
+      p_staff,
+      coalesce((p_payload->>'isReferralPartner')::boolean, false)
+    );
+    return jsonb_build_object('ok', true, 'summary', 'Saved ' || v_name || '.');
+  end if;
+
+  if p_kind in ('job', 'move', 'invoice', 'expense', 'forecast', 'payment')
+     and nullif(p_payload->>'jobId', '') is not null then
+    if not public.cassio_can_see_job(p_staff, v_role, p_seat, (p_payload->>'jobId')::uuid) then
+      return jsonb_build_object('ok', false, 'error', 'That job is not in this book.');
+    end if;
+    select * into v_job from public.jobs where id = (p_payload->>'jobId')::uuid and company_id = p_company;
+  end if;
+
+  if p_kind = 'job' then
+    if v_job.id is null then
+      return jsonb_build_object('ok', false, 'error', 'Name the job.');
+    end if;
+    v_street := coalesce(nullif(trim(coalesce(p_payload->>'street', '')), ''), v_job.street);
+    v_city := coalesce(nullif(trim(coalesce(p_payload->>'city', '')), ''), v_job.city);
+    v_state := coalesce(nullif(trim(coalesce(p_payload->>'state', '')), ''), v_job.state);
+    v_postal := coalesce(nullif(trim(coalesce(p_payload->>'postalCode', '')), ''), v_job.postal_code);
+    v_site := trim(both ' ' from concat_ws(', ',
+      nullif(v_street, ''),
+      nullif(trim(concat_ws(' ', v_city, v_state)), ''),
+      nullif(v_postal, '')
+    ));
+    update public.jobs
+    set
+      name = coalesce(nullif(trim(coalesce(p_payload->>'name', '')), ''), name),
+      street = v_street,
+      city = v_city,
+      state = v_state,
+      postal_code = v_postal,
+      location = coalesce(nullif(v_site, ''), location),
+      project_manager = coalesce(nullif(trim(coalesce(p_payload->>'projectManager', '')), ''), project_manager),
+      superintendent = coalesce(nullif(trim(coalesce(p_payload->>'superintendent', '')), ''), superintendent),
+      description = coalesce(nullif(trim(coalesce(p_payload->>'description', '')), ''), description)
+    where id = v_job.id;
+    return jsonb_build_object('ok', true, 'summary', 'Updated ' || coalesce(nullif(v_job.code, ''), 'the job') || '.');
+  end if;
+
+  if p_kind = 'move' then
+    if v_job.id is null then
+      return jsonb_build_object('ok', false, 'error', 'Name the job.');
+    end if;
+    v_column := replace(lower(trim(coalesce(p_payload->>'column', ''))), ' ', '_');
+    if v_column = 'estimating' then
+      v_column := 'supplementing';
+    end if;
+    v_status := case v_column
+      when 'lead' then 'precon'::public.job_status
+      when 'proposal_sent' then 'precon'::public.job_status
+      when 'supplementing' then 'precon'::public.job_status
+      when 'in_progress' then 'in_progress'::public.job_status
+      when 'punch' then 'punch'::public.job_status
+      when 'complete' then 'complete'::public.job_status
+      when 'on_hold' then 'on_hold'::public.job_status
+      when 'unqualified' then 'on_hold'::public.job_status
+      when 'lost' then 'on_hold'::public.job_status
+      else null
+    end;
+    v_stage := case v_column
+      when 'lead' then 'pursuing'::public.pipeline_stage
+      when 'proposal_sent' then 'bid_submitted'::public.pipeline_stage
+      when 'supplementing' then 'supplementing'::public.pipeline_stage
+      when 'in_progress' then 'awarded'::public.pipeline_stage
+      when 'punch' then 'awarded'::public.pipeline_stage
+      when 'complete' then 'awarded'::public.pipeline_stage
+      when 'unqualified' then 'unqualified'::public.pipeline_stage
+      when 'lost' then 'lost'::public.pipeline_stage
+      else null
+    end;
+    if v_status is null then
+      return jsonb_build_object('ok', false, 'error', 'Pick a board column such as lead, proposal sent, in progress, or complete.');
+    end if;
+    update public.jobs set status = v_status where id = v_job.id;
+    if v_stage is not null and v_job.opportunity_id is not null then
+      update public.opportunities set stage = v_stage where id = v_job.opportunity_id and company_id = p_company;
+    end if;
+    v_summary := 'Moved ' || coalesce(nullif(v_job.code, ''), 'the job') || ' to ' || replace(v_column, '_', ' ') || '.';
+    return jsonb_build_object('ok', true, 'summary', v_summary);
+  end if;
+
+  if p_kind = 'invoice' then
+    if v_job.id is null then
+      return jsonb_build_object('ok', false, 'error', 'Name the job.');
+    end if;
+    v_number := public.allocate_invoice_number(p_company);
+    v_title := coalesce(nullif(trim(coalesce(p_payload->>'name', '')), ''), v_job.name);
+    insert into public.invoices (company_id, number, name, client_id, job_id, status, notes)
+    values (
+      p_company, v_number, v_title, v_job.client_id, v_job.id, 'draft',
+      trim(coalesce(p_payload->>'notes', ''))
+    );
+    return jsonb_build_object(
+      'ok', true,
+      'summary', 'Draft invoice ' || v_number || ' is on ' || coalesce(nullif(v_job.code, ''), 'the job') || '. It was not sent.'
+    );
+  end if;
+
+  if p_kind = 'expense' or p_kind = 'forecast' then
+    v_account := lower(trim(coalesce(p_payload->>'account', 'materials')));
+    if v_account not in (
+      'materials', 'subcontractors', 'equipment_rental', 'dumpsters', 'permits',
+      'labor', 'fuel', 'office', 'insurance', 'other'
+    ) then
+      v_account := 'other';
+    end if;
+    if v_job.id is null and v_account not in ('office', 'insurance') then
+      return jsonb_build_object('ok', false, 'error', 'Name the job this cost belongs on.');
+    end if;
+    if p_kind = 'forecast' and v_job.id is null then
+      return jsonb_build_object('ok', false, 'error', 'A forecast needs a job.');
+    end if;
+    begin
+      v_amount := (p_payload->>'amount')::numeric;
+    exception when others then
+      v_amount := 0;
+    end;
+    if v_amount is null or v_amount <= 0 then
+      return jsonb_build_object('ok', false, 'error', 'That cost needs an amount.');
+    end if;
+    if trim(coalesce(p_payload->>'vendor', '')) = '' then
+      return jsonb_build_object('ok', false, 'error', 'Name the vendor.');
+    end if;
+    begin
+      v_date := nullif(trim(coalesce(p_payload->>'date', '')), '')::date;
+    exception when others then
+      v_date := current_date;
+    end;
+    v_date := coalesce(v_date, current_date);
+    if p_kind = 'forecast' then
+      v_number := 'FC-' || (extract(epoch from clock_timestamp())::bigint)::text;
+      insert into public.forecasted_expenses (
+        company_id, number, job_id, vendor, account, amount, expected_at, memo, created_by
+      ) values (
+        p_company, v_number, v_job.id, trim(p_payload->>'vendor'), v_account, v_amount, v_date,
+        trim(coalesce(p_payload->>'memo', '')), p_seat
+      );
+      return jsonb_build_object(
+        'ok', true,
+        'summary', 'Logged a forecast of $' || trim(to_char(v_amount, 'FM999,999,990.00'))
+          || ' on ' || coalesce(nullif(v_job.code, ''), 'the job') || '.'
+      );
+    end if;
+    v_method := lower(trim(coalesce(p_payload->>'method', 'credit_card')));
+    if v_method not in ('credit_card', 'debit', 'check', 'ach', 'cash') then
+      v_method := 'credit_card';
+    end if;
+    insert into public.expenses (
+      company_id, number, invoice_number, job_id, vendor, account, amount, incurred_at,
+      method, memo, receipt_url, created_by
+    ) values (
+      p_company, '', trim(coalesce(p_payload->>'invoiceNumber', '')), v_job.id,
+      trim(p_payload->>'vendor'), v_account, v_amount, v_date, v_method,
+      trim(coalesce(p_payload->>'memo', '')), '', p_seat
+    )
+    returning number into v_number;
+    return jsonb_build_object(
+      'ok', true,
+      'summary', 'Logged ' || coalesce(nullif(v_number, ''), 'an expense') || ' for $'
+        || trim(to_char(v_amount, 'FM999,999,990.00'))
+        || case when v_job.code <> '' then ' on ' || v_job.code else '' end || '.'
+    );
+  end if;
+
+  if p_kind = 'payment' then
+    begin
+      v_amount := (p_payload->>'amount')::numeric;
+    exception when others then
+      v_amount := 0;
+    end;
+    if v_amount is null or v_amount <= 0 then
+      return jsonb_build_object('ok', false, 'error', 'A payment needs an amount.');
+    end if;
+    if nullif(trim(coalesce(p_payload->>'invoice', '')), '') is not null then
+      select i.* into v_invoice
+      from public.invoices i
+      left join public.jobs j on j.id = i.job_id
+      where i.company_id = p_company
+        and i.archived_at is null
+        and (
+          i.number ilike trim(p_payload->>'invoice')
+          or i.id::text = trim(p_payload->>'invoice')
+        )
+        and (i.job_id is null or public.cassio_can_see_job(p_staff, v_role, p_seat, i.job_id))
+      limit 1;
+      if v_invoice.id is null then
+        return jsonb_build_object('ok', false, 'error', 'No invoice in this book matched.');
+      end if;
+    end if;
+    if v_invoice.id is null and v_job.id is null then
+      return jsonb_build_object('ok', false, 'error', 'Name the invoice or the job.');
+    end if;
+    begin
+      v_date := nullif(trim(coalesce(p_payload->>'date', '')), '')::date;
+    exception when others then
+      v_date := current_date;
+    end;
+    insert into public.payments (
+      company_id, invoice_id, job_id, amount, method, paid_at, reference, created_by
+    ) values (
+      p_company,
+      v_invoice.id,
+      coalesce(v_invoice.job_id, v_job.id),
+      v_amount,
+      coalesce(nullif(trim(coalesce(p_payload->>'method', '')), ''), 'check'),
+      coalesce(v_date, current_date),
+      trim(coalesce(p_payload->>'reference', '')),
+      p_seat
+    );
+    return jsonb_build_object(
+      'ok', true,
+      'summary', 'Recorded a $' || trim(to_char(v_amount, 'FM999,999,990.00')) || ' payment'
+        || case
+          when coalesce(v_invoice.number, '') <> '' then ' on ' || v_invoice.number
+          when coalesce(v_job.code, '') <> '' then ' on ' || v_job.code
+          else ''
+        end || '.'
+    );
+  end if;
+
+  return jsonb_build_object('ok', false, 'error', 'That action is not available.');
+end;
+$$;
