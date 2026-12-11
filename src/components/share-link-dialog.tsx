@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Check, Copy, Download, ExternalLink, FileText, Link2, Mail, MessageSquare, Plus, RotateCcw, Send, X } from "lucide-react";
 import { SendSignStep } from "@/components/send-sign-step";
@@ -211,6 +211,8 @@ export function ShareLinkDialog({
   unsavedGuard?: boolean;
 }) {
   const [pending, setPending] = useState<"copy" | "pdf" | "text" | "email" | "send" | null>(null);
+  /** Sync lock — `pending` state alone cannot stop a second click before React re-renders. */
+  const pendingLock = useRef(false);
   const [textStatus, setTextStatus] = useState<PhotonTextStatus | null>(null);
   const [emailStatus, setEmailStatus] = useState<ResendStatus | null>(null);
   const [phones, setPhones] = useState<Record<string, string>>({});
@@ -591,12 +593,14 @@ export function ShareLinkDialog({
   }
 
   async function handleText() {
+    if (pendingLock.current) return;
     const ready = textTargets.filter((target) => looksLikePhone(target.phone));
     const problem = textProblem(ready);
     if (problem) {
       toast.error(problem);
       return;
     }
+    pendingLock.current = true;
     setPending("text");
     try {
       const report = await deliverText(ready);
@@ -613,6 +617,7 @@ export function ShareLinkDialog({
         );
       }
     } finally {
+      pendingLock.current = false;
       setPending(null);
     }
   }
@@ -719,12 +724,14 @@ export function ShareLinkDialog({
   }
 
   async function handleEmail() {
+    if (pendingLock.current) return;
     const ready = emailTargets.filter((target) => looksLikeEmail(target.email));
     const problem = emailProblem(ready);
     if (problem) {
       toast.error(problem);
       return;
     }
+    pendingLock.current = true;
     setPending("email");
     try {
       const report = await deliverEmail(ready);
@@ -741,6 +748,7 @@ export function ShareLinkDialog({
         );
       }
     } finally {
+      pendingLock.current = false;
       setPending(null);
     }
   }
@@ -777,6 +785,7 @@ export function ShareLinkDialog({
   }
 
   async function handleSend() {
+    if (pendingLock.current) return;
     const texts = textTargets.filter((target) => looksLikePhone(target.phone));
     const emails = emailTargets.filter((target) => looksLikeEmail(target.email));
     if (textTargets.length === 0 && emailTargets.length === 0) {
@@ -797,6 +806,7 @@ export function ShareLinkDialog({
         return;
       }
     }
+    pendingLock.current = true;
     setPending("send");
     const rows = new Map<string, SentPerson>();
     let textMocked = false;
@@ -840,6 +850,7 @@ export function ShareLinkDialog({
       setPhase("sent");
       setEditingMessage(false);
     } finally {
+      pendingLock.current = false;
       setPending(null);
     }
   }
