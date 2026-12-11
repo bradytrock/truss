@@ -514,6 +514,10 @@ export interface Activity {
   authorStaffId?: string | null;
   /** Staff tagged with @ in the note body. */
   mentionedStaffIds?: string[];
+  /** Resend email id, when this activity is an outbound email we can track. */
+  resendId?: string;
+  /** queued, sent, delivered, bounced, and the other Resend last_event values. */
+  emailStatus?: string;
 }
 
 export interface Task {

@@ -522,6 +522,8 @@ export function mapActivity(row: ActivityRow): Activity {
     author: row.author,
     authorStaffId: "author_staff_id" in row ? row.author_staff_id ?? null : null,
     mentionedStaffIds: mentioned,
+    resendId: "resend_id" in row ? row.resend_id ?? "" : "",
+    emailStatus: "email_status" in row ? row.email_status ?? "" : "",
   };
 }
 

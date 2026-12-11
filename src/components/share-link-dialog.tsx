@@ -207,6 +207,9 @@ export function ShareLinkDialog({
     name: string;
     url: string;
     contactId?: string;
+    resendId?: string;
+    emailStatus?: string;
+    error?: string;
   }) => void | Promise<void>;
   unsavedGuard?: boolean;
 }) {
@@ -700,10 +703,20 @@ export function ShareLinkDialog({
           }),
         });
         const data = (await response.json().catch(() => null)) as
-          | { ok?: boolean; mocked?: boolean; error?: string; to?: string }
+          | { ok?: boolean; mocked?: boolean; error?: string; to?: string; id?: string }
           | null;
         if (!response.ok || !data?.ok) {
-          toast.error(data?.error || `Could not email ${target.name}.`);
+          const error = data?.error || `Could not email ${target.name}.`;
+          await onEmailed?.({
+            to: target.email,
+            subject: subject.trim(),
+            name: target.name,
+            url: theirUrl,
+            contactId: loggedContactId(target.id),
+            emailStatus: "failed",
+            error,
+          });
+          toast.error(error);
           return { sentIds, failed: true, mocked };
         }
         mocked = Boolean(data.mocked);
@@ -714,6 +727,8 @@ export function ShareLinkDialog({
           name: target.name,
           url: theirUrl,
           contactId: loggedContactId(target.id),
+          resendId: data.id || "",
+          emailStatus: data.mocked ? "mocked" : "queued",
         });
       } catch {
         toast.error("Could not reach Resend.");
