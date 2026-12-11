@@ -353,7 +353,8 @@ export function JobsBoard({
             description="That filter does not match anything on the board. Choose All jobs to see every card again."
           />
         ) : (
-          <KanbanScroller clipVertical>
+          <div className="flex min-h-0 flex-1 flex-col">
+          <KanbanScroller fill>
             <div className="flex items-start gap-3 pb-6">
               {columnCards.map(({ column, cards, total }) => {
                 const opened = searching || openColumns.has(column);
@@ -390,6 +391,7 @@ export function JobsBoard({
               })}
             </div>
           </KanbanScroller>
+        </div>
         )}
       <DragOverlay>
         {active ? (
@@ -453,7 +455,7 @@ function JobColumn({
         isOver && "border-primary/40 bg-primary/5",
       )}
     >
-      <div ref={headerRef} className="sticky top-14 z-10 bg-[#f6f6f6] px-0.5 pb-2">
+      <div ref={headerRef} className="sticky top-0 z-10 shrink-0 bg-[#f6f6f6] px-0.5 pb-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex min-w-0 items-center gap-1.5 pt-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
             <span className={cn("size-1.5 shrink-0 rounded-full", COLUMN_ACCENT[column].dot)} aria-hidden />
