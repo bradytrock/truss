@@ -91,7 +91,6 @@ export function StormMap({
   showRadar,
   focusId,
   rotation,
-  onDropLead,
   onOpenJob,
   onWarnCrew,
   onNotifyWarning,
@@ -128,7 +127,6 @@ export function StormMap({
   showRadar: boolean;
   focusId?: string | null;
   rotation?: { url: string; bounds: { west: number; south: number; east: number; north: number } } | null;
-  onDropLead: (lat: number, lng: number) => Promise<void>;
   onOpenJob: (jobId: string) => void;
   /** Office text to the crew that is out on a roof right now. */
   onWarnCrew: () => Promise<void>;
@@ -202,7 +200,6 @@ export function StormMap({
   const [popup, setPopup] = useState<OpenPopup | null>(null);
   const [pos, setPos] = useState<Placement | null>(null);
   const [flash, setFlash] = useState<Flash | null>(null);
-  const [dropping, setDropping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [watched, setWatched] = useState<Record<string, CellSnapshot>>({});
   const watchedRef = useRef(watched);
@@ -1105,18 +1102,10 @@ export function StormMap({
               hits={showHail ? lookupHail(popup.lat, popup.lng) : []}
               warnings={showWarnings ? warningsHere(popup.lat, popup.lng) : []}
               watching={Boolean(nearestWatched(cells, popup.lat, popup.lng, watched))}
-              dropping={dropping}
               arrow={arrow}
               onClose={() => setPopup(null)}
               onInteract={arm}
               onWatch={toggleWatch}
-              onDropLead={() => {
-                setDropping(true);
-                void onDropLead(popup.lat, popup.lng)
-                  .then(() => setPopup(null))
-                  .catch(() => undefined)
-                  .finally(() => setDropping(false));
-              }}
             />
           ) : null}
           {popup.kind === "error" || popup.kind === "hail" ? (
@@ -1129,18 +1118,10 @@ export function StormMap({
               hiddenIds={hiddenSet}
               nearestReportMi={nearestReportMiles(reports, storms, popup.lat, popup.lng)}
               nearbyPins={canvassPins(pins, popup.lat, popup.lng)}
-              dropping={dropping}
               arrow={arrow}
               onRetry={() => void lookup(popup.lat, popup.lng)}
               onClose={() => setPopup(null)}
               onInteract={arm}
-              onDropLead={() => {
-                setDropping(true);
-                void onDropLead(popup.lat, popup.lng)
-                  .then(() => setPopup(null))
-                  .catch(() => undefined)
-                  .finally(() => setDropping(false));
-              }}
               onOpenJob={(id) => setPopup({ kind: "job", id })}
             />
           ) : null}

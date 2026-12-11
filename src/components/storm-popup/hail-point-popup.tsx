@@ -35,12 +35,10 @@ export function HailPointPopup({
   hiddenIds,
   nearestReportMi,
   nearbyPins,
-  dropping,
   arrow,
   onRetry,
   onClose,
   onInteract,
-  onDropLead,
   onOpenJob,
 }: {
   lat: number;
@@ -53,12 +51,10 @@ export function HailPointPopup({
   nearestReportMi: number | null;
   /** Jobs within a mile of the point, closest first. */
   nearbyPins: CanvassPin[];
-  dropping: boolean;
   arrow?: PopupArrow | null;
   onRetry: () => void;
   onClose: () => void;
   onInteract: () => void;
-  onDropLead: () => void;
   onOpenJob: (id: string) => void;
 }) {
   const asHits = hits.map(fromPopupHit);
@@ -87,14 +83,9 @@ export function HailPointPopup({
         arrow={arrow}
         header={<p id="hail-point-title" className="pr-8 text-sm font-medium">Could not read hail here</p>}
         actions={
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" className={popupButtonClass("outline")} onClick={onRetry}>
-              Retry
-            </button>
-            <button type="button" className={popupButtonClass("primary")} disabled={dropping} onClick={onDropLead}>
-              {dropping ? "Adding…" : "Add lead here"}
-            </button>
-          </div>
+          <button type="button" className={`${popupButtonClass("outline")} w-full`} onClick={onRetry}>
+            Retry
+          </button>
         }
         footer={footer}
         onClose={onClose}
@@ -113,11 +104,6 @@ export function HailPointPopup({
         width={260}
         arrow={arrow}
         header={<p id="hail-point-title" className="pr-8 text-base font-semibold">No hail shown here</p>}
-        actions={
-          <button type="button" className={popupButtonClass("outline")} disabled={dropping} onClick={onDropLead}>
-            {dropping ? "Adding…" : "Add lead at this point"}
-          </button>
-        }
         footer={footer}
         onClose={onClose}
         onInteract={onInteract}
@@ -198,14 +184,9 @@ export function HailPointPopup({
         </div>
       }
       actions={
-        <>
-          <button type="button" className={popupButtonClass("primary")} onClick={() => setCanvass(true)}>
-            Canvass a 1-mile radius
-          </button>
-          <button type="button" className={popupButtonClass("outline")} disabled={dropping} onClick={onDropLead}>
-            {dropping ? "Adding…" : "Add lead at this point"}
-          </button>
-        </>
+        <button type="button" className={`${popupButtonClass("primary")} w-full`} onClick={() => setCanvass(true)}>
+          Canvass a 1-mile radius
+        </button>
       }
       footer={footer}
       onClose={onClose}

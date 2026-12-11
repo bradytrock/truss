@@ -15,12 +15,10 @@ export function RadarCellPopup({
   hits,
   warnings,
   watching,
-  dropping,
   arrow,
   onClose,
   onInteract,
   onWatch,
-  onDropLead,
 }: {
   lat: number;
   lng: number;
@@ -33,12 +31,10 @@ export function RadarCellPopup({
   hits: HailPopupHit[];
   warnings: WeatherAlert[];
   watching: boolean;
-  dropping: boolean;
   arrow?: PopupArrow | null;
   onClose: () => void;
   onInteract: () => void;
   onWatch: (cell: StormCell | null) => void;
-  onDropLead: () => void;
 }) {
   const nearest = nearestCell(cells, lat, lng);
   const approach = nearest ? cellApproach(nearest.cell, lat, lng) : null;
@@ -72,14 +68,9 @@ export function RadarCellPopup({
         </div>
       }
       actions={
-        <>
-          <button type="button" className={popupButtonClass("primary")} aria-pressed={watching} onClick={() => onWatch(nearest?.cell ?? null)}>
-            {watching ? "Watching · we'll tell you" : "Alert me if it grows"}
-          </button>
-          <button type="button" className={popupButtonClass("outline")} disabled={dropping} onClick={onDropLead}>
-            {dropping ? "Adding…" : "Add lead at this point"}
-          </button>
-        </>
+        <button type="button" className={`${popupButtonClass("primary")} w-full`} aria-pressed={watching} onClick={() => onWatch(nearest?.cell ?? null)}>
+          {watching ? "Watching · we'll tell you" : "Alert me if it grows"}
+        </button>
       }
       footer={
         <>
