@@ -5644,6 +5644,10 @@ export type Database = {
           jobs_in_swath: number;
         }[];
       };
+      allocate_estimate_number: {
+        Args: Record<string, never>;
+        Returns: string;
+      };
     };
     Enums: {
       pipeline_stage:
