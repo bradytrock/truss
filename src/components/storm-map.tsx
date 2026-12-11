@@ -660,8 +660,10 @@ export function StormMap({
   };
 
   return (
-    <div className={`relative z-0 h-full min-h-0 w-full ${embedded ? "bg-[#efece6]" : "bg-[#0e1116] text-white"}`}>
-      <div ref={el} className={`h-full min-h-0 w-full project-map-leaflet ${embedded ? `command-map${fullscreen ? " command-map-full" : ""}` : "storm-map-leaflet"}`} />
+    <div className={`relative z-0 h-full min-h-0 w-full ${embedded ? `bg-[#efece6] command-map${fullscreen ? " command-map-full" : ""}` : "storm-map-leaflet bg-[#0e1116] text-white"}`}>
+      {/* Leaflet owns this node's class list after mount; a changing className would wipe
+          leaflet-container and collapse every tile to zero width. Keep it constant. */}
+      <div ref={el} className="project-map-leaflet h-full min-h-0 w-full" />
       {embedded ? (
         <>
           {swathNote ? <p className="sr-only">{swathNote}</p> : null}
