@@ -46,12 +46,12 @@ export async function generateMetadata({
   return {
     ...base,
     title: companyName ? `${title} · ${companyName}` : title,
-    description: `${description}. Call, text, email, or save the contact.`,
+    description: `${description}. Tap to save my contact.`,
     alternates: { canonical: url },
     openGraph: {
       type: "profile",
       title: companyName ? `${card.person.name} · ${companyName}` : card.person.name,
-      description: role ? `${role}. Call, text, email, or save the contact.` : description,
+      description: role ? `${role}. Tap to save my contact.` : "Tap to save my contact.",
       siteName: companyName || undefined,
       url,
       images: [image],
