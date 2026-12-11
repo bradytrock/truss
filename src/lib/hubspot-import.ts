@@ -282,7 +282,8 @@ const SOURCE_GUESSES: Array<{ test: RegExp; source: LeadSource }> = [
   { test: /\b(chatgpt|chat\s*gpt|openai|ai\s*search|gemini|perplexity)/i, source: "chatgpt" },
   { test: /\b(text|sms|message)/i, source: "text_main_line" },
   { test: /\b(phone|call|called|inbound\s*call)/i, source: "phone" },
-  { test: /\b(sales|door|canvass|knock|yard\s*sign|truck|wrap|storm|rep)\b/i, source: "sales_team" },
+  { test: /\b(yard\s*sign|yardsign)\b/i, source: "yard_sign" },
+  { test: /\b(sales|door|canvass|knock|truck|wrap|storm|rep)\b/i, source: "sales_team" },
   { test: /\b(google|search|organic|seo|website|web|online|internet|site|direct)\b/i, source: "website" },
 ];
 

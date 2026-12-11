@@ -95,6 +95,8 @@ assert.equal(guessLeadSource("Podium"), "podium");
 assert.equal(guessLeadSource("Text Main Line"), "text_main_line");
 assert.equal(guessLeadSource("Called in"), "phone");
 assert.equal(guessLeadSource("Door knocking"), "sales_team");
+assert.equal(guessLeadSource("Yard Sign"), "yard_sign");
+assert.equal(guessLeadSource("yard sign"), "yard_sign");
 assert.equal(guessLeadSource("ChatGPT"), "chatgpt");
 assert.equal(guessLeadSource("Contractor Connection"), "contractor_connection");
 assert.equal(guessLeadSource("Contractor Connection referral"), "contractor_connection");
