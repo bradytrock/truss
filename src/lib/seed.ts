@@ -84,6 +84,8 @@ export const seedState: CrmState = {
   lienWaivers: [],
   commissionCloseouts: [],
   refundRequests: [],
+  changeOrders: [],
+  changeOrderLines: [],
   materialOrders: [],
   materialOrderLines: [],
   materialOrderTemplates: [],

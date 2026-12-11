@@ -119,6 +119,12 @@ import { livePhotos, primaryJobPhoto } from "@/lib/photo-trash";
 import { shareUrl } from "@/lib/share";
 import { leadSourceChoices, leadSourceLabel } from "@/lib/leads";
 import { derivedInvoiceStatus, invoiceBalance } from "@/lib/money";
+import {
+  CHANGE_ORDER_STATUS_LABELS,
+  changeOrderTotals,
+  linesForChangeOrder,
+  soldWithChangeOrders,
+} from "@/lib/change-orders";
 import { estimatesOnJob } from "@/lib/estimate-job";
 import { amountForEstimate, featuredEstimateForJob, jobSoldAmount } from "@/lib/estimate-totals";
 import { jobProfitAndLoss } from "@/lib/job-financials";
@@ -582,6 +588,7 @@ export function JobRecord({
   const startEstimateFlow = useStartEstimate();
   const { prompt: startEstimate, pending: estimatePending } = startEstimateFlow;
   const { start: startMaterialOrder, pending: materialPending } = useStartMaterialOrder();
+  const [changePending, setChangePending] = useState(false);
   const seatRole = crm.effectiveStaff?.role;
   const showFinancials = canViewProjectFinancials(seatRole);
   const showPaper = canViewJobPaper(seatRole);
@@ -660,6 +667,19 @@ export function JobRecord({
       contactId: job.primaryContactId,
       clientId: job.clientId,
     });
+  }
+
+  async function startChangeOrder() {
+    if (deleted || changePending) return;
+    setChangePending(true);
+    try {
+      const created = await crm.addChangeOrder(job.id);
+      router.push(`/change-orders/${created.id}`);
+    } catch {
+      // The store already explains a missing signed estimate.
+    } finally {
+      setChangePending(false);
+    }
   }
 
   function openNew(kind: "estimate" | "invoice" | "interaction" | "expense" | "materials" | "pay-at-close") {
@@ -798,7 +818,14 @@ export function JobRecord({
         basis: "accrual",
       })
     : null;
-  const soldFor = jobSoldAmount(job, crm.estimates, crm.estimateLines);
+  const soldFor = soldWithChangeOrders(
+    job,
+    crm.estimates,
+    crm.estimateLines,
+    crm.changeOrders ?? [],
+    crm.changeOrderLines ?? [],
+  );
+  const jobChangeOrders = (crm.changeOrders ?? []).filter((order) => order.jobId === job.id);
   const draftEstimateTotal = estimates
     .filter((estimate) => estimate.status === "draft")
     .reduce(
@@ -839,7 +866,8 @@ export function JobRecord({
         : step.id === "call" && phoneHref
           ? `tel:${phoneHref}`
           : undefined;
-  const hasWork = estimates.length + invoices.length + tasks.length + materialOrders.length > 0;
+  const hasWork =
+    estimates.length + invoices.length + tasks.length + materialOrders.length + jobChangeOrders.length > 0;
   const dateRange = formatJobRange(job.startDate, job.substantialCompletion);
   const homeownerName = primary?.name || client?.name || crm.customerName(job) || "Add a homeowner";
   const partyLabel = client && primary ? "Contact" : client ? "Customer" : "Homeowner";
@@ -1029,8 +1057,10 @@ export function JobRecord({
 
   const newMenu = !deleted ? (
     <JobNewMenu
-      pending={estimatePending || materialPending}
+      pending={estimatePending || materialPending || changePending}
       showEstimate={allowEstimates}
+      showChangeOrder={allowEstimates}
+      onChangeOrder={() => void startChangeOrder()}
       showInvoice={showFinancials}
       showMaterialOrder={showPaper}
       showExpense={showFinancials}
@@ -1912,6 +1942,48 @@ export function JobRecord({
                         ) : null}
                       </li>
                     ))}
+                  </ul>
+                )}
+              </WorkRow>
+              <WorkRow
+                label={jobChangeOrders.length ? `Change orders ${jobChangeOrders.length}` : "Change orders"}
+                action={
+                  allowEstimates && !deleted ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="bg-card"
+                      disabled={changePending}
+                      onClick={() => void startChangeOrder()}
+                    >
+                      <Plus data-icon="inline-start" />
+                      New
+                    </Button>
+                  ) : null
+                }
+              >
+                {jobChangeOrders.length === 0 ? (
+                  <span className="text-muted-foreground">
+                    None yet. A change order amends the signed estimate.
+                  </span>
+                ) : (
+                  <ul className="space-y-2">
+                    {jobChangeOrders.map((order) => {
+                      const total = changeOrderTotals(order, linesForChangeOrder(crm.changeOrderLines ?? [], order.id)).total;
+                      return (
+                        <li key={order.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <Link href={`/change-orders/${order.id}`} className="font-medium hover:underline">
+                            {order.number}
+                          </Link>
+                          <span className="text-muted-foreground">{CHANGE_ORDER_STATUS_LABELS[order.status]}</span>
+                          <span className="ml-auto tabular-nums">
+                            {total < 0 ? "−" : "+"}
+                            {formatCurrencyFull(Math.abs(total))}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </WorkRow>
