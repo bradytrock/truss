@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     }
     try {
       const cursor = new URL(request.url).searchParams.get("cursor") || undefined;
-      const page = await listDropboxFolder(creds.accessToken, folder.folder_id, cursor);
+      const page = await listDropboxFolder(creds.accessToken, folder.folder_id, cursor, creds.rootNamespaceId);
       return NextResponse.json({ folder: linked, ...page, events: events ?? [] });
     } catch (error) {
       const message = error instanceof DropboxRequestError ? error.message : "Could not list that Dropbox folder.";
@@ -82,9 +82,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Choose a Dropbox folder for this job." }, { status: 400 });
     }
     const creds = await dropboxCredentials(supabase);
-    const meta = await dropboxMetadata(creds.accessToken, folderId);
+    const meta = await dropboxMetadata(creds.accessToken, folderId, creds.rootNamespaceId);
     if (meta.tag !== "folder") {
       return NextResponse.json({ error: "Choose a folder, not a file." }, { status: 400 });
+    }
+    if (meta.access !== "full") {
+      return NextResponse.json(
+        { error: "Open a folder inside that one. Your Dropbox account cannot use this folder itself." },
+        { status: 400 },
+      );
     }
     if (!meta.pathLower || meta.pathLower === "/") {
       return NextResponse.json({ error: "Link a job folder inside Dropbox, not the whole account." }, { status: 400 });

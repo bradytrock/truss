@@ -25,6 +25,7 @@ type Entry = {
   tag: "file" | "folder";
   size: number;
   clientModified: string;
+  access?: "full" | "traverse";
 };
 
 type FolderLink = {
@@ -44,7 +45,7 @@ type AuditEvent = {
   created_at: string;
 };
 
-type Crumb = { id: string | null; name: string };
+type Crumb = { id: string | null; name: string; access?: "full" | "traverse" };
 
 function eventText(event: AuditEvent) {
   if (event.action === "uploaded") return `uploaded ${event.file_name} to Dropbox`;
@@ -296,7 +297,8 @@ export function JobDropboxPanel({ jobId, disabled }: { jobId: string; disabled?:
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">Dropbox</h3>
           <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">
-            A separate folder for this job. Uploads land only in Dropbox. Copy a file when you want it on the Files tab.
+            A separate folder for this job. Choosing a folder lists the team folders your Dropbox account can open.
+            Uploads land only in Dropbox. Copy a file when you want it on the Files tab.
             Every action uses your own Dropbox login and is written to the audit list below.
           </p>
         </div>
@@ -384,7 +386,11 @@ export function JobDropboxPanel({ jobId, disabled }: { jobId: string; disabled?:
             {browse.map((entry) => (
               <li key={entry.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                 {entry.tag === "folder" ? (
-                  <button type="button" className="min-w-0 truncate text-left hover:underline" onClick={() => void openBrowse([...crumbs, { id: entry.id, name: entry.name }])}>
+                  <button
+                    type="button"
+                    className="min-w-0 truncate text-left hover:underline"
+                    onClick={() => void openBrowse([...crumbs, { id: entry.id, name: entry.name, access: entry.access }])}
+                  >
                     {entry.name}
                   </button>
                 ) : (
@@ -395,9 +401,19 @@ export function JobDropboxPanel({ jobId, disabled }: { jobId: string; disabled?:
             ))}
           </ul>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" disabled={locked || !crumbs[crumbs.length - 1]?.id} onClick={() => void linkCurrent()}>
+            <Button
+              type="button"
+              size="sm"
+              disabled={locked || !crumbs[crumbs.length - 1]?.id || crumbs[crumbs.length - 1]?.access === "traverse"}
+              onClick={() => void linkCurrent()}
+            >
               Use this folder
             </Button>
+            {crumbs[crumbs.length - 1]?.access === "traverse" ? (
+              <p className="w-full text-xs text-muted-foreground">
+                You can open this folder to reach one you have access to. It cannot be the job folder.
+              </p>
+            ) : null}
             <Button type="button" size="sm" variant="outline" onClick={() => setPicking(false)}>
               Cancel
             </Button>

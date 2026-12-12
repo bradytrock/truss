@@ -25,8 +25,8 @@ export async function POST(request: Request) {
     if (!folder) return NextResponse.json({ error: "Link a Dropbox folder on this job first." }, { status: 400 });
 
     const creds = await dropboxCredentials(supabase);
-    const meta = await assertDropboxFileInFolder(creds.accessToken, folder.folder_id, fileId);
-    const downloaded = await downloadDropboxFile(creds.accessToken, meta.id);
+    const meta = await assertDropboxFileInFolder(creds.accessToken, folder.folder_id, fileId, creds.rootNamespaceId);
+    const downloaded = await downloadDropboxFile(creds.accessToken, meta.id, creds.rootNamespaceId);
     const saved = await copyDropboxFileToJob({
       supabase,
       companyId: profile.company_id,

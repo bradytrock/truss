@@ -39,7 +39,7 @@ Redeploy or restart the app so the process picks up the new settings. Apply the 
 ## 3. What each person does
 
 1. Settings → Dropbox → **Connect your Dropbox**, and sign in as themselves.
-2. Open a job → **Dropbox** → choose the existing job folder → **Use this folder**.
+2. Open a job → **Dropbox** → choose the existing job folder → **Use this folder**. On a Dropbox Business team, the picker starts in the team space and lists the team folders that person can open. A folder they can only pass through stays visible so they can reach a nested folder, and it cannot be linked.
 3. **Upload to Dropbox** or **From job files** sends a copy into that folder and does not change the Files tab.
 4. **Copy to Files** downloads that Dropbox file into the job’s Files tab. The Dropbox original stays put.
 

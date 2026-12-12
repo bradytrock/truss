@@ -8,11 +8,14 @@ import {
   dropboxAppSecret,
   dropboxFileId,
   dropboxFileName,
+  dropboxFolderAccess,
   dropboxFolderId,
+  dropboxPathRootHeader,
   dropboxRedirectUri,
   dropboxUploadPath,
   isDirectChildPath,
   isDropboxOAuthConfigured,
+  teamRootNamespaceId,
 } from "@/lib/dropbox";
 import { uploadToB2 } from "@/lib/storage/b2";
 import { getStoredObject } from "@/lib/storage/object-store";
@@ -28,6 +31,8 @@ export type DropboxEntry = {
   tag: "file" | "folder";
   size: number;
   clientModified: string;
+  /** traverse: the person can open it to reach a folder they can use, but cannot link it. */
+  access: "full" | "traverse";
 };
 
 export type DropboxPage = {
@@ -48,6 +53,7 @@ type AccountResponse = {
   account_id?: string;
   email?: string;
   name?: { display_name?: string };
+  root_info?: { ".tag"?: string; root_namespace_id?: string };
 };
 
 type MetaResponse = {
@@ -58,6 +64,7 @@ type MetaResponse = {
   path_display?: string;
   size?: number;
   client_modified?: string;
+  sharing_info?: { no_access?: boolean; traverse_only?: boolean };
 };
 
 export class DropboxRequestError extends Error {
@@ -124,6 +131,7 @@ export async function dropboxCurrentAccount(accessToken: string) {
     accountId: json.account_id ?? "",
     email: json.email ?? "",
     displayName: json.name?.display_name ?? "",
+    rootNamespaceId: teamRootNamespaceId(json.root_info),
   };
 }
 
@@ -140,6 +148,8 @@ type Credentials = {
   email: string;
   accountId: string;
   displayName: string;
+  /** Set for a Dropbox Business team space. Empty for a personal account. */
+  rootNamespaceId: string;
 };
 
 export async function dropboxCredentials(supabase: Client): Promise<Credentials> {
@@ -152,48 +162,62 @@ export async function dropboxCredentials(supabase: Client): Promise<Credentials>
 
   const expiresAt = row.token_expires_at ? Date.parse(row.token_expires_at) : 0;
   const fresh = Boolean(row.access_token) && expiresAt > Date.now() + 60_000;
-  if (fresh) {
-    return {
-      accessToken: row.access_token ?? "",
-      email: row.dropbox_email,
-      accountId: row.dropbox_account_id,
-      displayName: row.display_name,
-    };
-  }
-  if (!row.refresh_token) {
-    throw new DropboxRequestError(401, "Your Dropbox connection expired. Connect again.");
-  }
-
-  const tokens = await refreshDropboxToken(row.refresh_token);
+  let accessToken = row.access_token ?? "";
   let account = {
     accountId: row.dropbox_account_id,
     email: row.dropbox_email,
     displayName: row.display_name,
+    rootNamespaceId: "",
   };
-  try {
-    account = await dropboxCurrentAccount(tokens.access_token ?? "");
-  } catch {
-    // Keep the stored Dropbox identity when the account call fails after a refresh.
+  if (!fresh) {
+    if (!row.refresh_token) {
+      throw new DropboxRequestError(401, "Your Dropbox connection expired. Connect again.");
+    }
+    const tokens = await refreshDropboxToken(row.refresh_token);
+    accessToken = tokens.access_token ?? "";
+    const expires = new Date(Date.now() + (tokens.expires_in ?? 14400) * 1000).toISOString();
+    try {
+      account = await dropboxCurrentAccount(accessToken);
+    } catch {
+      // Keep the stored Dropbox identity when the account call fails after a refresh.
+    }
+    const { error: saveError } = await supabase.rpc("save_dropbox_tokens", {
+      p_dropbox_account_id: account.accountId || row.dropbox_account_id,
+      p_dropbox_email: account.email || row.dropbox_email,
+      p_display_name: account.displayName || row.display_name,
+      p_refresh_token: tokens.refresh_token ?? "",
+      p_access_token: accessToken,
+      p_token_expires_at: expires,
+    });
+    if (saveError) throw new DropboxRequestError(400, saveError.message);
+  } else {
+    try {
+      const current = await dropboxCurrentAccount(accessToken);
+      account = {
+        accountId: current.accountId || account.accountId,
+        email: current.email || account.email,
+        displayName: current.displayName || account.displayName,
+        rootNamespaceId: current.rootNamespaceId,
+      };
+    } catch {
+      // Listing still works in the home folder when the account call fails.
+    }
   }
-  const expires = new Date(Date.now() + (tokens.expires_in ?? 14400) * 1000).toISOString();
-  const { error: saveError } = await supabase.rpc("save_dropbox_tokens", {
-    p_dropbox_account_id: account.accountId || row.dropbox_account_id,
-    p_dropbox_email: account.email || row.dropbox_email,
-    p_display_name: account.displayName || row.display_name,
-    p_refresh_token: tokens.refresh_token ?? "",
-    p_access_token: tokens.access_token ?? "",
-    p_token_expires_at: expires,
-  });
-  if (saveError) throw new DropboxRequestError(400, saveError.message);
   return {
-    accessToken: tokens.access_token ?? "",
-    email: account.email || row.dropbox_email,
-    accountId: account.accountId || row.dropbox_account_id,
-    displayName: account.displayName || row.display_name,
+    accessToken,
+    email: account.email,
+    accountId: account.accountId,
+    displayName: account.displayName,
+    rootNamespaceId: account.rootNamespaceId,
   };
 }
 
-export async function listDropboxFolder(accessToken: string, folderId: string | null, cursor?: string): Promise<DropboxPage> {
+export async function listDropboxFolder(
+  accessToken: string,
+  folderId: string | null,
+  cursor?: string,
+  rootNamespaceId = "",
+): Promise<DropboxPage> {
   if (cursor) {
     if (cursor.length > 10_000 || /[\r\n]/.test(cursor)) {
       throw new DropboxRequestError(400, "That Dropbox page cursor is not valid.");
@@ -202,6 +226,7 @@ export async function listDropboxFolder(accessToken: string, folderId: string | 
       accessToken,
       "files/list_folder/continue",
       { cursor },
+      rootNamespaceId,
     );
     return pageFrom(json);
   }
@@ -217,6 +242,7 @@ export async function listDropboxFolder(accessToken: string, folderId: string | 
       include_non_downloadable_files: false,
       limit: 100,
     },
+    rootNamespaceId,
   );
   return pageFrom(json);
 }
@@ -225,13 +251,15 @@ function pageFrom(json: { entries?: MetaResponse[]; cursor?: string; has_more?: 
   const entries = (json.entries ?? [])
     .map((entry) => {
       const tag = entry[".tag"] === "folder" ? "folder" : entry[".tag"] === "file" ? "file" : null;
-      if (!tag || !entry.id || !entry.name) return null;
+      const access = tag === "folder" ? dropboxFolderAccess(entry.sharing_info) : "full";
+      if (!tag || !entry.id || !entry.name || access === "hidden") return null;
       return {
         id: entry.id,
         name: entry.name,
         tag,
         size: Number(entry.size) || 0,
         clientModified: entry.client_modified ?? "",
+        access: access === "traverse" ? "traverse" : "full",
       } satisfies DropboxEntry;
     })
     .filter((entry): entry is DropboxEntry => Boolean(entry))
@@ -242,10 +270,11 @@ function pageFrom(json: { entries?: MetaResponse[]; cursor?: string; has_more?: 
   return { entries, cursor: json.cursor ?? "", hasMore: Boolean(json.has_more) };
 }
 
-export async function dropboxMetadata(accessToken: string, id: string) {
-  const json = await dropboxRpc<MetaResponse>(accessToken, "files/get_metadata", { path: id });
+export async function dropboxMetadata(accessToken: string, id: string, rootNamespaceId = "") {
+  const json = await dropboxRpc<MetaResponse>(accessToken, "files/get_metadata", { path: id }, rootNamespaceId);
   const tag = json[".tag"] === "folder" ? "folder" : json[".tag"] === "file" ? "file" : "";
   if (!tag || !json.id) throw new DropboxRequestError(404, "Dropbox could not find that item.");
+  const access = tag === "folder" ? dropboxFolderAccess(json.sharing_info) : "full";
   return {
     id: json.id,
     name: json.name ?? "",
@@ -253,16 +282,17 @@ export async function dropboxMetadata(accessToken: string, id: string) {
     pathLower: json.path_lower ?? "",
     pathDisplay: json.path_display ?? "",
     size: Number(json.size) || 0,
+    access,
   };
 }
 
-export async function assertDropboxFileInFolder(accessToken: string, folderId: string, fileId: string) {
+export async function assertDropboxFileInFolder(accessToken: string, folderId: string, fileId: string, rootNamespaceId = "") {
   const folder = dropboxFolderId(folderId);
   const file = dropboxFileId(fileId);
   if (!folder || !file) throw new DropboxRequestError(400, "Choose a file in this job's Dropbox folder.");
   const [folderMeta, fileMeta] = await Promise.all([
-    dropboxMetadata(accessToken, folder),
-    dropboxMetadata(accessToken, file),
+    dropboxMetadata(accessToken, folder, rootNamespaceId),
+    dropboxMetadata(accessToken, file, rootNamespaceId),
   ]);
   if (folderMeta.tag !== "folder") throw new DropboxRequestError(400, "This job is not linked to a Dropbox folder.");
   if (fileMeta.tag !== "file") throw new DropboxRequestError(400, "Choose a file, not a folder.");
@@ -274,7 +304,7 @@ export async function assertDropboxFileInFolder(accessToken: string, folderId: s
   }
   let cursor = "";
   for (let page = 0; page < 10; page += 1) {
-    const listed = await listDropboxFolder(accessToken, folder, cursor || undefined);
+    const listed = await listDropboxFolder(accessToken, folder, cursor || undefined, rootNamespaceId);
     const hit = listed.entries.find((entry) => entry.id === file && entry.tag === "file");
     if (hit) return { ...fileMeta, name: hit.name || fileMeta.name, size: hit.size || fileMeta.size };
     if (!listed.hasMore || !listed.cursor) break;
@@ -283,7 +313,13 @@ export async function assertDropboxFileInFolder(accessToken: string, folderId: s
   throw new DropboxRequestError(400, "That file is not directly in this job's Dropbox folder.");
 }
 
-export async function uploadDropboxBytes(accessToken: string, folderId: string, fileName: string, bytes: Uint8Array) {
+export async function uploadDropboxBytes(
+  accessToken: string,
+  folderId: string,
+  fileName: string,
+  bytes: Uint8Array,
+  rootNamespaceId = "",
+) {
   if (bytes.byteLength <= 0) throw new DropboxRequestError(400, "Choose a file to upload.");
   if (bytes.byteLength > DROPBOX_UPLOAD_LIMIT) {
     throw new DropboxRequestError(400, "Dropbox uploads from the CRM are limited to 150 MB.");
@@ -291,8 +327,7 @@ export async function uploadDropboxBytes(accessToken: string, folderId: string, 
   const path = dropboxUploadPath(folderId, fileName);
   const response = await fetch("https://content.dropboxapi.com/2/files/upload", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
+    headers: dropboxCallHeaders(accessToken, rootNamespaceId, {
       "Content-Type": "application/octet-stream",
       "Dropbox-API-Arg": dropboxApiArg({
         path,
@@ -300,7 +335,7 @@ export async function uploadDropboxBytes(accessToken: string, folderId: string, 
         autorename: true,
         mute: false,
       }),
-    },
+    }),
     body: bytes as unknown as BodyInit,
   });
   const json = (await response.json().catch(() => ({}))) as MetaResponse & { error_summary?: string };
@@ -310,15 +345,14 @@ export async function uploadDropboxBytes(accessToken: string, folderId: string, 
   return { id: json.id, name: json.name || dropboxFileName(fileName), pathDisplay: json.path_display ?? "" };
 }
 
-export async function downloadDropboxFile(accessToken: string, fileId: string) {
+export async function downloadDropboxFile(accessToken: string, fileId: string, rootNamespaceId = "") {
   const id = dropboxFileId(fileId);
   if (!id) throw new DropboxRequestError(400, "Choose a Dropbox file.");
   const response = await fetch("https://content.dropboxapi.com/2/files/download", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
+    headers: dropboxCallHeaders(accessToken, rootNamespaceId, {
       "Dropbox-API-Arg": dropboxApiArg({ path: id }),
-    },
+    }),
   });
   if (!response.ok) {
     const json = (await response.json().catch(() => ({}))) as { error_summary?: string };
@@ -446,13 +480,20 @@ export async function readJobFileBytes(supabase: Client, jobId: string, jobFileI
   return { name: data.name, bytes, contentType: String(mime) };
 }
 
-async function dropboxRpc<T>(accessToken: string, method: string, body: unknown): Promise<T> {
+function dropboxCallHeaders(accessToken: string, rootNamespaceId: string, extra: Record<string, string> = {}) {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+    ...extra,
+  };
+  const pathRoot = dropboxPathRootHeader(rootNamespaceId);
+  if (pathRoot) headers["Dropbox-API-Path-Root"] = pathRoot;
+  return headers;
+}
+
+async function dropboxRpc<T>(accessToken: string, method: string, body: unknown, rootNamespaceId = ""): Promise<T> {
   const response = await fetch(`https://api.dropboxapi.com/2/${method}`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json",
-    },
+    headers: dropboxCallHeaders(accessToken, rootNamespaceId, { "Content-Type": "application/json" }),
     body: body === null ? "null" : JSON.stringify(body),
   });
   const json = (await response.json().catch(() => ({}))) as T & { error_summary?: string };

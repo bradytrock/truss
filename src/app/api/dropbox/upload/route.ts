@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Choose a file to upload to Dropbox." }, { status: 400 });
     }
 
-    const saved = await uploadDropboxBytes(creds.accessToken, folder.folder_id, name, bytes);
+    const saved = await uploadDropboxBytes(creds.accessToken, folder.folder_id, name, bytes, creds.rootNamespaceId);
     const { error } = await supabase.rpc("record_dropbox_event", {
       p_job_id: jobId,
       p_action: "uploaded",

@@ -107,12 +107,38 @@ export function dropboxUploadPath(folderId: string, fileName: string) {
 }
 
 /**
- * Dropbox-API-Arg must stay a legal HTTP header, so non-ASCII characters are escaped.
+ * Dropbox-API-Arg and Dropbox-API-Path-Root must stay legal HTTP headers,
+ * so non-ASCII characters are escaped.
  */
 export function dropboxApiArg(value: unknown) {
   return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (char) => {
     return `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
   });
+}
+
+/**
+ * Team-space root from users/get_current_account. A personal Dropbox has no team root.
+ */
+export function teamRootNamespaceId(rootInfo: { ".tag"?: string; root_namespace_id?: string } | null | undefined) {
+  if (rootInfo?.[".tag"] !== "team") return "";
+  const id = (rootInfo.root_namespace_id ?? "").trim();
+  return /^[0-9]{1,32}$/.test(id) ? id : "";
+}
+
+/** Header value that lists the team space instead of the member's home folder. */
+export function dropboxPathRootHeader(rootNamespaceId: string | null | undefined) {
+  const id = (rootNamespaceId ?? "").trim();
+  if (!/^[0-9]{1,32}$/.test(id)) return "";
+  return dropboxApiArg({ ".tag": "root", root: id });
+}
+
+export type DropboxFolderAccess = "hidden" | "traverse" | "full";
+
+/** Dropbox only returns folders this account can see. no_access stays hidden. */
+export function dropboxFolderAccess(sharing: { no_access?: boolean; traverse_only?: boolean } | null | undefined): DropboxFolderAccess {
+  if (sharing?.no_access) return "hidden";
+  if (sharing?.traverse_only) return "traverse";
+  return "full";
 }
 
 export function mimeFromFileName(name: string) {

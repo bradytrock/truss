@@ -6,11 +6,14 @@ import {
   dropboxApiArg,
   dropboxFileName,
   dropboxFinishUrl,
+  dropboxFolderAccess,
   dropboxFolderId,
+  dropboxPathRootHeader,
   dropboxReturnPath,
   dropboxUploadPath,
   isDirectChildPath,
   mimeFromFileName,
+  teamRootNamespaceId,
 } from "./dropbox.ts";
 
 assert.equal(dropboxReturnPath("/settings/dropbox"), "/settings/dropbox");
@@ -42,6 +45,16 @@ assert.equal(isDirectChildPath("/Jobs/Smith", "/Jobs/Smith/estimate.pdf"), true)
 assert.equal(isDirectChildPath("/Jobs/Smith", "/Jobs/Smith/more/estimate.pdf"), false);
 assert.equal(isDirectChildPath("/Jobs/Smith", "/Jobs/Smyth/estimate.pdf"), false);
 assert.equal(isDirectChildPath("", "/estimate.pdf"), false);
+
+assert.equal(teamRootNamespaceId({ ".tag": "team", root_namespace_id: "128" }), "128");
+assert.equal(teamRootNamespaceId({ ".tag": "user", root_namespace_id: "7" }), "");
+assert.equal(teamRootNamespaceId({ ".tag": "team", root_namespace_id: "abc" }), "");
+assert.equal(dropboxPathRootHeader("128"), dropboxApiArg({ ".tag": "root", root: "128" }));
+assert.equal(dropboxPathRootHeader(""), "");
+assert.equal(dropboxPathRootHeader("../7"), "");
+assert.equal(dropboxFolderAccess({ no_access: true }), "hidden");
+assert.equal(dropboxFolderAccess({ traverse_only: true }), "traverse");
+assert.equal(dropboxFolderAccess(undefined), "full");
 
 assert.equal(mimeFromFileName("Estimate.PDF"), "application/pdf");
 assert.equal(mimeFromFileName("photo.jpeg"), "image/jpeg");

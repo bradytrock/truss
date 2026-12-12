@@ -8,7 +8,7 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const folderId = url.searchParams.get("folderId");
     const cursor = url.searchParams.get("cursor") || undefined;
-    const page = await listDropboxFolder(creds.accessToken, folderId, cursor);
+    const page = await listDropboxFolder(creds.accessToken, folderId, cursor, creds.rootNamespaceId);
     return NextResponse.json(page);
   } catch (error) {
     return dropboxErrorResponse(error);
