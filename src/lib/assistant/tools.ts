@@ -379,12 +379,12 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
   {
     name: "log_expense",
     description:
-      "Log a job cost onto a job so QuickBooks assigns it to Customer:Job, not company overhead. Office and insurance may omit the job. If the user attached a photo, it will be read and stored on the expense. Amount is dollars.",
+      "Log an expense on a job. A job is required. QuickBooks approval is off, so the cost lands on the job immediately. If the user attached a photo, it will be read and stored on the expense. Amount is dollars.",
     status: "Logging the expense…",
     gate: "ops",
     parameters: object(
       {
-        job: str("Job id or code. Required for job costs (materials, labor, subs, and similar)."),
+        job: str("Job id or code. Required."),
         vendor: str("Vendor name"),
         invoiceNumber: str("Vendor invoice or receipt number printed on the slip"),
         amount: num("Amount in dollars"),
@@ -410,7 +410,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
         date: str("YYYY-MM-DD. Default today."),
         memo: str("What it was for"),
       },
-      ["vendor", "amount"],
+      ["job", "vendor", "amount"],
     ),
   },
   {

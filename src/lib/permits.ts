@@ -775,6 +775,31 @@ export function planStatusDeliveries(input: {
   return filterInternalDeliveries(deliveries, input.staff);
 }
 
+/** New permit requests email the job's assignees and the Permits group. */
+export function planPermitSubmissionDeliveries(input: {
+  permitId: string;
+  number: string;
+  jobLabel: string;
+  actorName: string;
+  staff: PermitStaff[];
+  recipients: PermitStaff[];
+}) {
+  const place = input.jobLabel.trim() || "a job";
+  const summary = `${input.actorName} requested permit ${input.number} on ${place}.`;
+  const href = permitBoardHref(input.permitId);
+  return filterInternalDeliveries(
+    planDeliveriesForRecipients({
+      recipients: input.recipients,
+      permitId: input.permitId,
+      kind: "request",
+      subject: summary,
+      body: summary,
+      href,
+    }),
+    input.staff,
+  );
+}
+
 function dedupeStaff(staff: PermitStaff[]) {
   const seen = new Set<string>();
   return staff.filter((member) => {

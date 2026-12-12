@@ -319,6 +319,11 @@ export interface StaffMember {
   teamId: string | null;
   /** Every team this person belongs to. Omitted means "use teamId". */
   teamIds?: string[];
+  /**
+   * Closeouts and Permits mailing lists. Only Accounting, Company admin,
+   * and Director seats keep these. Separate from teams.
+   */
+  notificationGroups?: string[];
   initials: string;
   email: string;
   phone: string;

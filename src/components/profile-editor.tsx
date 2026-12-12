@@ -43,6 +43,12 @@ import { cardUrl } from "@/lib/card";
 import { normalizePersonCardSlug } from "@/lib/card-slug";
 import { LOGO_ACCEPT, LOGO_MAX_BYTES, validateLogoFile } from "@/lib/company-logo";
 import { useCrm } from "@/lib/crm-store";
+import {
+  NOTIFICATION_GROUPS,
+  normalizeNotificationGroups,
+  notificationGroupEligible,
+  type NotificationGroupKey,
+} from "@/lib/notification-groups";
 import { formatMoney, initials } from "@/lib/format";
 import {
   PROFILE_TABS,
@@ -95,6 +101,7 @@ export type ProfileSavePatch = {
   phone: string;
   role: SeatRole;
   teamIds: string[];
+  notificationGroups?: NotificationGroupKey[];
   cardSlug: string;
   cardSlugAliases: string[];
   googleLocationId: string | null;
@@ -264,6 +271,11 @@ export function ProfileEditor({
         phone: draft.phone.trim(),
         role: draft.role,
         teamIds: draft.teamIds,
+        ...(limited
+          ? {}
+          : {
+              notificationGroups: normalizeNotificationGroups(draft.role, draft.notificationGroups),
+            }),
         cardSlug: normalizePersonCardSlug(draft.cardSlug),
         cardSlugAliases: cardSlugAliasesAfterSave({
           previousSlug: baseline?.cardSlug ?? member.cardSlug,
@@ -878,7 +890,13 @@ function DetailsTab({
           <Select
             value={draft.role}
             disabled={limited}
-            onValueChange={(value) => onChange({ role: String(value ?? draft.role) as SeatRole })}
+            onValueChange={(value) => {
+              const role = String(value ?? draft.role) as SeatRole;
+              onChange({
+                role,
+                notificationGroups: notificationGroupEligible(role) ? draft.notificationGroups : [],
+              });
+            }}
             items={ROLE_ITEMS}
           >
             <SelectTrigger id="profile-role" disabled={limited} className="h-10 w-full rounded-lg">
@@ -903,6 +921,39 @@ function DetailsTab({
             disabled={limited}
           />
         </div>
+        {notificationGroupEligible(draft.role) ? (
+          <div className="grid gap-2 sm:col-span-2">
+            <Label>Notification groups</Label>
+            <p className="text-sm text-neutral-600">
+              Accounting, company admins, and directors can be on more than one list. These lists are separate from teams.
+            </p>
+            <ul className="grid gap-2">
+              {NOTIFICATION_GROUPS.map((group) => (
+                <li key={group.key}>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      disabled={limited}
+                      checked={draft.notificationGroups.includes(group.key)}
+                      onChange={(event) =>
+                        onChange({
+                          notificationGroups: event.target.checked
+                            ? normalizeNotificationGroups(draft.role, [...draft.notificationGroups, group.key])
+                            : draft.notificationGroups.filter((key) => key !== group.key),
+                        })
+                      }
+                    />
+                    <span>
+                      <span className="font-medium">{group.name}</span>
+                      <span className="mt-0.5 block text-neutral-600">{group.description}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
       <div className="flex gap-2 rounded-xl bg-[#f6f4f1] px-3 py-3 text-sm text-neutral-600">
         <Info className="mt-0.5 size-4 shrink-0" />

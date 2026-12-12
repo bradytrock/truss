@@ -514,9 +514,9 @@ export function CloseoutSubmitForm({
             <section className="rounded-xl border border-[#e6e6e6] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
               <h2 className="text-[15px] font-semibold">After you send</h2>
               <ol className="mt-3 space-y-2 text-sm text-muted-foreground">
-                <li>1. The closeout lands in Accounting&apos;s queue.</li>
+                <li>1. The project manager and the Closeouts group get an email.</li>
                 <li>2. The joist invoice is saved on the job&apos;s Files tab with the summary.</li>
-                <li>3. If accounting sends it back, you&apos;ll see their note on the job.</li>
+                <li>3. Accounting review stays off until QuickBooks is live.</li>
               </ol>
             </section>
           </aside>

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { accCard, accRed, CountPill } from "@/components/accounting-chrome";
 import { useCrm } from "@/lib/crm-store";
+import { CLOSEOUT_ACCOUNTING_QUEUE } from "@/lib/launch-gates";
 import {
   applyExpenseDisposition,
   blankQbLine,
@@ -45,6 +46,7 @@ const GROUPS: Array<{ status: CommissionCloseout["status"]; label: string }> = [
 
 export function CloseoutCountBadge() {
   const crm = useCrm();
+  if (!CLOSEOUT_ACCOUNTING_QUEUE) return null;
   const waiting = (crm.commissionCloseouts ?? []).filter((item) => item.status === "submitted").length;
   if (!waiting) return null;
   return <CountPill>{waiting}</CountPill>;
@@ -59,6 +61,9 @@ export function AccountingCloseouts({
 }) {
   const crm = useCrm();
   const rows = [...(crm.commissionCloseouts ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const groups = GROUPS.map((group) =>
+    group.status === "submitted" && !CLOSEOUT_ACCOUNTING_QUEUE ? { ...group, label: "Emailed" } : group,
+  );
   const selected = rows.find((item) => item.id === selectedId) ?? rows.find((item) => item.status === "submitted") ?? rows[0] ?? null;
 
   if (rows.length === 0) {
@@ -66,8 +71,9 @@ export function AccountingCloseouts({
       <section className={cn(accCard, "px-5 py-8")}>
         <h3 className="text-base font-semibold text-[#1a1a1a]">No closeouts yet</h3>
         <p className="mt-2 max-w-xl text-sm text-[#6f6a64]">
-          A project manager submits one from the job Financials tab. Accounting then matches QuickBooks lines,
-          reclassifies expenses, and releases the sheet for payout.
+          {CLOSEOUT_ACCOUNTING_QUEUE
+            ? "A project manager submits one from the job. Accounting then matches QuickBooks lines, reclassifies expenses, and releases the sheet for payout."
+            : "A project manager submits one from the job. That emails the project manager and the Closeouts group. Accounting review is paused."}
         </p>
       </section>
     );
@@ -76,7 +82,12 @@ export function AccountingCloseouts({
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[16rem_minmax(0,1fr)]">
       <div className="space-y-5">
-        {GROUPS.map((group) => {
+        {!CLOSEOUT_ACCOUNTING_QUEUE ? (
+          <p className={cn(accCard, "px-4 py-3 text-sm text-[#6f6a64]")}>
+            New closeouts email the project manager and the Closeouts group. Accounting review is paused.
+          </p>
+        ) : null}
+        {groups.map((group) => {
           const items = rows.filter((item) => item.status === group.status);
           if (items.length === 0) return null;
           return (

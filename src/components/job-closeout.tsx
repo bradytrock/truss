@@ -114,7 +114,7 @@ export function JobCloseout({ job, onSendAgain }: { job: Job; onSendAgain?: () =
       />
       {closeout.status === "submitted" ? (
         <p className="text-sm text-muted-foreground">
-          This is the mock closeout. It updates to the final closeout when accounting submits it.
+          Submitted. The project manager and the Closeouts group are emailed. Accounting review is paused.
         </p>
       ) : null}
       {closeout.status === "returned" ? (

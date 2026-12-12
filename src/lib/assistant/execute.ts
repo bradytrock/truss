@@ -64,7 +64,6 @@ import { canDeleteJobs, canViewProjectFinancials } from "@/lib/visibility";
 import { isBusinessDevelopment } from "@/lib/bd";
 import { catalogProposalUnitPrice } from "@/lib/catalog-margin";
 import { currentCatalog } from "@/lib/price-lists";
-import { expenseRequiresJob } from "@/lib/qbwc/work";
 import {
   addressesOnMessage,
   mailForContact,
@@ -1171,8 +1170,8 @@ async function runTool(
       if (!vendor || !amount) return fail("Vendor and amount are required (or attach a receipt photo).");
       if (!file) return fail("Attach a receipt photo in the chat, then ask again.");
       const accountValue: ExpenseAccount = EXPENSE_ACCOUNTS.includes(account) ? account : "other";
-      if (expenseRequiresJob(accountValue) && !job) {
-        return fail("Name the job. Job costs post onto Customer:Job in QuickBooks, not company overhead.");
+      if (!job) {
+        return fail("Name the job. This expense is recorded on that job.");
       }
       const expense = await crm.addExpense({
         jobId: job?.id ?? null,

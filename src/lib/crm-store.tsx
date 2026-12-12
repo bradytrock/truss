@@ -384,7 +384,6 @@ import {
   LEGACY_CLOSEOUT_PAYOUT_TASK,
   closeoutHasVentRecord,
   closeoutReleaseBlock,
-  closeoutReviewAudience,
   closeoutTaskTitle,
   commissionCloseoutPayload,
   newCommissionCloseout,
@@ -394,6 +393,8 @@ import {
   type CommissionCloseout,
   type VentCloseoutInput,
 } from "@/lib/commission-closeout";
+import { requestCloseoutEmail } from "@/lib/closeout-notify";
+import { normalizeNotificationGroups } from "@/lib/notification-groups";
 import {
   canProcessRefunds,
   cardFeeForRefund,
@@ -1400,8 +1401,10 @@ type CrmContextValue = CrmState & {
         | "restricted"
         | "manageAutomations"
           | "teamId"
+          | "teamIds"
           | "cardSlug"
           | "cardSlugAliases"
+          | "notificationGroups"
         >
       >,
     ) => Promise<boolean>;
@@ -10565,8 +10568,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         toast.error("Enter the vendor.");
         return null;
       }
-      if (expenseRequiresJob(input.account, expenseCategoriesOrDefaults(state.expenseCategories)) && !input.jobId) {
-        toast.error("Assign this expense to a job so QuickBooks costs it to Customer:Job, not company overhead.");
+      if (!input.jobId) {
+        toast.error("Pick the job. This expense is recorded on that job.");
         return null;
       }
       let receiptUrl = input.receiptUrl?.trim() ?? "";
@@ -10684,7 +10687,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       });
       return saved;
     },
-    [addActivity, recordCompanyAudit, state.expenseCategories, state.expenses, user.companyId, user.id, user.name, user.staffId],
+    [addActivity, recordCompanyAudit, state.expenses, user.companyId, user.id, user.name, user.staffId],
   );
 
   const addForecastedExpense = useCallback(
@@ -11683,18 +11686,24 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const saved = await persistCloseout(next, previous);
       if (!saved) return null;
       const code = job.code || job.name;
-      await fileCloseoutNotice({
-        job,
-        title: closeoutTaskTitle("review", job.code),
-        notes: `${actor.name} submitted ${code} for closeout. Compare QuickBooks with the job expenses, then release it for commission payout.`,
-        audience: closeoutReviewAudience(state.staff),
-        sms: `${actor.name} submitted ${code} for closeout. Review it in Accounting.`,
-        activity: `${actor.name} submitted this project for closeout. Accounting has the commission sheet.`,
+      const notice = await requestCloseoutEmail(job.id);
+      const emailed = notice.sent > 0;
+      await addActivity({
+        entityType: "job",
+        entityId: job.id,
+        type: "note",
+        body: emailed
+          ? `${actor.name} submitted this project for closeout. Emailed the project manager and the Closeouts group.`
+          : `${actor.name} submitted this project for closeout. No closeout email went out.`,
       });
-      toast.success(`${code} is with accounting.`);
+      toast.success(
+        emailed
+          ? `${code} was emailed to the project manager and the Closeouts group.`
+          : `${code} was saved. Add the project manager’s email, or put someone on the Closeouts list, to notify them.`,
+      );
       return saved;
     },
-    [effectiveStaff, fileCloseoutNotice, persistCloseout, state.commissionCloseouts, state.expenses, state.jobs, state.staff],
+    [addActivity, effectiveStaff, persistCloseout, state.commissionCloseouts, state.expenses, state.jobs],
   );
 
   const saveCommissionCloseoutReview = useCallback(
@@ -17992,6 +18001,39 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [user.companyId, user.id],
   );
 
+  const persistNotificationGroups = useCallback(
+    async (member: StaffMember) => {
+      if (!isSupabaseConfigured() || !user.companyId || user.companyId === "local") return true;
+      const supabase = createClient();
+      const groups = normalizeNotificationGroups(member.role, member.notificationGroups);
+      const cleared = await supabase
+        .from("notification_group_members")
+        .delete()
+        .eq("staff_id", member.id)
+        .eq("company_id", user.companyId);
+      if (cleared.error) {
+        const missing = cleared.error.code === "PGRST205" || /notification_group_members/i.test(cleared.error.message ?? "");
+        if (missing) return true;
+        toast.error("Teammate saved, notification groups did not", { description: cleared.error.message });
+        return false;
+      }
+      if (groups.length === 0) return true;
+      const inserted = await supabase.from("notification_group_members").insert(
+        groups.map((groupKey) => ({
+          company_id: user.companyId,
+          staff_id: member.id,
+          group_key: groupKey,
+        })),
+      );
+      if (inserted.error) {
+        toast.error("Teammate saved, notification groups did not", { description: inserted.error.message });
+        return false;
+      }
+      return true;
+    },
+    [user.companyId],
+  );
+
   const persistTeam = useCallback(
     async (team: Team) => {
       if (!isSupabaseConfigured() || !user.companyId || user.companyId === "local") return true;
@@ -18219,6 +18261,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           | "teamIds"
           | "cardSlug"
           | "cardSlugAliases"
+          | "notificationGroups"
         >
       >,
     ) => {
@@ -18296,6 +18339,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         next.teamId = placed.teamId;
         next.teamIds = placed.teamIds;
       }
+      if (patch.notificationGroups !== undefined || patch.role !== undefined) {
+        next.notificationGroups = normalizeNotificationGroups(
+          next.role,
+          patch.notificationGroups ?? current.notificationGroups,
+        );
+      }
       if (!next.name) {
         toast.error("Name is required.");
         return false;
@@ -18321,6 +18370,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       }
       const ok = await persistStaffFields(next);
       if (!ok) return false;
+      if (patch.notificationGroups !== undefined) {
+        const groupsOk = await persistNotificationGroups(next);
+        if (!groupsOk) return false;
+      }
       let nextTeams = state.teams;
       if (requestedTeamIds !== undefined && !sameTeamIds(current, next)) {
         nextTeams = teamsLedAfterMembershipChange(nextTeams, id, memberTeamIds(next));
@@ -18359,7 +18412,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       toast.success(`${next.name} updated`);
       return true;
     },
-    [canEditCompany, persistLeadClears, persistStaffFields, state.staff, state.teams, user.staffId, viewer?.id],
+    [canEditCompany, persistLeadClears, persistNotificationGroups, persistStaffFields, state.staff, state.teams, user.staffId, viewer?.id],
   );
 
   const persistStaffPhoto = useCallback(

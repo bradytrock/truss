@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Camera, LoaderCircle, Sparkles, TrendingUp, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -42,8 +42,6 @@ import {
 } from "@/components/quick-action-form";
 import { formatDate, formatMoney } from "@/lib/format";
 import { type ExpenseMethod } from "@/lib/types";
-import { expenseRequiresJob } from "@/lib/qbwc/work";
-import { expenseCategoriesOrDefaults } from "@/lib/expense-categories";
 import { ExpenseCategoryPostingHint, ExpenseCategorySelect } from "@/components/expense-category-select";
 
 function jobChoices(crm: ReturnType<typeof useCrm>) {
@@ -236,7 +234,6 @@ export function LogExpenseDialog({
   const [incurredAt, setIncurredAt] = useState(localYmd(new Date()));
   const [account, setAccount] = useState("materials");
   const [method, setMethod] = useState<ExpenseMethod>("credit_card");
-  const [posting, setPosting] = useState<"job" | "overhead">("job");
   const [jobId, setJobId] = useState(defaultJobId ?? "");
   const [memo, setMemo] = useState("");
   const [extractedByAi, setExtractedByAi] = useState(false);
@@ -245,17 +242,6 @@ export function LogExpenseDialog({
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const vendors = vendorChoices(crm.qbVendors ?? [], crm.expenses);
   const vendorNames = [...vendors.fromQb.map((item) => item.name), ...vendors.extras];
-  const categories = useMemo(
-    () => expenseCategoriesOrDefaults(crm.expenseCategories),
-    [crm.expenseCategories],
-  );
-
-  function choosePosting(next: "job" | "overhead") {
-    setPosting(next);
-    if (next !== "overhead" || !expenseRequiresJob(account, categories)) return;
-    const overhead = categories.find((item) => item.active && !item.requiresJob);
-    if (overhead) setAccount(overhead.key);
-  }
 
   useEffect(() => {
     if (!open) return;
@@ -267,7 +253,6 @@ export function LogExpenseDialog({
     setIncurredAt(localYmd(new Date()));
     setAccount("materials");
     setMethod("credit_card");
-    setPosting("job");
     setJobId(defaultJobId ?? "");
     setMemo("");
     setExtractedByAi(false);
@@ -295,15 +280,7 @@ export function LogExpenseDialog({
           setIncurredAt(result.date);
         }
         if (typeof result.memo === "string") setMemo(result.memo);
-        if (typeof result.account === "string") {
-          const extracted = result.account;
-          if (posting === "overhead" && expenseRequiresJob(extracted, categories)) {
-            const overhead = categories.find((item) => item.active && !item.requiresJob);
-            setAccount(overhead?.key ?? extracted);
-          } else {
-            setAccount(extracted);
-          }
-        }
+        if (typeof result.account === "string") setAccount(result.account);
         if (typeof result.method === "string") setMethod(result.method as ExpenseMethod);
         setExtractedByAi(true);
         toast.success("Read the receipt. Check the fields before you save.");
@@ -324,13 +301,9 @@ export function LogExpenseDialog({
       toast.error("Add a photo or PDF of the receipt.");
       return;
     }
-    const assignedJobId = posting === "overhead" ? "" : defaultJobId || jobId;
-    if (posting === "job" && !assignedJobId) {
-      toast.error("Pick the job. QuickBooks costs this to Customer:Job.");
-      return;
-    }
-    if (posting === "overhead" && expenseRequiresJob(account, expenseCategoriesOrDefaults(crm.expenseCategories))) {
-      toast.error("This category needs a job. Pick a company overhead category, or post this as a job cost.");
+    const assignedJobId = defaultJobId || jobId;
+    if (!assignedJobId) {
+      toast.error("Pick the job. This expense is recorded on that job.");
       return;
     }
     setPending(true);
@@ -371,7 +344,7 @@ export function LogExpenseDialog({
           tone="rose"
           icon={<ReceiptIcon />}
           title="Log expense"
-          description="Posts to QuickBooks as a card charge or check, with the receipt attached."
+          description="Saved on the job with the receipt. QuickBooks approval is off for now."
           aside={<SyncBadge />}
         />
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
@@ -459,46 +432,29 @@ export function LogExpenseDialog({
                   />
                 </div>
               </div>
-              <QuickSection>Where it posts</QuickSection>
-              <div>
-                <Segmented
-                  label="Where it posts"
-                  value={posting}
-                  onChange={choosePosting}
-                  options={[
-                    { value: "job", label: "Job cost" },
-                    { value: "overhead", label: "Company overhead" },
-                  ]}
-                />
-                <QuickHint>
-                  Job costs post to Customer:Job. Switch to overhead for office, insurance and other company costs.
-                </QuickHint>
-              </div>
-              <div className={posting === "job" ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
+              <QuickSection>Job</QuickSection>
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <QuickLabel>Account</QuickLabel>
                   <ExpenseCategorySelect
                     value={account}
                     onValueChange={setAccount}
-                    overheadOnly={posting === "overhead"}
                     triggerClassName={quickFieldClass}
                   />
                   <ExpenseCategoryPostingHint account={account} />
                 </div>
-                {posting === "job" ? (
-                  <div>
-                    <QuickLabel required>Job</QuickLabel>
-                    <RecordSearch
-                      label="Job"
-                      placeholder="Search jobs"
-                      value={jobId}
-                      onChange={setJobId}
-                      disabled={Boolean(defaultJobId)}
-                      options={jobs}
-                      emptyText="No matching jobs."
-                    />
-                  </div>
-                ) : null}
+                <div>
+                  <QuickLabel required>Job</QuickLabel>
+                  <RecordSearch
+                    label="Job"
+                    placeholder="Search jobs"
+                    value={jobId}
+                    onChange={setJobId}
+                    disabled={Boolean(defaultJobId)}
+                    options={jobs}
+                    emptyText="No matching jobs."
+                  />
+                </div>
               </div>
               <div>
                 <QuickLabel htmlFor="exp-memo" optional>Memo</QuickLabel>

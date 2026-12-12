@@ -27,6 +27,7 @@ import {
   normalizePermitNotificationSettings,
   permitBlocksJobCloseout,
   permitStatusChangeError,
+  planPermitSubmissionDeliveries,
   planPermitSweep,
   planStatusDeliveries,
   resolvePermitRecipients,
@@ -443,6 +444,21 @@ assert.ok(created.some((delivery) => delivery.kind === "request" && delivery.sta
 assert.ok(created.some((delivery) => delivery.staffId === "pm"));
 assert.equal(created.some((delivery) => delivery.staffId === "old-admin"), false);
 assert.equal(created.some((delivery) => delivery.channel !== "email" && delivery.channel !== "in_app"), false);
+
+const submission = planPermitSubmissionDeliveries({
+  permitId: "new",
+  number: "PRM-0008",
+  jobLabel: "RJ-1",
+  actorName: "Casey",
+  staff: people,
+  recipients: [pm, admin],
+});
+assert.deepEqual(
+  submission.map((delivery) => `${delivery.staffId}:${delivery.channel}`).sort(),
+  ["admin:email", "admin:in_app", "pm:email", "pm:in_app"],
+);
+assert.equal(submission.some((delivery) => delivery.staffId === "acct"), false);
+assert.match(submission[0]?.subject ?? "", /RJ-1/);
 
 const issued = planStatusDeliveries({
   permitId: "issued",

@@ -166,6 +166,7 @@ export function PeopleSettings({
         | "manageAutomations"
         | "teamId"
         | "teamIds"
+        | "notificationGroups"
         | "cardSlug"
         | "cardSlugAliases"
         | "googleLocationId"

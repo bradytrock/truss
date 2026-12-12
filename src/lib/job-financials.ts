@@ -9,6 +9,7 @@ import type {
   Payment,
   QbSyncStatus,
 } from "@/lib/types";
+import { QUICKBOOKS_EXPENSE_APPROVAL } from "@/lib/launch-gates";
 import { invoiceTotal, paidOnInvoice } from "@/lib/money";
 import { isPostedPayment } from "@/lib/payment-posting";
 
@@ -131,7 +132,9 @@ export function qbQueue(input: {
       invoice.status !== "draft" &&
       invoice.status !== "void",
   );
-  const expenses = input.expenses.filter((expense) => expense.qbStatus !== "entered");
+  const expenses = QUICKBOOKS_EXPENSE_APPROVAL
+    ? input.expenses.filter((expense) => expense.qbStatus !== "entered")
+    : [];
   const payments = input.payments.filter(
     (payment) => payment.qbStatus !== "entered" && isPostedPayment(payment),
   );

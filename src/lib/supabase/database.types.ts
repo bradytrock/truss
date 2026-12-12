@@ -766,6 +766,22 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["staff_device_locations"]["Insert"]>;
         Relationships: [];
       };
+      notification_group_members: {
+        Row: {
+          company_id: string;
+          staff_id: string;
+          group_key: string;
+          created_at: string;
+        };
+        Insert: {
+          company_id: string;
+          staff_id: string;
+          group_key: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["notification_group_members"]["Insert"]>;
+        Relationships: [];
+      };
       notification_preferences: {
         Row: {
           staff_id: string;

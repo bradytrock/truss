@@ -21,6 +21,7 @@ import { CreateInvoiceDialog } from "@/components/create-ops-dialogs";
 import { LogPaymentDialog } from "@/components/log-financial-dialogs";
 import { accCard, accRed, CountPill } from "@/components/accounting-chrome";
 import { useCrm } from "@/lib/crm-store";
+import { CLOSEOUT_ACCOUNTING_QUEUE } from "@/lib/launch-gates";
 import { expenseCategoriesOrDefaults } from "@/lib/expense-categories";
 import {
   AGING_LABELS,
@@ -204,7 +205,9 @@ export function AccountingPortal() {
   const pendingAmount = pendingRows.reduce((sum, payment) => sum + payment.amount, 0);
   const openRefunds = (crm.refundRequests ?? []).filter(isOpenRefund);
   const openRefundAmount = openRefunds.reduce((sum, refund) => sum + refundPayout(refund), 0);
-  const closeoutWaiting = (crm.commissionCloseouts ?? []).filter((item) => item.status === "submitted");
+  const closeoutWaiting = CLOSEOUT_ACCOUNTING_QUEUE
+    ? (crm.commissionCloseouts ?? []).filter((item) => item.status === "submitted")
+    : [];
   const awaitingAmount = invoiceReviewAmount(awaiting, crm.invoiceLines);
   const payHits = useMemo(() => searchMoney(payQuery, crm), [crm, payQuery]);
 
@@ -403,9 +406,13 @@ export function AccountingPortal() {
                 onClick={() => setTab("expenses")}
               />
               <CloseCard
-                title="Release closeout"
+                title={CLOSEOUT_ACCOUNTING_QUEUE ? "Release closeout" : "Closeout emails"}
                 count={closeoutWaiting.length}
-                body="Compare QuickBooks to job expenses, then pay commission."
+                body={
+                  CLOSEOUT_ACCOUNTING_QUEUE
+                    ? "Compare QuickBooks to job expenses, then pay commission."
+                    : "A finished form emails the project manager and the Closeouts group."
+                }
                 action="Open closeout"
                 onClick={() => setTab("closeouts")}
               />

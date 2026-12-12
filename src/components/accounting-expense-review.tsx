@@ -17,13 +17,14 @@ import {
 } from "@/components/ui/select";
 import { accCard, accRed, CountPill } from "@/components/accounting-chrome";
 import { useCrm } from "@/lib/crm-store";
+import { QUICKBOOKS_EXPENSE_APPROVAL } from "@/lib/launch-gates";
 import {
   crmExpenseActors,
   expenseBlockedReason,
   expenseLoggedByLabel,
   expenseQbPayWith,
   expenseReviewStatus,
-  reviewableExpenses,
+  expensesAwaitingApproval,
   type InvoiceReviewStatus,
 } from "@/lib/accounting-books";
 import { formatMoney } from "@/lib/format";
@@ -60,7 +61,7 @@ export function AccountingExpenseReview({
   const actors = useMemo(() => crmExpenseActors(crm), [crm]);
 
   const rows = useMemo(() => {
-    return reviewableExpenses(crm.expenses).map((expense) => {
+    return expensesAwaitingApproval(crm.expenses).map((expense) => {
       const job = expense.jobId ? crm.getJob(expense.jobId) : undefined;
       const blocked = expenseBlockedReason({
         expense,
@@ -121,6 +122,17 @@ export function AccountingExpenseReview({
     const index = visible.findIndex((row) => row.expense.id === open.expense.id);
     const next = visible[index + 1] ?? visible[0];
     if (next && next.expense.id !== open.expense.id) onSelect(next.expense.id);
+  }
+
+  if (!QUICKBOOKS_EXPENSE_APPROVAL) {
+    return (
+      <section className={cn(accCard, "px-5 py-8")}>
+        <h3 className="text-base font-semibold text-[#1a1a1a]">Expenses post on the job</h3>
+        <p className="mt-2 max-w-xl text-sm text-[#6f6a64]">
+          Logging an expense records it on that job. QuickBooks approval stays off until the connector is live, so nothing waits in this queue.
+        </p>
+      </section>
+    );
   }
 
   async function hold(expense: Expense) {
@@ -558,7 +570,7 @@ function slashDate(iso: string) {
 
 export function ExpenseReviewCountBadge({ className }: { className?: string }) {
   const crm = useCrm();
-  const count = reviewableExpenses(crm.expenses).filter((expense) => expense.qbStatus !== "queued").length;
+  const count = expensesAwaitingApproval(crm.expenses).filter((expense) => expense.qbStatus !== "queued").length;
   if (!count) return null;
   return <CountPill className={className}>{count}</CountPill>;
 }

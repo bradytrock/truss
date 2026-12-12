@@ -259,7 +259,7 @@ export function cassioMcpTools() {
     {
       name: "log_expense",
       description:
-        "In a private text, log a cost that has already been incurred. Job costs need a job. Office and insurance may omit the job. Ask them to reply yes. Yes save it counts. Then call this tool again. Amount is dollars.",
+        "In a private text, log a cost that has already been incurred. It needs a job. It is recorded on that job. QuickBooks approval is off. Ask them to reply yes. Yes save it counts. Then call this tool again. Amount is dollars.",
       inputSchema: {
         type: "object",
         properties: {
@@ -275,7 +275,7 @@ export function cassioMcpTools() {
           memo: { type: "string" },
           invoiceNumber: { type: "string" },
         },
-        required: ["vendor", "amount"],
+        required: ["job", "vendor", "amount"],
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

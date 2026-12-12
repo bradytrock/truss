@@ -1,5 +1,10 @@
 import { normalizePersonCardSlug } from "./card-slug.ts";
 import { formatCurrencyFull } from "./format.ts";
+import {
+  normalizeNotificationGroups,
+  notificationGroupLabel,
+  type NotificationGroupKey,
+} from "./notification-groups.ts";
 import { digitsOnly, formatPhoneInput, looksLikePhone } from "./phone.ts";
 import type { GoogleLocation, SeatRole, StaffMember, Team } from "./types.ts";
 import { SEAT_ROLE_LABELS } from "./types.ts";
@@ -23,6 +28,7 @@ export type ProfileDraft = {
   phone: string;
   role: SeatRole;
   teamIds: string[];
+  notificationGroups: NotificationGroupKey[];
   cardSlug: string;
   locationId: string | null;
   signature: string;
@@ -57,6 +63,7 @@ export function draftFromMember(member: StaffMember): ProfileDraft {
     phone: formatPhoneInput(member.phone),
     role: member.role,
     teamIds: memberTeamIds(member),
+    notificationGroups: normalizeNotificationGroups(member.role, member.notificationGroups),
     cardSlug: member.cardSlug,
     locationId: member.googleLocationId ?? null,
     signature: member.emailSignature ?? "",
@@ -212,6 +219,12 @@ export function profileChanges(
   );
   push("role", "Role", SEAT_ROLE_LABELS[baseline.role], SEAT_ROLE_LABELS[draft.role]);
   push("team", "Teams", teamsLabel(context.teams, baseline.teamIds), teamsLabel(context.teams, draft.teamIds));
+  push(
+    "groups",
+    "Notification groups",
+    notificationGroupLabel(baseline.notificationGroups),
+    notificationGroupLabel(draft.notificationGroups),
+  );
   push(
     "card",
     "Card URL",

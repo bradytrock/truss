@@ -1,4 +1,5 @@
 import { daysUntil } from "@/lib/format";
+import { QUICKBOOKS_EXPENSE_APPROVAL } from "@/lib/launch-gates";
 import { isPostedPayment, pendingCardPayments } from "@/lib/payment-posting";
 import { jobProfitAndLoss, type JobBooksBasis } from "@/lib/job-financials";
 import { invoiceBalance, invoiceTotal } from "@/lib/money";
@@ -99,6 +100,12 @@ export function expenseBlockedReason(input: {
 
 export function reviewableExpenses(expenses: Expense[]) {
   return expenses.filter((expense) => expense.qbStatus !== "entered");
+}
+
+/** Expenses Accounting still has to approve. Empty while QuickBooks approval is off. */
+export function expensesAwaitingApproval(expenses: Expense[]) {
+  if (!QUICKBOOKS_EXPENSE_APPROVAL) return [];
+  return reviewableExpenses(expenses);
 }
 
 const ACTOR_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

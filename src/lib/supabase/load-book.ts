@@ -1,4 +1,5 @@
 import { preferLocalChartAccounts, preferLocalExpenseCategories } from "@/lib/expense-categories";
+import { isNotificationGroupKey, type NotificationGroupKey } from "@/lib/notification-groups";
 import { attachTeamMemberships } from "@/lib/teams";
 import { mapPhotoAuditEvent } from "@/lib/photo-trash";
 import { mapCompanyAuditEvent } from "@/lib/company-audit";
@@ -795,6 +796,31 @@ function assembleBook(
  * Core tables unblock the desk. Photos, mail, files, and audit history stream in after.
  * Both groups start together, so the slow tables do not add a second waterfall.
  */
+async function attachNotificationGroups(supabase: Client, companyId: string, book: CompanyBook): Promise<CompanyBook> {
+  const { data, error } = await supabase
+    .from("notification_group_members")
+    .select("staff_id, group_key")
+    .eq("company_id", companyId);
+  if (error || !data?.length) return book;
+  const byStaff = new Map<string, NotificationGroupKey[]>();
+  for (const row of data) {
+    if (!isNotificationGroupKey(row.group_key)) continue;
+    const current = byStaff.get(row.staff_id) ?? [];
+    if (!current.includes(row.group_key)) current.push(row.group_key);
+    byStaff.set(row.staff_id, current);
+  }
+  return {
+    ...book,
+    state: {
+      ...book.state,
+      staff: book.state.staff.map((member) => ({
+        ...member,
+        notificationGroups: byStaff.get(member.id) ?? [],
+      })),
+    },
+  };
+}
+
 export function loadCompanyBook(supabase: Client, companyId: string) {
   const messagesPromise = loadMessages(supabase, companyId);
   const corePromise = queryCore(supabase, companyId);
@@ -810,10 +836,12 @@ export function loadCompanyBook(supabase: Client, companyId: string) {
     memberships: memberships.error ? [] : (memberships.data ?? []),
   }));
   return {
-    core: withMemberships.then(({ core, memberships }) => assembleBook(core, emptyDeferred(), memberships)),
-    full: Promise.all([withMemberships, deferredPromise]).then(([{ core, memberships }, deferred]) =>
-      assembleBook(core, deferred, memberships),
-    ),
+    core: withMemberships
+      .then(({ core, memberships }) => assembleBook(core, emptyDeferred(), memberships))
+      .then((book) => attachNotificationGroups(supabase, companyId, book)),
+    full: Promise.all([withMemberships, deferredPromise])
+      .then(([{ core, memberships }, deferred]) => assembleBook(core, deferred, memberships))
+      .then((book) => attachNotificationGroups(supabase, companyId, book)),
   };
 }
 

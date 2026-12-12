@@ -4,6 +4,11 @@ import type { Database } from "@/lib/supabase/database.types";
 import { appOrigin } from "@/lib/app-origin";
 import { deliverPermitEmails } from "@/lib/permits-send";
 import {
+  isNotificationGroupKey,
+  permitSubmissionRecipients,
+  type NotificationGroupKey,
+} from "@/lib/notification-groups";
+import {
   defaultPermitNotificationSettings,
   filterInternalDeliveries,
   internalMailboxFor,
@@ -18,6 +23,7 @@ import {
   parsePermitStatus,
   parsePermitType,
   permitStatusChangeError,
+  planPermitSubmissionDeliveries,
   planStatusDeliveries,
   statusForInspectionResult,
   utcDay,
@@ -77,6 +83,22 @@ async function loadActor(supabase: Client): Promise<{ actor: Actor | null; error
     },
     error: null,
   };
+}
+
+async function loadNotificationGroups(supabase: Client, companyId: string) {
+  const result = await supabase
+    .from("notification_group_members")
+    .select("staff_id, group_key")
+    .eq("company_id", companyId);
+  const groups = new Map<string, NotificationGroupKey[]>();
+  if (result.error) return groups;
+  for (const row of result.data ?? []) {
+    if (!isNotificationGroupKey(row.group_key)) continue;
+    const current = groups.get(row.staff_id) ?? [];
+    current.push(row.group_key);
+    groups.set(row.staff_id, current);
+  }
+  return groups;
 }
 
 async function loadStaff(supabase: Client, companyId: string): Promise<PermitStaff[]> {
@@ -228,7 +250,12 @@ export async function handlePermitRequest(supabase: Client, body: Record<string,
     if (!isUuid(jobId) || !isUuid(assigneeStaffId)) {
       return { status: 400, body: { error: "Choose a job and an assignee." } };
     }
-    const job = await supabase.from("jobs").select("id").eq("id", jobId).eq("company_id", actor.companyId).maybeSingle();
+    const job = await supabase
+      .from("jobs")
+      .select("id, code, name, assigned, project_manager")
+      .eq("id", jobId)
+      .eq("company_id", actor.companyId)
+      .maybeSingle();
     if (job.error || !job.data) return { status: 400, body: { error: "That job is not in this company." } };
     const staff = await loadStaff(supabase, actor.companyId);
     if (!staff.some((member) => member.id === assigneeStaffId && !member.locked)) {
@@ -257,19 +284,29 @@ export async function handlePermitRequest(supabase: Client, body: Record<string,
       .single();
     if (inserted.error || !inserted.data) return { status: 400, body: { error: inserted.error?.message ?? "Could not request the permit." } };
     const permit = mapPermit(inserted.data as unknown as Record<string, unknown>);
-    const settings = await loadSettings(supabase, actor.companyId);
     const company = await loadCompanyEmail(supabase, actor.companyId);
+    const groups = await loadNotificationGroups(supabase, actor.companyId);
+    const roster = staff.map((member) => ({
+      ...member,
+      notificationGroups: groups.get(member.id) ?? [],
+    }));
+    const recipients = permitSubmissionRecipients(
+      {
+        assigned: Array.isArray(job.data.assigned) ? job.data.assigned : [],
+        projectManager: job.data.project_manager,
+      },
+      roster,
+    );
+    const recipientIds = new Set(recipients.map((member) => member.id));
+    const jobLabel = [job.data.code, job.data.name].filter((part) => part?.trim()).join(" · ");
     const deliveries = permit
-      ? planStatusDeliveries({
+      ? planPermitSubmissionDeliveries({
           permitId: permit.id,
           number: permit.number,
-          assigneeStaffId: permit.assigneeStaffId,
-          from: null,
-          to: "requested",
-          feeAmount: null,
-          staff,
-          settings,
+          jobLabel,
           actorName: actor.name,
+          staff,
+          recipients: staff.filter((member) => recipientIds.has(member.id)),
         })
       : [];
     const notice = await notify({

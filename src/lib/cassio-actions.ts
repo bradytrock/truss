@@ -348,8 +348,7 @@ export async function runCassioAction(input: {
     const account = text(input.args.account) || "materials";
     if (!vendor || amount === null || amount <= 0) return "Name the vendor and the amount.";
     const job = text(input.args.job);
-    const overhead = account === "office" || account === "insurance";
-    if (!job && (input.name === "log_forecasted_expense" || !overhead)) return "Name the job this cost belongs on.";
+    if (!job) return "Name the job this cost belongs on.";
     let jobId = "";
     let code = "";
     if (job) {

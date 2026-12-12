@@ -1,4 +1,5 @@
 import { localDayInRange } from "@/lib/format";
+import { QUICKBOOKS_EXPENSE_APPROVAL } from "@/lib/launch-gates";
 import {
   activeMentionQuery,
   insertMention,
@@ -98,7 +99,9 @@ export function qbApproveInbox(input: {
       invoice.qbStatus !== "entered" &&
       !weekInvoiceIds.has(invoice.id),
   );
-  const expenses = input.expenses.filter((expense) => expense.qbStatus !== "entered");
+  const expenses = QUICKBOOKS_EXPENSE_APPROVAL
+    ? input.expenses.filter((expense) => expense.qbStatus !== "entered")
+    : [];
   const payments = input.payments.filter((payment) => payment.qbStatus !== "entered");
 
   const weekItems: QbReviewItem[] = weekInvoices.map((invoice) => ({

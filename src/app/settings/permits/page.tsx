@@ -88,9 +88,9 @@ function PermitNotificationSettings() {
         description="Company-wide only. These people get in-app notices and email. Permits never text anyone and never contact anyone outside the company."
       />
       <section className="rounded-xl border bg-card p-4">
-        <h2 className="font-medium">New requests and status changes</h2>
+        <h2 className="font-medium">Status changes and reminders</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Defaults to Company admins and Accounting. The assignee is always included. Expiration reminders at 7 and 1 days escalate to this list.
+          A new request emails the job&apos;s assignees and the Permits notification group. This list covers later status changes. Expiration reminders at 7 and 1 days escalate to this list, and the permit assignee is included.
         </p>
         <div className="mt-3 flex flex-wrap gap-4">
           {PERMIT_NOTIFY_ROLES.map((role) => (
