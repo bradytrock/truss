@@ -702,9 +702,9 @@ export interface Estimate {
   selectedPackage: string;
   /** Markup % on the included line sum before discount and tax. Ignored when subtotalOverride is set. */
   marginPercent: number;
-  /** When set, customer/contract subtotal before discount and tax. Null uses the line sum (plus margin). */
+  /** When set, customer/contract subtotal before discount and tax. Customer-facing proposals then hide unit prices and line amounts. Null uses the line sum (plus margin). */
   subtotalOverride: number | null;
-  /** Hide unit prices and line amounts on customer-facing proposals, share links, and PDFs. */
+  /** Hide unit prices and line amounts on customer-facing proposals, share links, and PDFs. A lump-sum subtotal hides them even when this is off. */
   hideLinePrices: boolean;
   /** Company contract used for locked terms. Null means the company default. */
   contractTypeId: string | null;
