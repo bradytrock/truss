@@ -1,6 +1,6 @@
 import type { CompanySettings, Estimate, EstimateLine, EstimateSignatureEvent, Invoice, InvoiceLine, JobPhoto, Payment } from "@/lib/types";
 import { companyEstimateTermsFor, companyInvoiceTermsFor, invoiceContractForDocument } from "@/lib/contract-types";
-import { discountLineLabel, estimateTotals, groupEstimateLines, lineAmount, lineIncluded, toClientFacingProposal, totalsForPackage } from "@/lib/estimate-totals";
+import { discountLineLabel, estimateTotals, groupEstimateLines, lineAmount, lineIncluded, proposalHidesLinePrices, toClientFacingProposal, totalsForPackage } from "@/lib/estimate-totals";
 import {
   gbbPrintSections,
   isGbbEstimate,
@@ -1107,7 +1107,7 @@ export async function buildEstimatePdf(raw: {
   const visibleLines = gbb ? input.lines : scopedEstimateLines(input.estimate, input.lines);
   const totals = estimateTotals(input.estimate, input.lines);
   const estimateOptions = listEstimateOptions(input.lines);
-  const hidePrices = Boolean(input.estimate.hideLinePrices);
+  const hidePrices = proposalHidesLinePrices(input.estimate);
   const cols = tableCols(doc, hidePrices);
 
   let y = await writeCoverHeader(doc, input.company, "estimate", input.estimate.number, input.projectManager);
@@ -1317,7 +1317,7 @@ export async function buildEstimatePdf(raw: {
   if (totals.optionalCount > 0) {
     y = writeParagraph(
       doc,
-      input.estimate.hideLinePrices
+      proposalHidesLinePrices(input.estimate)
         ? `${totals.optionalCount} optional item${totals.optionalCount === 1 ? "" : "s"} not in this total.`
         : `${formatMoney(totals.optionalTotal)} in optional work is not in this total.`,
       y,

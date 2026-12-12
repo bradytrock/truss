@@ -118,6 +118,18 @@ export function estimateTotals(
   };
 }
 
+/**
+ * Customer-facing proposals hide unit prices and line amounts when the office
+ * asked to hide them, or when a lump-sum subtotal replaces the line sum.
+ * The write view still shows line costs for bidding.
+ */
+export function proposalHidesLinePrices(
+  estimate: Partial<Pick<Estimate, "hideLinePrices" | "subtotalOverride">> | null | undefined,
+) {
+  if (!estimate) return false;
+  return estimate.subtotalOverride != null || Boolean(estimate.hideLinePrices);
+}
+
 /** Fold document margin into line prices so homeowners never see a margin line or percent. */
 export function toClientFacingProposal<
   E extends Pick<Estimate, "taxRate" | "discountKind" | "discountValue" | "depositKind" | "depositValue"> &
@@ -330,8 +342,7 @@ export function invoiceLinesFromEstimate(
   const billedEstimate = billingEstimate(estimate, market);
   const billed = includedLines(scopedEstimateLines(estimate, linesForEstimate(lines, estimate.id)));
   const totals = estimateTotals(billedEstimate, billed);
-  const lump =
-    estimate.subtotalOverride != null || estimate.hideLinePrices;
+  const lump = proposalHidesLinePrices(estimate);
   const out = lump
     ? [
         {

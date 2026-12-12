@@ -7,6 +7,7 @@ import {
   estimateTotals,
   invoiceLinesFromEstimate,
   pricedEstimatePipelineValue,
+  proposalHidesLinePrices,
   toClientFacingProposal,
 } from "./estimate-totals.ts";
 import type { Estimate, EstimateLine } from "./types.ts";
@@ -51,6 +52,12 @@ const lump = toClientFacingProposal({ ...estimate, subtotalOverride: 5000 }, lin
 assert.equal(lump.estimate.marginPercent, 0);
 assert.equal(lump.lines[0]?.unitCost, 1000);
 assert.equal(estimateTotals(lump.estimate, lump.lines).subtotal, 5000);
+assert.equal(proposalHidesLinePrices({ subtotalOverride: 5000, hideLinePrices: false }), true);
+assert.equal(proposalHidesLinePrices({ subtotalOverride: 0, hideLinePrices: false }), true);
+assert.equal(proposalHidesLinePrices({ subtotalOverride: null, hideLinePrices: false }), false);
+assert.equal(proposalHidesLinePrices({ hideLinePrices: false }), false);
+assert.equal(proposalHidesLinePrices({ subtotalOverride: null, hideLinePrices: true }), true);
+assert.equal(proposalHidesLinePrices(null), false);
 
 const sharePage = toClientFacingProposal(
   { ...estimate, marginPercent: 30 },
@@ -347,5 +354,46 @@ const labeledLines = invoiceLinesFromEstimate(labeled, [
 ]);
 assert.equal(labeledLines.at(-1)?.description, "Military discount");
 assert.equal(labeledLines.at(-1)?.unitCost, -500);
+
+const shingleLine: EstimateLine = {
+  id: "line_shingle",
+  estimateId: "est_lump_invoice",
+  catalogItemId: null,
+  title: "CertainTeed Landmark AR",
+  description: "Lifetime warranty",
+  quantity: 27,
+  unit: "sq",
+  unitCost: 136.84,
+  sortOrder: 0,
+  groupName: "",
+  optional: false,
+  selected: true,
+  taxable: true,
+  package: "",
+  photoIds: [],
+};
+const itemizedInvoice = invoiceLinesFromEstimate(
+  estimateRow({ id: "est_itemized", status: "accepted", name: "Itemized roof", subtotalOverride: null, hideLinePrices: false }),
+  [{ ...shingleLine, estimateId: "est_itemized" }],
+);
+assert.equal(itemizedInvoice[0]?.description.includes("CertainTeed Landmark AR"), true);
+assert.equal(itemizedInvoice[0]?.quantity, 27);
+assert.equal(itemizedInvoice[0]?.unitCost, 136.84);
+
+const lumpInvoice = invoiceLinesFromEstimate(
+  estimateRow({
+    id: "est_lump_invoice",
+    status: "accepted",
+    name: "Heirship roof",
+    subtotalOverride: 9565.76,
+    hideLinePrices: false,
+  }),
+  [shingleLine],
+);
+assert.equal(lumpInvoice.length, 1);
+assert.equal(lumpInvoice[0]?.description, "Heirship roof");
+assert.equal(lumpInvoice[0]?.quantity, 1);
+assert.equal(lumpInvoice[0]?.unitCost, 9565.76);
+assert.ok(!lumpInvoice.some((line) => line.unitCost === 136.84));
 
 console.log("estimate-totals.test.ts ok");
