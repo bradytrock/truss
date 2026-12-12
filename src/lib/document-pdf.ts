@@ -64,6 +64,7 @@ import {
   paperIssuedAt,
   paperKindLabel,
   paperManagerCard,
+  paperManagerLines,
   paperManagerSignatureDetail,
   paperOptionChoiceCopy,
   paperPreparedForCard,

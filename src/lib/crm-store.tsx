@@ -2927,9 +2927,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         notifyTagged(local);
         return true;
       }
-      const delivery =
-        resendId || emailStatus ? { resend_id: resendId, email_status: emailStatus } : {};
-      const basePayload = {
+      const basePayload: Database["public"]["Tables"]["activities"]["Insert"] = {
         company_id: user.companyId,
         entity_type: input.entityType,
         entity_id: input.entityId,
@@ -2938,8 +2936,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         author: user.name,
         author_staff_id: authorStaffId,
         mentioned_staff_ids: mentionedStaffIds,
-        ...delivery,
       };
+      if (resendId || emailStatus) {
+        basePayload.resend_id = resendId;
+        basePayload.email_status = emailStatus;
+      }
       let { data, error } = await supabase.from("activities").insert(basePayload).select("*").single();
       if (error && isMissingEmailDeliveryColumn(error) && (resendId || emailStatus)) {
         const withoutDelivery = await supabase
@@ -6168,7 +6169,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           ),
         );
       }
-      const pipelineJobId =
+      let pipelineJobId =
         input.jobId ||
         state.jobs.find((job) => job.opportunityId === opportunityId)?.id ||
         null;

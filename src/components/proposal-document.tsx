@@ -513,6 +513,8 @@ export function ProposalSignature({
               caption: pmCaption,
               signedAt: null,
               image: "",
+              paper: false,
+              paperFileName: "",
             }),
             name: pmName,
             caption: pmCaption,
