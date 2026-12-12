@@ -33,6 +33,7 @@ import { StartEstimateDialogHost } from "@/components/start-estimate-button";
 import { LogExpenseDialog } from "@/components/log-financial-dialogs";
 import { CreatePageDialog } from "@/components/create-page-dialog";
 import { DeleteJobDialog } from "@/components/delete-job-dialog";
+import { JobDropboxPanel } from "@/components/job-dropbox-panel";
 import { JobFilesTab } from "@/components/job-files-tab";
 import { JobCompanyCamPanel } from "@/components/job-companycam";
 import { JobPhotosPanel } from "@/components/job-photos-panel";
@@ -175,7 +176,7 @@ import { JobRelatedContacts } from "@/components/job-related-contacts";
 import { JobTagField } from "@/components/job-tag-field";
 import { jobTagSuggestions } from "@/lib/job-tags";
 
-const JOB_TABS = ["overview", "photos", "files", "insurance", "liens", "pay-at-close", "financials", "closeout", "paper"] as const;
+const JOB_TABS = ["overview", "photos", "files", "dropbox", "insurance", "liens", "pay-at-close", "financials", "closeout", "paper"] as const;
 type JobTab = (typeof JOB_TABS)[number];
 
 function parseJobTab(raw: string | null): JobTab {
@@ -1288,6 +1289,9 @@ export function JobRecord({
               Files
               <span className="text-primary tabular-nums">{filesTabCount}</span>
             </TabsTrigger>
+            <TabsTrigger value="dropbox" className="flex-none px-0 after:bg-primary">
+              Dropbox
+            </TabsTrigger>
             {showPaper ? (
               <TabsTrigger value="paper" className="flex-none px-0 after:bg-primary">
                 Paper
@@ -1422,11 +1426,11 @@ export function JobRecord({
           <div
             className={cn(
               "grid gap-6 px-4 py-5 sm:px-5 lg:items-start",
-              tab !== "paper" && tab !== "files" && tab !== "liens" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
+              tab !== "paper" && tab !== "files" && tab !== "dropbox" && tab !== "liens" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
             )}
           >
-            {/* Paper, Files, and Liens are full-width views; the job sidebar stays on every other tab. */}
-            {tab === "paper" || tab === "files" || tab === "liens" ? null : (
+            {/* Paper, Files, Dropbox, and Liens are full-width views; the job sidebar stays on every other tab. */}
+            {tab === "paper" || tab === "files" || tab === "dropbox" || tab === "liens" ? null : (
             <aside className="min-w-0 space-y-4">
               <section>
                 <p className="mb-2 text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
@@ -2199,6 +2203,10 @@ export function JobRecord({
               if (managePhotos) setPhotoOpen(true);
             }}
           />
+        </TabsContent>
+
+        <TabsContent value="dropbox" className="mt-0">
+          <JobDropboxPanel key={job.id} jobId={job.id} disabled={deleted} />
         </TabsContent>
 
         <TabsContent value="files" className="mt-0">

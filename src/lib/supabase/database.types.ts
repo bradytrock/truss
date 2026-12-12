@@ -3459,6 +3459,108 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["training_bulletins"]["Insert"]>;
         Relationships: [];
       };
+      dropbox_accounts: {
+        Row: {
+          id: string;
+          company_id: string;
+          staff_id: string;
+          dropbox_account_id: string;
+          dropbox_email: string;
+          display_name: string;
+          linked: boolean;
+          linked_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          staff_id: string;
+          dropbox_account_id?: string;
+          dropbox_email?: string;
+          display_name?: string;
+          linked?: boolean;
+          linked_at?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["dropbox_accounts"]["Insert"]>;
+        Relationships: [];
+      };
+      dropbox_tokens: {
+        Row: {
+          account_id: string;
+          refresh_token: string;
+          access_token: string;
+          token_expires_at: string | null;
+        };
+        Insert: {
+          account_id: string;
+          refresh_token?: string;
+          access_token?: string;
+          token_expires_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["dropbox_tokens"]["Insert"]>;
+        Relationships: [];
+      };
+      dropbox_events: {
+        Row: {
+          id: string;
+          company_id: string;
+          staff_id: string | null;
+          actor_name: string;
+          dropbox_email: string;
+          dropbox_account_id: string;
+          job_id: string | null;
+          action: string;
+          folder_id: string;
+          folder_path: string;
+          file_id: string;
+          file_name: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          staff_id?: string | null;
+          actor_name?: string;
+          dropbox_email?: string;
+          dropbox_account_id?: string;
+          job_id?: string | null;
+          action: string;
+          folder_id?: string;
+          folder_path?: string;
+          file_id?: string;
+          file_name?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["dropbox_events"]["Insert"]>;
+        Relationships: [];
+      };
+      job_dropbox_folders: {
+        Row: {
+          id: string;
+          company_id: string;
+          job_id: string;
+          folder_id: string;
+          folder_path: string;
+          folder_name: string;
+          linked_by: string | null;
+          linked_by_email: string;
+          linked_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          job_id: string;
+          folder_id: string;
+          folder_path?: string;
+          folder_name?: string;
+          linked_by?: string | null;
+          linked_by_email?: string;
+          linked_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["job_dropbox_folders"]["Insert"]>;
+        Relationships: [];
+      };
       gmail_accounts: {
         Row: {
           id: string;
@@ -4979,6 +5081,57 @@ export type Database = {
       };
       disconnect_gmail: {
         Args: { p_staff_id: string };
+        Returns: undefined;
+      };
+      save_dropbox_tokens: {
+        Args: {
+          p_dropbox_account_id: string;
+          p_dropbox_email: string;
+          p_display_name: string;
+          p_refresh_token: string;
+          p_access_token: string;
+          p_token_expires_at: string;
+        };
+        Returns: string;
+      };
+      dropbox_credentials: {
+        Args: Record<string, never>;
+        Returns: {
+          account_id: string;
+          refresh_token: string;
+          access_token: string;
+          token_expires_at: string | null;
+          dropbox_email: string;
+          dropbox_account_id: string;
+          display_name: string;
+        }[];
+      };
+      disconnect_dropbox: {
+        Args: Record<string, never>;
+        Returns: undefined;
+      };
+      record_dropbox_event: {
+        Args: {
+          p_job_id: string;
+          p_action: string;
+          p_folder_id: string;
+          p_folder_path: string;
+          p_file_id: string;
+          p_file_name: string;
+        };
+        Returns: string;
+      };
+      link_job_dropbox_folder: {
+        Args: {
+          p_job_id: string;
+          p_folder_id: string;
+          p_folder_path: string;
+          p_folder_name: string;
+        };
+        Returns: string;
+      };
+      unlink_job_dropbox_folder: {
+        Args: { p_job_id: string };
         Returns: undefined;
       };
       can_view_staff_calendar: {

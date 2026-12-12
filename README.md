@@ -33,7 +33,7 @@ Production is Azure App Service **TheRoofingCRM**, Production slot. Pushing `mai
 3. Copy existing objects without renaming them (blob name = object key, keep Content-Type). The container stays private. One prefix per company: `{companyId}/…`.
 4. Confirm login, a share link, and a photo upload on https://myroofingtools.com.
 5. Scheduled jobs are [`.github/workflows/cron.yml`](.github/workflows/cron.yml): automations every 15 minutes, tasks at 13:00 UTC, realtor listings at 14:00 UTC. Add repository secret `CRON_SECRET` (same value as the App Service setting). Calls go to https://myroofingtools.com.
-6. These URLs stay on the same domain: Supabase Auth `https://myroofingtools.com/auth/callback`, Google Calendar and Gmail callbacks, Photon inbound, Stripe, and EagleView.
+6. These URLs stay on the same domain: Supabase Auth `https://myroofingtools.com/auth/callback`, Google Calendar and Gmail callbacks, Dropbox `https://myroofingtools.com/api/dropbox/callback`, Photon inbound, Stripe, and EagleView.
 7. Disconnect the Vercel project after Azure is serving the domain so it does not deploy or schedule jobs in parallel.
 
 Uploads are accepted up to 25 MB. App Service can close a public request around 230 seconds; the daily realtor browse is the long one.
@@ -135,6 +135,8 @@ The company **Audit trail** (Settings → Audit trail) needs [`20260904200000_co
 Pages (job documents you send out) need [`20260821240000_page_share_tokens.sql`](https://raw.githubusercontent.com/bradytrock/truss/main/supabase/migrations/20260821240000_page_share_tokens.sql) (or a fresh bootstrap) so a client share link stays on the Page. Until that runs, you can still build Pages and download a PDF in this browser.
 
 Job file attachments need [`20260825170000_job_files.sql`](https://raw.githubusercontent.com/bradytrock/truss/main/supabase/migrations/20260825170000_job_files.sql) (or a fresh bootstrap) so the `job_files` table exists. Uploads go to Azure Blob Storage (see env vars below), not Supabase Storage. If that table already exists but inserts fail, run [`20260825181000_job_files_grants.sql`](https://raw.githubusercontent.com/bradytrock/truss/main/supabase/migrations/20260825181000_job_files_grants.sql).
+
+**Dropbox** (a job’s Dropbox tab, separate from Files) lets each person connect their own account and link one existing folder. Uploads from that tab go only to Dropbox. **Copy to Files** saves a separate Azure copy on the job. Setup is [docs/dropbox-setup.md](docs/dropbox-setup.md): a scoped full-Dropbox app, `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`, and [`20261212120000_dropbox.sql`](https://raw.githubusercontent.com/bradytrock/truss/main/supabase/migrations/20261212120000_dropbox.sql).
 
 The **company file directory** (Settings → File directory: warranties, product sheets, templates) needs [`20260904170000_company_files.sql`](https://raw.githubusercontent.com/bradytrock/truss/main/supabase/migrations/20260904170000_company_files.sql). From a job’s Files tab you can **From directory** to copy a directory file onto that job as its own `job_files` row (deleting the directory original does not remove job copies).
 

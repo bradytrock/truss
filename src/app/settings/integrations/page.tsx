@@ -207,6 +207,18 @@ function IntegrationsHub({ admin }: { admin: boolean }) {
             </div>
           ))}
           <div className="flex items-center gap-3 px-4 py-3">
+            <Mark letters="Db" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">Dropbox</p>
+              <p className="text-xs text-muted-foreground">
+                Each person connects their own Dropbox. A job folder stays separate from the Files tab.
+              </p>
+            </div>
+            <Button nativeButton={false} size="sm" variant="outline" className="rounded-lg bg-white" render={<Link href="/settings/dropbox" />}>
+              Connect
+            </Button>
+          </div>
+          <div className="flex items-center gap-3 px-4 py-3">
             <Mark letters="GC" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">Google Calendar</p>
