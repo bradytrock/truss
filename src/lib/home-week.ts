@@ -15,7 +15,7 @@ export type HomeWeekChip = {
   id: string;
   /** "7:30" or "All day". */
   time: string;
-  /** "Build", "Inspection", "Meeting"… */
+  /** "Install", "Inspection", "Meeting"… */
   kind: string;
   tone: HomeWeekTone;
   /** Job name or event title. */
