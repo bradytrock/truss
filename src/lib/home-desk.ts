@@ -17,6 +17,7 @@ import { messagesHref } from "@/lib/job-messages";
 import { pipelinePathTotals, unweightedContractValue } from "@/lib/pipeline-path";
 import { isLeadSource } from "@/lib/lead-sources";
 import { leadSourceLabel } from "@/lib/leads";
+import { CALLING_UI_ENABLED } from "@/lib/calls/feature";
 import { digitsOnly } from "@/lib/phone";
 import {
   isShelvedStage,
@@ -389,7 +390,7 @@ function taskRow(
   const callAction: DeskAction | null =
     call && contact?.phone && digitsOnly(contact.phone)
       ? { type: "call", label: "Call", phone: contact.phone }
-      : call
+      : call && CALLING_UI_ENABLED
         ? { type: "link", label: "Call", href: "/calls", solid: true }
         : null;
 

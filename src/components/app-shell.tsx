@@ -4,8 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { LayoutGrid, Menu, Search } from "lucide-react";
-import { toast } from "sonner";
+import { BookOpen, LayoutGrid, Menu, Search, Settings } from "lucide-react";
 import { useCrm } from "@/lib/crm-store";
 import { PermitCloseoutHost } from "@/components/permit-closeout-host";
 import { onboardingStep } from "@/lib/invite-onboarding";
@@ -56,13 +55,11 @@ import {
   canViewTraining,
   canCreateEstimates,
 } from "@/lib/visibility";
+import { appNavFooterItems, appNavSections } from "@/lib/app-nav";
 import { groupLoginAsTargets, readLoginAsRecent, recentLoginAsTargets, rememberLoginAsRecent } from "@/lib/login-as";
-import { isoDateFromLocalDate, lienAttentionCount } from "@/lib/liens";
 import { isInboxPath } from "@/lib/inbox";
 import { messageThreads } from "@/lib/job-messages";
 import { openedAtFor, threadUnreadCount } from "@/lib/message-threads";
-import { openDialerPopup } from "@/lib/calls/popup";
-import { useSoftphone } from "@/lib/calls/softphone";
 import { allowsNotification } from "@/lib/notification-prefs";
 import { useSavedNotificationPrefs } from "@/lib/notification-prefs-client";
 import { actionableReturningClientNotices } from "@/lib/returning-client";
@@ -71,7 +68,7 @@ import { isBusinessDevelopment } from "@/lib/bd";
 import { COURSE } from "@/lib/training/engine";
 import { SEAT_ROLE_LABELS } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { BrandMark, ProductWordmark } from "@/components/brand";
+import { ProductWordmark } from "@/components/brand";
 import { CreateMenu } from "@/components/create-menu";
 import { NotificationsMenu } from "@/components/notifications-menu";
 import { isAutomationBuilderPath, SettingsMobileBar, settingsSectionLabel } from "@/components/settings-nav";
@@ -105,86 +102,11 @@ const FirstWelcomeHost = dynamic(() =>
   import("@/components/welcome-screen").then((mod) => mod.FirstWelcomeHost),
 );
 
-type NavItem = { href: string; label: string };
-type NavSection = { id: string; label?: string; items: NavItem[] };
-
-function navSections(options: { bdOnly: boolean }): NavSection[] {
-  if (options.bdOnly) {
-    return [
-      {
-        id: "main",
-        items: [
-          { href: "/", label: "Home" },
-          { href: "/messages", label: "Inbox" },
-          { href: "/calls", label: "Calls" },
-          { href: "/jobs", label: "Jobs" },
-          { href: "/permits", label: "Permits" },
-          { href: "/map", label: "Map" },
-          { href: "/contacts", label: "Agents & contacts" },
-          { href: "/tasks", label: "Tasks" },
-          { href: "/photos", label: "Photos" },
-        ],
-      },
-    ];
-  }
-  return [
-    {
-      id: "work",
-      items: [
-        { href: "/", label: "Home" },
-        { href: "/messages", label: "Inbox" },
-        { href: "/calls", label: "Calls" },
-        { href: "/jobs", label: "Jobs" },
-        { href: "/permits", label: "Permits" },
-        { href: "/map", label: "Map" },
-        { href: "/contacts", label: "Contacts" },
-        { href: "/calendar", label: "Calendar" },
-        { href: "/schedule", label: "Schedule" },
-        { href: "/tasks", label: "Tasks" },
-      ],
-    },
-    {
-      id: "money",
-      label: "Money",
-      items: [
-        { href: "/estimates", label: "Estimates" },
-        { href: "/invoices", label: "Invoices" },
-        { href: "/commissions", label: "Commissions" },
-        { href: "/insurance", label: "Insurance" },
-        { href: "/liens", label: "Liens" },
-        { href: "/pay-at-close", label: "Pay at close" },
-      ],
-    },
-    {
-      id: "library",
-      label: "Library",
-      items: [
-        { href: "/training", label: "Training" },
-        { href: "/photos", label: "Photos" },
-      ],
-    },
-  ];
-}
-
 /** Suite apps in the App Launcher only — never duplicate sidebar destinations here. */
 function appLauncherItems() {
   return [
     { href: "/", label: "TheRoofingCRM" },
     { href: "/marketing", label: "Marketing Suite" },
-  ];
-}
-
-function adminNavItems(options: {
-  showReports: boolean;
-  showAccounting: boolean;
-  showSettings: boolean;
-}) {
-  return [
-    ...(options.showAccounting ? [{ href: "/accounting", label: "Accounting" }] : []),
-    ...(options.showReports
-      ? [{ href: "/reports", label: "Reports" }]
-      : []),
-    ...(options.showSettings ? [{ href: "/settings", label: "Settings" }] : []),
   ];
 }
 
@@ -238,14 +160,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       "/map",
       "/contacts",
       "/calendar",
-      "/schedule",
       "/tasks",
       "/estimates",
       "/invoices",
-      "/commissions",
-      "/insurance",
-      "/liens",
-      "/pay-at-close",
       "/training",
       "/photos",
       "/accounting",
@@ -293,21 +210,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           fillLayout ? "h-full min-h-0" : "sticky top-0 h-dvh self-start",
         )}
       >
-        <div className="flex items-start gap-1 border-b border-sidebar-border px-3 py-3.5">
-          <AppLauncher apps={launcherApps} pathname={pathname} />
-          <Link href="/" prefetch className="min-w-0 flex-1 rounded-sm px-1.5 py-0.5 hover:bg-white/6">
-            <ProductWordmark className="font-heading block truncate text-[0.95rem] font-medium tracking-tight" />
-            <span className="mt-0.5 block truncate text-[10px] text-sidebar-foreground/50">
-              {user.company}
-            </span>
-          </Link>
-        </div>
+        <SidebarBrand apps={launcherApps} pathname={pathname} company={user.company} />
         <div className="min-h-0 flex-1 overflow-y-auto py-1">
           <Nav pathname={pathname} />
         </div>
-        <div className="mt-auto border-t border-sidebar-border px-3 py-3">
-          <SidebarSoftphone />
-        </div>
+        <SidebarFooter pathname={pathname} />
       </aside>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -318,22 +225,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <SheetHeader className="sr-only">
             <SheetTitle>Navigation</SheetTitle>
           </SheetHeader>
-          <div className="flex items-start gap-1 border-b border-sidebar-border px-3 py-4">
-            <AppLauncher apps={launcherApps} pathname={pathname} />
-            <div className="min-w-0 flex-1 px-1.5">
-              <BrandMark
-                className="inline-flex items-center gap-2 text-sidebar-foreground"
-                markClassName="size-4 text-primary"
-              />
-              <p className="mt-1.5 truncate text-[11px] text-sidebar-foreground/45">{user.company}</p>
-            </div>
-          </div>
+          <SidebarBrand apps={launcherApps} pathname={pathname} company={user.company} />
           <div className="min-h-0 flex-1 overflow-y-auto py-1">
             <Nav pathname={pathname} onNavigate={() => setMobileOpen(false)} />
           </div>
-          <div className="mt-auto border-t border-sidebar-border px-3 py-3">
-            <SidebarSoftphone />
-          </div>
+          <SidebarFooter pathname={pathname} onNavigate={() => setMobileOpen(false)} />
         </SheetContent>
       </Sheet>
 
@@ -434,6 +330,26 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 
+function SidebarBrand({
+  apps,
+  pathname,
+  company,
+}: {
+  apps: Array<{ href: string; label: string }>;
+  pathname: string;
+  company: string;
+}) {
+  return (
+    <div className="flex items-start gap-1 border-b border-sidebar-border px-3 py-3.5">
+      <Link href="/" prefetch className="min-w-0 flex-1 rounded-sm px-1.5 py-0.5 hover:bg-white/6">
+        <ProductWordmark className="font-heading block truncate text-[0.95rem] font-medium tracking-tight" />
+        <span className="mt-0.5 block truncate text-[10px] text-sidebar-foreground/50">{company}</span>
+      </Link>
+      <AppLauncher apps={apps} pathname={pathname} />
+    </div>
+  );
+}
+
 function AppLauncher({
   apps,
   pathname,
@@ -491,103 +407,48 @@ function AppLauncher({
 }
 
 
-function SidebarSoftphone() {
-  const phone = useSoftphone();
-  if (phone.incoming.length > 0 && !phone.active) {
-    const leg = phone.incoming[0];
-    return (
-      <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 p-3">
-        <p className="text-[10px] tracking-[0.14em] text-emerald-100/90 uppercase">Incoming</p>
-        <p className="mt-1 truncate text-sm text-white">
-          {leg.contactName || leg.fromNumber || "Unknown caller"}
-        </p>
-        <div className="mt-2 flex gap-1.5">
-          <button
-            type="button"
-            className="flex-1 rounded-lg border border-white/15 bg-black/20 py-1.5 text-xs text-white hover:bg-black/30"
-            onClick={() => void phone.decline(leg.legId)}
-          >
-            Decline
-          </button>
-          <button
-            type="button"
-            className="flex-1 rounded-lg bg-white py-1.5 text-xs font-medium text-black hover:bg-white/90"
-            onClick={() => void phone.answer(leg.legId)}
-          >
-            Answer
-          </button>
-        </div>
-      </div>
-    );
-  }
-  if (phone.active) {
-    return (
-      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-        <p className="flex items-center gap-2 text-xs text-white/85">
-          <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
-          On a call
-        </p>
-        <button
-          type="button"
-          className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 py-1.5 text-xs text-white hover:bg-white/10"
-          onClick={() => {
-            if (!openDialerPopup()) toast.error("Allow pop-ups to open the dialer window.");
-          }}
-        >
-          Open dialer
-        </button>
-      </div>
-    );
-  }
-  if (phone.ready) {
-    return (
-      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-        <p className="flex items-center gap-2 text-xs text-white/85">
-          <span className="size-1.5 rounded-full bg-emerald-400" />
-          Softphone ready
-        </p>
-        <button
-          type="button"
-          className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 py-1.5 text-xs text-white hover:bg-white/10"
-          onClick={() => {
-            if (!openDialerPopup()) toast.error("Allow pop-ups to open the dialer window.");
-          }}
-        >
-          Open dialer
-        </button>
-      </div>
-    );
-  }
-  return <LivePulse tone="dark" />;
+function navLinkClass(active: boolean) {
+  return cn(
+    "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] tracking-tight transition-colors",
+    active
+      ? "bg-sidebar-accent font-medium text-white"
+      : "text-sidebar-foreground/80 hover:bg-white/6 hover:text-white",
+  );
 }
 
-function LivePulse({ tone = "light" }: { tone?: "light" | "dark" }) {
-  const { configured, liveStatus } = useCrm();
-  const muted = tone === "dark" ? "text-sidebar-foreground/45" : "text-muted-foreground";
-  if (!configured) {
-    return <span className={cn("text-[10px] tracking-[0.14em] uppercase", muted)}>Local book</span>;
-  }
-  const label =
-    liveStatus === "live" ? "Live" : liveStatus === "connecting" ? "Connecting" : "Reconnecting";
+function SidebarFooter({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+  const { effectiveStaff } = useCrm();
+  const showTraining = Boolean(effectiveStaff && canViewTraining(effectiveStaff.role));
+  const showSettings = Boolean(
+    effectiveStaff &&
+      (canManageSettings(effectiveStaff.role, effectiveStaff) ||
+        canManageAutomations(effectiveStaff.role, effectiveStaff)),
+  );
+  const items = appNavFooterItems({ showTraining, showSettings }).map((item) =>
+    item.href === "/settings" && effectiveStaff && !canManageSettings(effectiveStaff.role, effectiveStaff)
+      ? { ...item, href: "/settings/automations" }
+      : item,
+  );
+  if (items.length === 0) return null;
+
   return (
-    <p
-      className={cn("flex items-center gap-2 text-[10px] tracking-[0.14em] uppercase", muted)}
-      title="This book updates when someone saves in the field app."
-    >
-      <span
-        className={cn(
-          "size-1.5 rounded-full",
-          liveStatus === "live" ? "bg-emerald-500" : "bg-current/40",
-          liveStatus === "connecting" && "animate-pulse",
-        )}
-      />
-      {label}
-    </p>
+    <div className="mt-auto flex flex-col gap-0.5 border-t border-sidebar-border px-2 py-2">
+      {items.map((item) => {
+        const Icon = item.label === "Settings" ? Settings : BookOpen;
+        const active = item.label === "Settings" ? pathname.startsWith("/settings") : itemIsActive(pathname, item.href);
+        return (
+          <Link key={item.label} href={item.href} prefetch onClick={onNavigate} className={navLinkClass(active)}>
+            <Icon className="size-3.5 shrink-0" aria-hidden />
+            {item.label}
+          </Link>
+        );
+      })}
+    </div>
   );
 }
 
 function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
-  const { effectiveStaff, returningClientLeads, tasks, jobs, jobLiens, book, user } = useCrm();
+  const { effectiveStaff, returningClientLeads, tasks, jobs, book, user } = useCrm();
   const notificationPrefs = useSavedNotificationPrefs(effectiveStaff?.id);
   const inboxUnread = useMemo(() => {
     const messages = Array.isArray(book?.messages) ? book.messages : [];
@@ -607,65 +468,31 @@ function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => vo
       ? 0
       : actionableReturningClientNotices(returningClientLeads, effectiveStaff).length;
   const homeBadge = returningCount + actionableJobCodeReviews(tasks, jobs, effectiveStaff).length;
-  const lienBadge =
-    effectiveStaff && canViewLiens(effectiveStaff.role)
-      ? lienAttentionCount(jobLiens ?? [], isoDateFromLocalDate(new Date()))
-      : 0;
-  const navOptions = {
-    showReports: Boolean(effectiveStaff && canViewReports(effectiveStaff.role)),
+  const sections = appNavSections({
+    showEstimates: Boolean(effectiveStaff && canCreateEstimates(effectiveStaff.role)),
+    showInvoices: Boolean(effectiveStaff && canViewProjectFinancials(effectiveStaff.role)),
     showAccounting: Boolean(effectiveStaff && canViewAccounting(effectiveStaff.role)),
-    showSettings: Boolean(
-      effectiveStaff &&
-        (canManageSettings(effectiveStaff.role, effectiveStaff) ||
-          canManageAutomations(effectiveStaff.role, effectiveStaff)),
-    ),
-    bdOnly: Boolean(effectiveStaff && isBusinessDevelopment(effectiveStaff.role)),
-  };
-  const sections = navSections({ bdOnly: navOptions.bdOnly });
-  const adminItems = adminNavItems(navOptions);
-
-  function linkClass(active: boolean) {
-    return cn(
-      "flex items-center rounded-md px-2.5 py-1.5 text-[13px] tracking-tight transition-colors",
-      active
-        ? "bg-white/8 font-medium text-white"
-        : "text-sidebar-foreground/58 hover:bg-white/4 hover:text-white",
-    );
-  }
+    showReports: Boolean(effectiveStaff && canViewReports(effectiveStaff.role)),
+  });
 
   return (
-    <nav className="flex flex-col gap-3 px-2 py-2">
+    <nav className="flex flex-col gap-4 px-2 py-2">
       {sections.map((section) => (
         <div key={section.id} className="flex flex-col gap-0.5">
           {section.label ? (
-            <p className="px-2.5 pb-1 text-[10px] tracking-[0.14em] text-sidebar-foreground/40 uppercase">
+            <p className="px-2.5 pt-1 pb-1 text-[10px] tracking-[0.14em] text-sidebar-foreground/40 uppercase">
               {section.label}
             </p>
           ) : null}
           {section.items.map((item) => {
             const active = itemIsActive(pathname, item.href);
-            if (item.href === "/calls") {
-              return (
-                <button
-                  key={item.href}
-                  type="button"
-                  className={cn(linkClass(false), "w-full text-left")}
-                  onClick={() => {
-                    onNavigate?.();
-                    openDialerPopup();
-                  }}
-                >
-                  {item.label}
-                </button>
-              );
-            }
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 prefetch
                 onClick={onNavigate}
-                className={linkClass(active)}
+                className={navLinkClass(active)}
               >
                 {item.label}
                 {item.href === "/" && homeBadge > 0 ? (
@@ -678,37 +505,11 @@ function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => vo
                     {inboxUnread > 99 ? "99+" : inboxUnread}
                   </span>
                 ) : null}
-                {item.href === "/liens" && lienBadge > 0 ? (
-                  <span className="ml-auto min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-medium text-primary-foreground">
-                    {lienBadge > 99 ? "99+" : lienBadge}
-                  </span>
-                ) : null}
               </Link>
             );
           })}
         </div>
       ))}
-      {adminItems.length > 0 ? (
-        <div className="flex flex-col gap-0.5 border-t border-sidebar-border pt-3">
-          <p className="px-2.5 pb-1 text-[10px] tracking-[0.14em] text-sidebar-foreground/40 uppercase">
-            Admin
-          </p>
-          {adminItems.map((item) => {
-            const active = itemIsActive(pathname, item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                prefetch
-                onClick={onNavigate}
-                className={linkClass(active)}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </div>
-      ) : null}
     </nav>
   );
 }
@@ -890,15 +691,6 @@ export function SearchTrigger() {
                 }}
               >
                 Mail tagged to jobs
-              </CommandItem>
-              <CommandItem
-                value="calls dialer phone softphone livekit popup"
-                onSelect={() => {
-                  setOpen(false);
-                  openDialerPopup();
-                }}
-              >
-                Open dialer
               </CommandItem>
             </CommandGroup>
             <CommandGroup heading="Photos">

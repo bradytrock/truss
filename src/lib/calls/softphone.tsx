@@ -12,6 +12,7 @@ import {
 } from "react";
 import { Room, RoomEvent, Track } from "livekit-client";
 import { toast } from "sonner";
+import { CALLING_UI_ENABLED } from "@/lib/calls/feature";
 import type { IncomingCallLeg } from "@/lib/calls/types";
 import { useCrm } from "@/lib/crm-store";
 
@@ -160,7 +161,7 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
-    if (!crm.hydrated || !staffId) return;
+    if (!CALLING_UI_ENABLED || !crm.hydrated || !staffId) return;
     void refreshIncoming();
     const timer = window.setInterval(() => {
       void refreshIncoming();

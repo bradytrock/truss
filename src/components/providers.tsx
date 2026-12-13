@@ -1,6 +1,7 @@
 "use client";
 
 import { isPublicAppPath } from "@/lib/auth-paths";
+import { CALLING_UI_ENABLED } from "@/lib/calls/feature";
 import { isDialerPopupPath } from "@/lib/calls/popup";
 import { isLegalPath } from "@/lib/legal";
 import { ThemeProvider } from "next-themes";
@@ -65,6 +66,9 @@ function Shell({ children }: { children: ReactNode }) {
 
   // Compact dialer popup: softphone only, no app chrome, so the main window stays usable.
   if (isDialerPopupPath(pathname)) {
+    if (!CALLING_UI_ENABLED) {
+      return <Book>{children}</Book>;
+    }
     return (
       <Book>
         <SoftphoneProvider>
@@ -77,13 +81,17 @@ function Shell({ children }: { children: ReactNode }) {
 
   return (
     <Book>
-      <SoftphoneProvider>
-        <TooltipProvider delay={200}>
+      <TooltipProvider delay={200}>
+        {CALLING_UI_ENABLED ? (
+          <SoftphoneProvider>
+            <AppShell>{children}</AppShell>
+            <SoftphoneBar />
+          </SoftphoneProvider>
+        ) : (
           <AppShell>{children}</AppShell>
-          <SoftphoneBar />
-          <LeadAlertHost />
-        </TooltipProvider>
-      </SoftphoneProvider>
+        )}
+        <LeadAlertHost />
+      </TooltipProvider>
     </Book>
   );
 }

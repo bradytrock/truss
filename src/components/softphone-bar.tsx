@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCrm } from "@/lib/crm-store";
+import { CALLING_UI_ENABLED } from "@/lib/calls/feature";
 import { openDialerPopup } from "@/lib/calls/popup";
 import { useSoftphone } from "@/lib/calls/softphone";
 import { formatPhoneInput } from "@/lib/phone";
@@ -40,7 +41,7 @@ export function SoftphoneBar() {
   }, [phone.active]);
 
   const staffId = crm.effectiveStaff?.id || crm.user.staffId || "";
-  if (!crm.hydrated || !staffId) return null;
+  if (!CALLING_UI_ENABLED || !crm.hydrated || !staffId) return null;
   if (!phone.ready && !phone.active && phone.incoming.length === 0) return null;
 
   const staff = crm.book.staff.filter((member) => !member.locked && member.id !== staffId);
