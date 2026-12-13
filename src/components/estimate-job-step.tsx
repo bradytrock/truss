@@ -30,7 +30,7 @@ import {
   type EstimateJobType,
   type EstimateSeedInput,
 } from "@/lib/estimate-job-gate";
-import { formatPhone, localYmd } from "@/lib/format";
+import { formatPhone } from "@/lib/format";
 import { isLeadSource, LEAD_SOURCE_LABELS, LEAD_SOURCES } from "@/lib/lead-sources";
 import {
   leadContactTitle,
@@ -165,13 +165,6 @@ export async function createEstimateSeed(crm: ReturnType<typeof useCrm>, input: 
     ]
       .filter(Boolean)
       .join(" "),
-  });
-  void crm.addTask({
-    title: `Call ${fullName} back`,
-    dueAt: localYmd(new Date()),
-    relatedType: "opportunity",
-    relatedId: opportunity.id,
-    assignee: ownerName,
   });
   if (returning) {
     void crm

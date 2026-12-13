@@ -749,13 +749,6 @@ async function runTool(
           relatedContactIds: uniqueIds([...(job.relatedContactIds ?? []), related.id]),
         });
       }
-      await crm.addTask({
-        title: `Call ${fullName} back`,
-        dueAt: localYmd(new Date()),
-        relatedType: "opportunity",
-        relatedId: created.id,
-        assignee: book.staff.find((member) => member.id === ownerId)?.name || crm.effectiveStaff?.name || crm.user.name,
-      });
       if (returning) {
         await crm.fileReturningClientNotice({
           opportunityId: created.id,

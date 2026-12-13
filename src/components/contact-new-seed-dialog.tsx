@@ -25,7 +25,6 @@ import {
   type JobSiteFields,
 } from "@/lib/contact-seed";
 import { useCrm } from "@/lib/crm-store";
-import { localYmd } from "@/lib/format";
 import { DEFAULT_LEAD_STATE, defaultDeliveryForSource, formatJobSite } from "@/lib/leads";
 import { projectTypeForMarket } from "@/lib/market";
 import type { Contact } from "@/lib/types";
@@ -116,13 +115,6 @@ export function ContactNewSeedDialog({
         entityId: opportunity.id,
         type: "note",
         body: `Seed opened from Contacts for ${contact.name} at ${formatJobSite(site)}.`,
-      });
-      void crm.addTask({
-        title: `Call ${contact.name} back`,
-        dueAt: localYmd(new Date()),
-        relatedType: "opportunity",
-        relatedId: opportunity.id,
-        assignee: crm.user.name,
       });
       toast.success(`Seed opened: ${opportunity.code}.`);
       onOpenChange(false);

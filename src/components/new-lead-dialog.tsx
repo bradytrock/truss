@@ -32,7 +32,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { hasBusinessDevelopmentSeat } from "@/lib/bd";
 import { useCrm } from "@/lib/crm-store";
-import { formatPhone, initials, localYmd } from "@/lib/format";
+import { formatPhone, initials } from "@/lib/format";
 import { phonesMatch } from "@/lib/job-messages";
 import {
   DEFAULT_LEAD_STATE,
@@ -553,13 +553,6 @@ export function CreateOpportunityDialog({
         ]
           .filter(Boolean)
           .join(" "),
-      });
-      void crm.addTask({
-        title: `Call ${person} back`,
-        dueAt: localYmd(new Date()),
-        relatedType: "opportunity",
-        relatedId: opportunity.id,
-        assignee: owner?.name || crm.user.name,
       });
       if (match) {
         void crm
