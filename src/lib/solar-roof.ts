@@ -30,10 +30,11 @@ const FT_PER_M = 3.280839895;
 const SQFT_PER_M2 = 10.76391041671;
 
 /**
- * Bump when square-count or imagery-alignment math changes.
+ * Bump when square-count, edge-length, or imagery-alignment math changes.
  * Cached lookups without this version are fetched again.
+ * 3: UTM data layers placed on the map, full eave/rake polylines, wall step flashing.
  */
-export const SOLAR_MEASURE_VERSION = 2;
+export const SOLAR_MEASURE_VERSION = 3;
 
 export type LatLng = { lat: number; lng: number };
 
@@ -285,7 +286,8 @@ export function roofTypeLabel(input: {
   if (hip && rake && !valley) return "Hip with gable wing";
   if (hip && valley) return "Hip with valleys";
   if (hip) return "Hip";
-  if (valley && input.facets > 4) return "Cut-up";
+  if (valley && input.facets > 6) return "Cut-up";
+  if (valley) return "Cross gable";
   if (input.facets === 2 && input.ridgesLf > 0) return "Gable";
   if (input.facets <= 3) return "Gable";
   return "Complex";
@@ -616,7 +618,10 @@ type Plane = {
   center: Enu;
   u: Enu;
   v: Enu;
+  /** Eave (low side) length in plan. */
   L: number;
+  /** High-side length in plan: L on a rectangle, shorter on a hip trapezoid, 0 on a hip-end triangle. */
+  top: number;
   D: number;
   slopedSide: number;
   rect: Enu[];
@@ -665,9 +670,17 @@ function fitPlane(segment: SolarSegment, index: number, origin: LatLng): Plane |
       : area * Math.cos(pitchRad);
   const extentU = Math.max(0.5, maxU - minU);
   const extentV = Math.max(0.5, maxV - minV);
-  const scale = Math.min(1.25, Math.sqrt(Math.max(ground, 0.01) / (extentU * extentV)));
+  const fill = Math.max(ground, 0.01) / (extentU * extentV);
+  // The Solar bbox is north-up, so it only traces a facet's own sides when the
+  // facet faces a compass direction. Then a part-filled box is a hip trapezoid
+  // or triangle: keep the full eave and run, and shorten the high side so the
+  // area still matches. Otherwise shrink a rectangle to the area.
+  const cardinal = azimuthDelta(azimuth, Math.round(azimuth / 90) * 90) <= 10;
+  const trapezoid = cardinal && fill < 0.85 && fill >= 0.4;
+  const scale = trapezoid ? 1 : Math.min(1.25, Math.sqrt(fill));
   const L = extentU * scale;
   const D = extentV * scale;
+  const top = trapezoid ? Math.max(0, L * (2 * fill - 1)) : L;
   const slopedSide = D / Math.max(0.25, Math.cos(pitchRad));
   const halfL = L / 2;
   const halfD = D / 2;
@@ -687,14 +700,21 @@ function fitPlane(segment: SolarSegment, index: number, origin: LatLng): Plane |
     u,
     v,
     L,
+    top,
     D,
     slopedSide,
-    rect: [at(-halfL, -halfD), at(halfL, -halfD), at(halfL, halfD), at(-halfL, halfD)],
+    rect: [at(-top / 2, -halfD), at(top / 2, -halfD), at(halfL, halfD), at(-halfL, halfD)],
     minE,
     maxE,
     minN,
     maxN,
   };
+}
+
+/** Plan length of a hip/valley over a run when the planes' downslopes differ by delta degrees. */
+function hipPlanFromRun(run: number, delta: number) {
+  const half = (Math.min(130, Math.max(50, delta)) * Math.PI) / 360;
+  return run / Math.cos(half);
 }
 
 function boxesTouch(a: Plane, b: Plane) {
@@ -716,7 +736,7 @@ type LengthDraft = {
 };
 
 function edgeLengthsFromPlanes(planes: Plane[]): LengthDraft {
-  const highLeft = planes.map((plane) => plane.L);
+  const highLeft = planes.map((plane) => plane.top);
   const lowLeft = planes.map((plane) => plane.L);
   const rakeLeft = planes.map((plane) => plane.slopedSide * 2);
   let ridgeM = 0;
@@ -739,9 +759,12 @@ function edgeLengthsFromPlanes(planes: Plane[]): LengthDraft {
         const axis = a.u;
         const a0 = a.center.e * axis.e + a.center.n * axis.n;
         const b0 = b.center.e * axis.e + b.center.n * axis.n;
-        const overlap = intervalOverlap(a0 - a.L / 2, a0 + a.L / 2, b0 - b.L / 2, b0 + b.L / 2);
+        // A ridge runs along the high sides, a valley along the low sides.
+        const halfA = (high ? a.top : a.L) / 2;
+        const halfB = (high ? b.top : b.L) / 2;
+        const overlap = intervalOverlap(a0 - halfA, a0 + halfA, b0 - halfB, b0 + halfB);
         if (overlap < 0.4) continue;
-        const meters = Math.min(overlap, a.L, b.L);
+        const meters = Math.min(overlap, halfA * 2, halfB * 2);
         if (high) {
           ridgeM += meters;
           highLeft[i] = Math.max(0, (highLeft[i] ?? 0) - meters);
@@ -754,23 +777,24 @@ function edgeLengthsFromPlanes(planes: Plane[]): LengthDraft {
           shared.push({ kind: "valley", a: a.rect[3], b: a.rect[2], meters });
         }
       } else if (delta >= 50 && delta <= 130) {
-        // Hip/valley is diagonal in plan — not a rafter. Plan length from the
-        // common run and meeting angle; true length = sqrt(plan² + rise²).
+        // Hip/valley is diagonal in plan — not a rafter. It bisects the two
+        // downslope directions, so plan = run / cos(delta / 2) (run·√2 at 90°);
+        // true length = sqrt(plan² + rise²).
         const pitch = ((a.pitchDegrees + b.pitchDegrees) / 2) * (Math.PI / 180);
         const run = Math.min(a.D, b.D);
-        const half = ((delta * Math.PI) / 180) / 2;
-        const plan = run / Math.max(0.35, Math.sin(half));
+        const plan = hipPlanFromRun(run, delta);
         const rise = run * Math.tan(pitch);
         const meters = Math.hypot(plan, rise);
+        // The seam takes one sloped side of each plane away from the rakes.
         if (high) {
           hipM += meters;
-          rakeLeft[i] = Math.max(0, (rakeLeft[i] ?? 0) - meters);
-          rakeLeft[j] = Math.max(0, (rakeLeft[j] ?? 0) - meters);
+          rakeLeft[i] = Math.max(0, (rakeLeft[i] ?? 0) - a.slopedSide);
+          rakeLeft[j] = Math.max(0, (rakeLeft[j] ?? 0) - b.slopedSide);
           shared.push({ kind: "hip", a: a.rect[1], b: a.rect[2], meters });
         } else {
           valleyM += meters;
-          rakeLeft[i] = Math.max(0, (rakeLeft[i] ?? 0) - meters);
-          rakeLeft[j] = Math.max(0, (rakeLeft[j] ?? 0) - meters);
+          rakeLeft[i] = Math.max(0, (rakeLeft[i] ?? 0) - a.slopedSide);
+          rakeLeft[j] = Math.max(0, (rakeLeft[j] ?? 0) - b.slopedSide);
           shared.push({ kind: "valley", a: a.rect[1], b: a.rect[2], meters });
         }
       }
@@ -917,10 +941,10 @@ function diagramFromPlanes(
         points: [projectEnu(low[0]), projectEnu(low[1])],
       });
     }
-    if (plane.pitchDegrees >= 2 && high[0] && high[1]) {
+    if (plane.pitchDegrees >= 2 && plane.top >= 0.4 && high[0] && high[1]) {
       edges.push({
         kind: "ridge",
-        feet: metersToFeet(plane.L),
+        feet: metersToFeet(plane.top),
         points: [projectEnu(high[0]), projectEnu(high[1])],
       });
     }
@@ -1523,7 +1547,7 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
   const planeFit = maskCount > 0 ? fitCount / maskCount : 0;
   const polygons: DiagramPoint[][] = [];
   const edges: RoofDiagram["edges"] = [];
-  const lengths = { ridge: 0, hip: 0, valley: 0, eave: 0, rake: 0 };
+  const lengths = { ridge: 0, hip: 0, valley: 0, eave: 0, rake: 0, step: 0 };
   let unknownMeters = 0;
   for (let planeIndex = 0; planeIndex < planes.length; planeIndex += 1) {
     const outline = outlineLabel(labels, grid.mask, width, height, planeIndex);
@@ -1575,6 +1599,21 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
         x: (segment.a.x + segment.b.x) / 2,
         y: (segment.a.y + segment.b.y) / 2,
       })), b0];
+      const junction = wallJunction(segs, plane, other, mpp);
+      if (junction) {
+        // One roof dies into the wall under the other. The upper roof's side is
+        // a plain eave/rake/ridge; the lower roof needs flashing against the wall.
+        const upperKind = classifyOuterSegment(a0, b0, junction.upper, mpp);
+        const upperFeet = metersToFeet(trueEdgeMeters(upperKind, plan, a0, b0, junction.upper, null, mpp, grid));
+        lengths[upperKind] += upperFeet;
+        edges.push({ kind: upperKind, feet: upperFeet, points: [a0, b0] });
+        if (edgeRunsAlongSlope(a0, b0, junction.lower, mpp)) {
+          const stepFeet = metersToFeet(trueEdgeMeters("rake", plan, a0, b0, junction.lower, null, mpp, grid));
+          lengths.step += stepFeet;
+          edges.push({ kind: "step_flashing", feet: stepFeet, points: [a0, b0] });
+        }
+        continue;
+      }
       const kind = classifySharedBoundary(sampleLine, plane, other, grid);
       if (kind === "unknown") {
         unknownMeters += plan;
@@ -1599,7 +1638,7 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
       valleysLf: round1(lengths.valley),
       eavesLf: round1(lengths.eave),
       rakesLf: round1(lengths.rake),
-      stepFlashingLf: 0,
+      stepFlashingLf: round1(lengths.step),
     } satisfies EdgeLengths,
     unknownEdgeLf: round1(metersToFeet(unknownMeters)),
   };
@@ -1715,9 +1754,9 @@ function hipValleyRise(
   if (delta >= 150) return dsmRise;
   const pitch =
     ((((plane.pitchDegrees + (other?.pitchDegrees ?? plane.pitchDegrees)) / 2) * Math.PI) / 180);
-  const half = Math.max(0.35, ((delta * Math.PI) / 180) / 2);
-  // plan ≈ run / sin(half) → run = plan * sin(half); rise ≈ run * tan(pitch)
-  const expected = planMeters * Math.sin(half) * Math.tan(pitch);
+  // plan = run / cos(delta / 2) → run = plan · cos(delta / 2); rise = run · tan(pitch)
+  const run = planMeters / hipPlanFromRun(1, delta);
+  const expected = run * Math.tan(pitch);
   if (expected <= 0.05) return dsmRise;
   if (dsmRise > expected * 0.25 && dsmRise < expected * 2.5) return dsmRise;
   return expected;
@@ -1788,6 +1827,43 @@ function classifyOuterSegment(
   if (outwardDot > 0.12) return "eave";
   if (outwardDot < -0.12) return "ridge";
   return "rake";
+}
+
+/** Planes this far apart in height along a seam meet at a wall, not a ridge/hip/valley. */
+const WALL_STEP_METERS = 1;
+
+/**
+ * A lower roof that runs into the wall of a taller one shares pixels with it in
+ * plan, but the two planes sit a story apart along the seam. Returns which plane
+ * is on top, or null when the planes really meet.
+ */
+function wallJunction(
+  segments: Array<{ a: DiagramPoint; b: DiagramPoint }>,
+  a: RasterPlane,
+  b: RasterPlane,
+  mpp: number,
+) {
+  if (!segments.length) return null;
+  // Median over every seam pixel edge: a few mislabeled pixels must not turn a
+  // real valley into a wall, and a few must not hide a real wall.
+  const gaps = segments
+    .map((segment) => {
+      const mid = { x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2 };
+      return planeHeightAt(a, mid, mpp) - planeHeightAt(b, mid, mpp);
+    })
+    .sort((x, y) => x - y);
+  const gap = gaps[Math.floor(gaps.length / 2)] ?? 0;
+  if (Math.abs(gap) < WALL_STEP_METERS) return null;
+  return gap > 0 ? { upper: a, lower: b } : { upper: b, lower: a };
+}
+
+/** True when an edge runs up/down the plane's slope (rake or step-flashing direction). */
+function edgeRunsAlongSlope(a: DiagramPoint, b: DiagramPoint, plane: RasterPlane, mpp: number) {
+  const de = (b.x - a.x) * mpp;
+  const dn = (a.y - b.y) * mpp;
+  const len = Math.hypot(de, dn) || 1;
+  const v = downslope(plane.azimuthDegrees);
+  return Math.abs((de / len) * v.e + (dn / len) * v.n) > 0.5;
 }
 
 type SharedKind = "ridge" | "hip" | "valley" | "unknown";
@@ -1925,40 +2001,49 @@ function boundaryEdges(
   return edges;
 }
 
+/**
+ * Join unit boundary segments into polylines. Open chains start where no
+ * segment leads in, so a side is never cut into one-pixel pieces that fall
+ * under the minimum edge length. Whatever is left is a closed loop.
+ */
 function stitchSegments(segments: Array<{ a: DiagramPoint; b: DiagramPoint }>) {
-  const next = new Map<string, DiagramPoint[]>();
   const key = (point: DiagramPoint) => `${point.x},${point.y}`;
-  for (const segment of segments) {
-    const list = next.get(key(segment.a)) ?? [];
-    list.push(segment.b);
-    next.set(key(segment.a), list);
-  }
-  const used = new Set<string>();
+  const outgoing = new Map<string, number[]>();
+  const incoming = new Map<string, number>();
+  segments.forEach((segment, index) => {
+    const from = key(segment.a);
+    const list = outgoing.get(from) ?? [];
+    list.push(index);
+    outgoing.set(from, list);
+    const to = key(segment.b);
+    incoming.set(to, (incoming.get(to) ?? 0) + 1);
+  });
+  const used = new Uint8Array(segments.length);
   const lines: DiagramPoint[][] = [];
-  for (const segment of segments) {
-    const startKey = `${key(segment.a)}>${key(segment.b)}`;
-    if (used.has(startKey)) continue;
-    const line = [segment.a];
-    let current = segment.b;
-    used.add(startKey);
-    line.push(current);
+  const trace = (startIndex: number) => {
+    const first = segments[startIndex];
+    if (!first) return;
+    used[startIndex] = 1;
+    const line = [first.a, first.b];
+    let current = first.b;
     for (let guard = 0; guard < segments.length + 2; guard += 1) {
-      const options = next.get(key(current));
-      if (!options?.length) break;
-      let picked: DiagramPoint | null = null;
-      for (const option of options) {
-        const hop = `${key(current)}>${key(option)}`;
-        if (used.has(hop)) continue;
-        used.add(hop);
-        picked = option;
-        break;
-      }
-      if (!picked) break;
-      current = picked;
+      const options = outgoing.get(key(current)) ?? [];
+      const nextIndex = options.find((option) => !used[option]);
+      if (nextIndex == null) break;
+      used[nextIndex] = 1;
+      const next = segments[nextIndex];
+      if (!next) break;
+      current = next.b;
       line.push(current);
     }
     if (line.length >= 2) lines.push(line);
-  }
+  };
+  segments.forEach((segment, index) => {
+    if (!used[index] && !incoming.get(key(segment.a))) trace(index);
+  });
+  segments.forEach((_, index) => {
+    if (!used[index]) trace(index);
+  });
   return lines;
 }
 
@@ -2017,7 +2102,9 @@ function rdp(points: DiagramPoint[], epsilon: number): DiagramPoint[] {
 function pointLineDistance(point: DiagramPoint, a: DiagramPoint, b: DiagramPoint) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
+  const len = Math.hypot(dx, dy);
+  // A closed loop starts and ends on one point: measure from that point.
+  if (len < 1e-9) return Math.hypot(point.x - a.x, point.y - a.y);
   return Math.abs((point.x - a.x) * dy - (point.y - a.y) * dx) / len;
 }
 
