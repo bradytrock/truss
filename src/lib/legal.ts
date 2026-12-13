@@ -48,7 +48,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       "Payments: checkout and deposit status through Stripe. We do not store full card numbers.",
       "Public activity on a digital card: anonymous opens and taps (call, text, email, site, payment) so the office can see which card was used. Link-preview crawlers are filtered out.",
       "E-sign trail on a proposal: IP address, device, the unique link, consent, and a hash of the document. That certificate is office-only.",
-      "Technical: sign-in session, browser local data (for example your Home layout), basic server logs, and Microsoft Clarity recordings of how pages are used.",
+      "Technical: sign-in session, browser local data (for example a recent Login As list), basic server logs, and Microsoft Clarity recordings of how pages are used.",
     ],
   },
   {
@@ -220,7 +220,7 @@ export const COOKIE_SECTIONS: LegalSection[] = [
   {
     heading: "Local storage",
     paragraphs: [
-      "The browser may keep a Home layout (which modules you hid or resized), a recent Login As list, and similar desk preferences on that device. Clearing site data resets those. It does not delete the job book.",
+      "The browser may keep a recent Login As list and similar desk preferences on that device. Clearing site data resets those. It does not delete the job book.",
     ],
   },
   {

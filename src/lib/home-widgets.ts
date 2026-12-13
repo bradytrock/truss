@@ -1,24 +1,15 @@
 import type { SeatRole } from "@/lib/types";
 
 /**
- * The Home dashboard is a grid of widgets. Each widget has a fixed id, a
- * category, the sizes it can take, and whether it already has data behind it.
- * Layouts are a list of placements (widget + size) that the person can
- * rearrange, resize, add to, or remove from. Templates are starter layouts.
+ * The Home dashboard is a fixed grid of widgets, the same for every seat (see
+ * universalHomeLayout). Each widget has an id, a category, the sizes it can
+ * take, and whether it already has data behind it.
  */
 
 export const HOME_WIDGET_CATEGORIES = ["schedule", "sales", "production", "money", "team"] as const;
 export type HomeWidgetCategory = (typeof HOME_WIDGET_CATEGORIES)[number];
 
-export const HOME_WIDGET_CATEGORY_LABELS: Record<HomeWidgetCategory, string> = {
-  schedule: "Schedule",
-  sales: "Sales",
-  production: "Production",
-  money: "Money",
-  team: "Team & data",
-};
-
-/** One-letter glyph shown on edit cards and in the library. */
+/** One-letter glyph shown on placeholder cards. */
 export const HOME_WIDGET_CATEGORY_GLYPH: Record<HomeWidgetCategory, string> = {
   schedule: "S",
   sales: "$",
@@ -29,13 +20,6 @@ export const HOME_WIDGET_CATEGORY_GLYPH: Record<HomeWidgetCategory, string> = {
 
 export const HOME_WIDGET_SIZES = ["S", "M", "L"] as const;
 export type HomeWidgetSize = (typeof HOME_WIDGET_SIZES)[number];
-
-/** Columns on the 12-column grid. */
-export const HOME_WIDGET_SIZE_COLUMNS: Record<HomeWidgetSize, 4 | 6 | 12> = {
-  S: 4,
-  M: 6,
-  L: 12,
-};
 
 export const HOME_WIDGET_IDS = [
   "thisWeek",
@@ -329,220 +313,10 @@ export function homeWidget(id: HomeWidgetId) {
   return BY_ID.get(id) as HomeWidgetDefinition;
 }
 
-export function isHomeWidgetId(value: unknown): value is HomeWidgetId {
-  return typeof value === "string" && BY_ID.has(value as HomeWidgetId);
-}
-
-export function isHomeWidgetSize(value: unknown): value is HomeWidgetSize {
-  return typeof value === "string" && (HOME_WIDGET_SIZES as readonly string[]).includes(value);
-}
-
 export type HomeWidgetPlacement = {
   id: HomeWidgetId;
   size: HomeWidgetSize;
 };
-
-export const HOME_TEMPLATE_IDS = ["command", "sales", "production", "blank"] as const;
-export type HomeTemplateId = (typeof HOME_TEMPLATE_IDS)[number];
-
-export type HomeTemplate = {
-  id: HomeTemplateId;
-  /** Short name on the template chips: "A · Command Center". */
-  label: string;
-  /** Name on the View button and under the greeting: "Command Center view". */
-  viewLabel: string;
-  description: string;
-  widgets: HomeWidgetPlacement[];
-};
-
-export const HOME_TEMPLATES: HomeTemplate[] = [
-  {
-    id: "command",
-    label: "A · Command Center",
-    viewLabel: "Command Center",
-    description: "Your list, today's calendar, the month, the board and the feed.",
-    widgets: [
-      { id: "needsYou", size: "M" },
-      { id: "todayAgenda", size: "M" },
-      { id: "monthPacing", size: "S" },
-      { id: "proposalsToChase", size: "S" },
-      { id: "jobsByStage", size: "S" },
-      { id: "pipelineFlow", size: "L" },
-      { id: "dataCleanup", size: "M" },
-      { id: "activity", size: "M" },
-    ],
-  },
-  {
-    id: "sales",
-    label: "B · Sales",
-    viewLabel: "Sales",
-    description: "Signed vs goal, proposals to chase, hot signals and the pipeline.",
-    widgets: [
-      { id: "monthPacing", size: "M" },
-      { id: "hotSignals", size: "S" },
-      { id: "openLeads", size: "S" },
-      { id: "proposalsToChase", size: "L" },
-      { id: "needsYou", size: "M" },
-      { id: "pipelineFlow", size: "S" },
-      { id: "activity", size: "S" },
-    ],
-  },
-  {
-    id: "production",
-    label: "C · Production",
-    viewLabel: "Production & Office",
-    description: "The week ahead, jobs by stage, the money queue and data cleanup.",
-    widgets: [
-      { id: "thisWeek", size: "L" },
-      { id: "jobsByStage", size: "S" },
-      { id: "moneyQueue", size: "S" },
-      { id: "unscheduled", size: "S" },
-      { id: "dataCleanup", size: "L" },
-      { id: "activity", size: "S" },
-      { id: "pipelineFlow", size: "S" },
-    ],
-  },
-  {
-    id: "blank",
-    label: "Blank",
-    viewLabel: "Custom",
-    description: "Start empty and add only what you want.",
-    widgets: [],
-  },
-];
-
-export function homeTemplate(id: HomeTemplateId) {
-  return HOME_TEMPLATES.find((template) => template.id === id) ?? HOME_TEMPLATES[0];
-}
-
-export type HomeLayout = {
-  /** Template the layout started from. "blank" once it has been customised past recognition. */
-  template: HomeTemplateId;
-  widgets: HomeWidgetPlacement[];
-};
-
-export function defaultHomeLayout(template: HomeTemplateId = "command"): HomeLayout {
-  return { template, widgets: homeTemplate(template).widgets.map((widget) => ({ ...widget })) };
-}
-
-/** Template whose widget list matches exactly, or "blank" for a custom layout. */
-export function matchingTemplate(widgets: HomeWidgetPlacement[]): HomeTemplateId {
-  for (const template of HOME_TEMPLATES) {
-    if (template.id === "blank") continue;
-    if (sameWidgets(template.widgets, widgets)) return template.id;
-  }
-  return "blank";
-}
-
-/** Template to highlight in the UI: null for a custom layout, "blank" only when empty. */
-export function activeHomeTemplate(widgets: HomeWidgetPlacement[]): HomeTemplateId | null {
-  const matched = matchingTemplate(widgets);
-  if (matched === "blank" && widgets.length > 0) return null;
-  return matched;
-}
-
-export function sameWidgets(left: HomeWidgetPlacement[], right: HomeWidgetPlacement[]) {
-  if (left.length !== right.length) return false;
-  return left.every((item, index) => item.id === right[index]?.id && item.size === right[index]?.size);
-}
-
-export function homeViewLabel(layout: HomeLayout) {
-  const matched = matchingTemplate(layout.widgets);
-  if (matched !== "blank") return homeTemplate(matched).viewLabel;
-  if (layout.widgets.length === 0) return "Blank";
-  return "Custom";
-}
-
-/** Drop unknown ids, duplicates and sizes the widget does not support. */
-export function normalizeHomeLayout(raw: unknown): HomeLayout | null {
-  if (!raw || typeof raw !== "object") return null;
-  const record = raw as { template?: unknown; widgets?: unknown };
-  if (!Array.isArray(record.widgets)) return null;
-  const seen = new Set<HomeWidgetId>();
-  const widgets: HomeWidgetPlacement[] = [];
-  for (const item of record.widgets) {
-    if (!item || typeof item !== "object") continue;
-    const id = (item as { id?: unknown }).id;
-    if (!isHomeWidgetId(id) || seen.has(id)) continue;
-    const definition = homeWidget(id);
-    const size = (item as { size?: unknown }).size;
-    seen.add(id);
-    widgets.push({ id, size: isHomeWidgetSize(size) && definition.sizes.includes(size) ? size : definition.defaultSize });
-  }
-  const template =
-    typeof record.template === "string" && (HOME_TEMPLATE_IDS as readonly string[]).includes(record.template)
-      ? (record.template as HomeTemplateId)
-      : matchingTemplate(widgets);
-  return { template, widgets };
-}
-
-export function addHomeWidget(layout: HomeLayout, id: HomeWidgetId, size?: HomeWidgetSize): HomeLayout {
-  if (layout.widgets.some((widget) => widget.id === id)) return layout;
-  const definition = homeWidget(id);
-  const chosen = size && definition.sizes.includes(size) ? size : definition.defaultSize;
-  return { ...layout, widgets: [...layout.widgets, { id, size: chosen }] };
-}
-
-export function removeHomeWidget(layout: HomeLayout, id: HomeWidgetId): HomeLayout {
-  return { ...layout, widgets: layout.widgets.filter((widget) => widget.id !== id) };
-}
-
-export function resizeHomeWidget(layout: HomeLayout, id: HomeWidgetId, size: HomeWidgetSize): HomeLayout {
-  if (!homeWidget(id).sizes.includes(size)) return layout;
-  return { ...layout, widgets: layout.widgets.map((widget) => (widget.id === id ? { ...widget, size } : widget)) };
-}
-
-export function moveHomeWidget(layout: HomeLayout, id: HomeWidgetId, delta: number): HomeLayout {
-  const from = layout.widgets.findIndex((widget) => widget.id === id);
-  if (from < 0) return layout;
-  const to = Math.max(0, Math.min(layout.widgets.length - 1, from + delta));
-  if (to === from) return layout;
-  const next = layout.widgets.slice();
-  const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved);
-  return { ...layout, widgets: next };
-}
-
-export function reorderHomeWidgets(layout: HomeLayout, activeId: string, overId: string): HomeLayout {
-  const from = layout.widgets.findIndex((widget) => widget.id === activeId);
-  const to = layout.widgets.findIndex((widget) => widget.id === overId);
-  if (from < 0 || to < 0 || from === to) return layout;
-  const next = layout.widgets.slice();
-  const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved);
-  return { ...layout, widgets: next };
-}
-
-export function applyHomeTemplate(template: HomeTemplateId): HomeLayout {
-  return defaultHomeLayout(template);
-}
-
-/** Widgets this seat may put on Home. */
-export function availableHomeWidgets(role: SeatRole | undefined) {
-  return HOME_WIDGETS.filter((widget) => !widget.roles || (role ? widget.roles.includes(role) : false));
-}
-
-/** Keep only widgets this seat may see. */
-export function visibleHomeWidgets(layout: HomeLayout, role: SeatRole | undefined): HomeWidgetPlacement[] {
-  const allowed = new Set(availableHomeWidgets(role).map((widget) => widget.id));
-  return layout.widgets.filter((widget) => allowed.has(widget.id));
-}
-
-export type HomeLibraryFilter = "all" | HomeWidgetCategory;
-
-export function filterHomeLibrary(
-  widgets: HomeWidgetDefinition[],
-  query: { filter?: HomeLibraryFilter; search?: string } = {},
-) {
-  const filter = query.filter ?? "all";
-  const needle = (query.search ?? "").trim().toLowerCase();
-  return widgets.filter((widget) => {
-    if (filter !== "all" && widget.category !== filter) return false;
-    if (!needle) return true;
-    const haystack = `${widget.label} ${widget.description} ${widget.source} ${HOME_WIDGET_CATEGORY_LABELS[widget.category]}`.toLowerCase();
-    return haystack.includes(needle);
-  });
-}
 
 export function homeWidgetSizeClass(size: HomeWidgetSize) {
   switch (size) {
@@ -555,94 +329,56 @@ export function homeWidgetSizeClass(size: HomeWidgetSize) {
   }
 }
 
-/**
- * Who a saved layout applies to. "me" wins over "pms" (every project manager)
- * which wins over "all" (everyone in the company).
- */
-export const HOME_LAYOUT_SCOPES = ["me", "pms", "all"] as const;
-export type HomeLayoutScope = (typeof HOME_LAYOUT_SCOPES)[number];
-
-export const HOME_LAYOUT_SCOPE_LABELS: Record<HomeLayoutScope, string> = {
-  me: "Just me",
-  pms: "All Project Managers",
-  all: "Everyone",
+export type HomeSection = {
+  id: "today" | "month" | "week" | "pipeline" | "office";
+  title: string;
+  widgets: HomeWidgetPlacement[];
 };
 
-export function homeLayoutStorageKey(companyId: string, scope: HomeLayoutScope, staffId: string) {
-  const company = companyId || "local";
-  if (scope === "me") return `truss.home.v3:${company}:me:${staffId || "anon"}`;
-  return `truss.home.v3:${company}:${scope}`;
-}
-
-type Storage = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
-
-function storage(): Storage | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-export function readHomeLayout(store: Storage | null, key: string): HomeLayout | null {
-  if (!store) return null;
-  try {
-    const raw = store.getItem(key);
-    if (!raw) return null;
-    return normalizeHomeLayout(JSON.parse(raw));
-  } catch {
-    return null;
-  }
-}
-
-/** Load the layout that applies to this seat: their own, then their role's, then the company's. */
-export function loadHomeLayout(input: {
-  companyId: string;
-  staffId: string;
+/**
+ * The one Home everyone gets. The order reads top to bottom as the day goes:
+ * what needs you and what's on the calendar, how the month is tracking, the
+ * week ahead, the pipeline, then back-office queues. Nothing is rearranged per
+ * person; a widget is only left out when the seat can't use it or it is empty.
+ */
+export function universalHomeLayout(input: {
   role: SeatRole | undefined;
-  store?: Storage | null;
-}): { layout: HomeLayout; scope: HomeLayoutScope | null } {
-  const store = input.store === undefined ? storage() : input.store;
-  const own = readHomeLayout(store, homeLayoutStorageKey(input.companyId, "me", input.staffId));
-  if (own) return { layout: own, scope: "me" };
-  if (input.role === "project_manager") {
-    const pms = readHomeLayout(store, homeLayoutStorageKey(input.companyId, "pms", input.staffId));
-    if (pms) return { layout: pms, scope: "pms" };
-  }
-  const all = readHomeLayout(store, homeLayoutStorageKey(input.companyId, "all", input.staffId));
-  if (all) return { layout: all, scope: "all" };
-  return { layout: defaultHomeLayoutFor(input.role), scope: null };
-}
+  /** Accounting seats see the money queue. */
+  canViewAccounting: boolean;
+  /** Records the data-cleanup check flagged. Zero hides the widget. */
+  flaggedRecords: number;
+}): HomeSection[] {
+  const pipeline: HomeWidgetPlacement[] = [
+    { id: "pipelineFlow", size: "M" },
+    { id: "activity", size: "M" },
+  ];
+  if (input.role === "business_development") pipeline.push({ id: "agentRoi", size: "L" });
 
-/** Starter layout for a seat that has never customised Home. */
-export function defaultHomeLayoutFor(role: SeatRole | undefined): HomeLayout {
-  if (role === "business_development") {
-    return addHomeWidget(defaultHomeLayout("sales"), "agentRoi");
-  }
-  return defaultHomeLayout("command");
-}
+  const office: HomeWidgetPlacement[] = [];
+  if (input.canViewAccounting) office.push({ id: "moneyQueue", size: "M" });
+  if (input.flaggedRecords > 0) office.push({ id: "dataCleanup", size: "M" });
 
-export function saveHomeLayout(input: {
-  companyId: string;
-  staffId: string;
-  scope: HomeLayoutScope;
-  layout: HomeLayout;
-  store?: Storage | null;
-}) {
-  const store = input.store === undefined ? storage() : input.store;
-  if (!store) return;
-  store.setItem(homeLayoutStorageKey(input.companyId, input.scope, input.staffId), JSON.stringify(input.layout));
-}
-
-export function clearHomeLayout(input: { companyId: string; staffId: string; scope: HomeLayoutScope; store?: Storage | null }) {
-  const store = input.store === undefined ? storage() : input.store;
-  if (!store) return;
-  store.removeItem(homeLayoutStorageKey(input.companyId, input.scope, input.staffId));
-}
-
-/** Company admins can publish a layout to a role or to everyone. */
-export function homeLayoutScopesFor(role: SeatRole | undefined): HomeLayoutScope[] {
-  if (role === "company_admin") return ["me", "pms", "all"];
-  return ["me"];
+  const sections: HomeSection[] = [
+    {
+      id: "today",
+      title: "Today",
+      widgets: [
+        { id: "needsYou", size: "M" },
+        { id: "todayAgenda", size: "M" },
+      ],
+    },
+    {
+      id: "month",
+      title: "This month",
+      widgets: [
+        { id: "monthPacing", size: "S" },
+        { id: "proposalsToChase", size: "S" },
+        { id: "jobsByStage", size: "S" },
+      ],
+    },
+    { id: "week", title: "This week", widgets: [{ id: "thisWeek", size: "L" }] },
+    { id: "pipeline", title: "Pipeline & activity", widgets: pipeline },
+    { id: "office", title: "Back office", widgets: office },
+  ];
+  return sections.filter((section) => section.widgets.length > 0);
 }

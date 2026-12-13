@@ -259,12 +259,7 @@ export default function HomePage() {
       {!hasLeads ? (
         <HomeOnboarding viewer={crm.effectiveStaff} />
       ) : (
-        <HomeDashboard
-          data={data}
-          companyId={crm.user.companyId}
-          staffId={crm.effectiveStaff?.id || crm.user.staffId}
-          role={crm.effectiveStaff?.role ?? crm.user.role}
-        />
+        <HomeDashboard data={data} role={crm.effectiveStaff?.role ?? crm.user.role} />
       )}
     </div>
   );
