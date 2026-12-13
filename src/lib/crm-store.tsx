@@ -414,6 +414,7 @@ import { isBusinessDevelopment } from "@/lib/bd";
 import { companyFamily, companyNameKey } from "@/lib/company-groups";
 import {
   NORTHLINE_COMPANY,
+  isNorthlineDemoName,
   normalizeTradePatch,
   STAGE_LABELS,
   STAGE_PROBABILITY,
@@ -2060,6 +2061,8 @@ function inviteTeamIds(
   return requested;
 }
 
+const FOCUS_REFRESH_MIN_MS = 30_000;
+
 export function CrmProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const configured = isSupabaseConfigured();
@@ -2243,6 +2246,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    // The company row and the book only need the company id, so read them together instead of
+    // waiting on the company before the book's first query goes out. A lapsed subscription
+    // throws the book away below.
+    const bookLoad = loadCompanyBook(supabase, profile.company_id);
+    bookLoad.core.catch(() => {});
+    bookLoad.full.catch(() => {});
     const { data: companyRow, error: companyError } = await supabase
       .from("companies")
       .select("*")
@@ -2271,7 +2280,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
     const companyId = profile.company_id;
     try {
-      const bookLoad = loadCompanyBook(supabase, companyId);
       let book = await bookLoad.core;
       let loadedFullBook = false;
       let ensured = await ensureSignedInStaff(
@@ -2288,7 +2296,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         book.state.staff,
         authUser.email ?? "",
       );
-      if (ensured.matched) {
+      // Cleanup re-reads the roster, so only pay for it when a sample (Northline) seat is loaded.
+      if (ensured.matched && book.state.staff.some((member) => isNorthlineDemoName(member.name))) {
         try {
           const removed = await retireDemoStaff(supabase, companyId, {
             staffId: ensured.matched.id,
@@ -2635,6 +2644,17 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       void liveRefresh();
     };
 
+    // Returning to the tab fires both focus and visibilitychange, and each used to reload every
+    // table in the company. Live changes already arrive over realtime (or the poll), so a
+    // focus only needs to catch up now and then.
+    let lastFocusRefresh = Date.now();
+    const refreshOnFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusRefresh < FOCUS_REFRESH_MIN_MS) return;
+      lastFocusRefresh = now;
+      void liveRefresh();
+    };
+
     const kick = (payload: { table?: string; new?: unknown; old?: unknown }) => {
       // A read receipt is already applied locally. Reloading the book here
       // turned one inbox click into a full company fetch.
@@ -2650,7 +2670,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         if (document.visibilityState === "visible") void liveRefresh();
       }, 15000);
       const onVisible = () => {
-        if (document.visibilityState === "visible") void liveRefresh();
+        if (document.visibilityState === "visible") refreshOnFocus();
       };
       const onOnline = () => {
         void liveRefresh();
@@ -2685,7 +2705,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       });
 
     const onVisible = () => {
-      if (document.visibilityState === "visible") void liveRefresh();
+      if (document.visibilityState === "visible") refreshOnFocus();
     };
     const onOnline = () => {
       void liveRefresh();

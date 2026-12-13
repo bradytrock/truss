@@ -137,10 +137,22 @@ export function isTransientRequestError(
 
 const BOOK_QUERY_WIDTH = 4;
 let bookQueriesActive = 0;
-const bookQueryWaiters: Array<() => void> = [];
+
+/**
+ * "core" queries unblock the first paint; "deferred" ones (photos, mail, files, audit history)
+ * only take a slot when no core query is waiting. With one shared queue, the core tables sat
+ * behind every deferred table that was queued ahead of them, so the desk waited on nearly the
+ * whole book before it could paint.
+ */
+export type BookQueryLane = "core" | "deferred";
+const bookQueryWaiters: Record<BookQueryLane, Array<() => void>> = { core: [], deferred: [] };
+
+function nextBookQuery() {
+  return bookQueryWaiters.core.shift() ?? bookQueryWaiters.deferred.shift();
+}
 
 /** Keep the company book from opening every table at once. That exhausts the pool. */
-export function limitBookQuery<T>(run: () => PromiseLike<T>): Promise<T> {
+export function limitBookQuery<T>(run: () => PromiseLike<T>, lane: BookQueryLane = "core"): Promise<T> {
   return new Promise((resolve, reject) => {
     const start = () => {
       bookQueriesActive += 1;
@@ -149,11 +161,11 @@ export function limitBookQuery<T>(run: () => PromiseLike<T>): Promise<T> {
         .then(resolve, reject)
         .finally(() => {
           bookQueriesActive -= 1;
-          bookQueryWaiters.shift()?.();
+          nextBookQuery()?.();
         });
     };
     if (bookQueriesActive < BOOK_QUERY_WIDTH) start();
-    else bookQueryWaiters.push(start);
+    else bookQueryWaiters[lane].push(start);
   });
 }
 
@@ -174,13 +186,13 @@ type PageQuery<Row> = {
  */
 export async function selectAllRows<Row>(
   build: () => PageQuery<Row>,
-  options: { max?: number } = {},
+  options: { max?: number; lane?: BookQueryLane } = {},
 ): Promise<PageResult<Row>> {
   const max = options.max ?? Number.POSITIVE_INFINITY;
   const rows: Row[] = [];
   for (let from = 0; from < max; from += BOOK_PAGE_SIZE) {
     const to = Math.min(from + BOOK_PAGE_SIZE, max) - 1;
-    const page = await limitBookQuery(() => build().order("id").range(from, to));
+    const page = await limitBookQuery(() => build().order("id").range(from, to), options.lane);
     if (page.error) return { data: null, error: page.error };
     const batch = page.data ?? [];
     rows.push(...batch);
@@ -250,6 +262,11 @@ export function applyDeferredBook(current: CrmState, incoming: CrmState): CrmSta
   return next;
 }
 
+/** Photos, mail, files, and history: read whenever no first-paint query is waiting. */
+function deferredRows<Row>(build: () => PageQuery<Row>, options: { max?: number } = {}) {
+  return selectAllRows(build, { ...options, lane: "deferred" });
+}
+
 function messageQuery(supabase: Client, companyId: string) {
   return supabase
     .from("messages")
@@ -259,10 +276,10 @@ function messageQuery(supabase: Client, companyId: string) {
 }
 
 async function loadMessages(supabase: Client, companyId: string) {
-  let last = await selectAllRows(() => messageQuery(supabase, companyId));
+  let last = await deferredRows(() => messageQuery(supabase, companyId));
   for (let attempt = 1; attempt < 3 && last.error && isTransientRequestError(last.error); attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
-    last = await selectAllRows(() => messageQuery(supabase, companyId));
+    last = await deferredRows(() => messageQuery(supabase, companyId));
   }
   return last;
 }
@@ -351,22 +368,22 @@ function queryDeferred(
   messagesPromise: ReturnType<typeof loadMessages>,
 ) {
   return Promise.all([
-    selectAllRows(() => supabase.from("google_locations").select("*").eq("company_id", companyId).order("name")),
-    selectAllRows(() =>
+    deferredRows(() => supabase.from("google_locations").select("*").eq("company_id", companyId).order("name")),
+    deferredRows(() =>
       supabase
         .from("estimate_signature_events")
         .select("*")
         .eq("company_id", companyId)
         .order("created_at", { ascending: false }),
     ),
-    selectAllRows(() => supabase.from("estimate_templates").select("*").eq("company_id", companyId).order("name")),
-    selectAllRows(() =>
+    deferredRows(() => supabase.from("estimate_templates").select("*").eq("company_id", companyId).order("name")),
+    deferredRows(() =>
       supabase.from("estimate_template_lines").select("*").eq("company_id", companyId).order("sort_order"),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("job_photos").select("*").eq("company_id", companyId).order("taken_at", { ascending: false }),
     ),
-    selectAllRows(
+    deferredRows(
       () =>
         supabase
           .from("photo_audit_events")
@@ -375,7 +392,7 @@ function queryDeferred(
           .order("created_at", { ascending: false }),
       { max: 2000 },
     ),
-    selectAllRows(
+    deferredRows(
       () =>
         supabase
           .from("company_audit_events")
@@ -384,90 +401,90 @@ function queryDeferred(
           .order("created_at", { ascending: false }),
       { max: 2000 },
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase
         .from("forecasted_expenses")
         .select("*")
         .eq("company_id", companyId)
         .order("expected_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("job_insurance").select("*").eq("company_id", companyId).order("updated_at", { ascending: false }),
     ),
-    selectAllRows(() => supabase.from("qb_vendors").select("*").eq("company_id", companyId).order("name")),
-    selectAllRows(() => supabase.from("vendor_profiles").select("*").eq("company_id", companyId).order("name")),
-    selectAllRows(() =>
+    deferredRows(() => supabase.from("qb_vendors").select("*").eq("company_id", companyId).order("name")),
+    deferredRows(() => supabase.from("vendor_profiles").select("*").eq("company_id", companyId).order("name")),
+    deferredRows(() =>
       supabase
         .from("vendor_feedback")
         .select("*")
         .eq("company_id", companyId)
         .order("created_at", { ascending: false }),
     ),
-    selectAllRows(() => supabase.from("vendor_prices").select("*").eq("company_id", companyId).order("sort_order")),
-    selectAllRows(() =>
+    deferredRows(() => supabase.from("vendor_prices").select("*").eq("company_id", companyId).order("sort_order")),
+    deferredRows(() =>
       supabase.from("qb_review_comments").select("*").eq("company_id", companyId).order("created_at"),
     ),
-    selectAllRows(() => supabase.from("calendar_accounts").select("*").eq("company_id", companyId)),
-    selectAllRows(() => supabase.from("calendar_shares").select("*").eq("company_id", companyId)),
+    deferredRows(() => supabase.from("calendar_accounts").select("*").eq("company_id", companyId)),
+    deferredRows(() => supabase.from("calendar_shares").select("*").eq("company_id", companyId)),
     // training_progress has no id column to page on; it is bounded by seats × bulletins.
     limitBookQuery(() => supabase.from("training_progress").select("*").eq("company_id", companyId)),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("training_bulletins").select("*").eq("company_id", companyId).order("created_at", {
         ascending: false,
       }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("photo_reports").select("*").eq("company_id", companyId).order("updated_at", {
         ascending: false,
       }),
     ),
     messagesPromise,
-    selectAllRows(() => supabase.from("profiles").select("*").eq("company_id", companyId).order("full_name")),
-    selectAllRows(() => supabase.from("message_thread_members").select("*").eq("company_id", companyId)),
-    selectAllRows(() => supabase.from("message_thread_opens").select("*").eq("company_id", companyId)),
-    selectAllRows(() => supabase.from("gmail_accounts").select("*").eq("company_id", companyId)),
-    selectAllRows(() =>
+    deferredRows(() => supabase.from("profiles").select("*").eq("company_id", companyId).order("full_name")),
+    deferredRows(() => supabase.from("message_thread_members").select("*").eq("company_id", companyId)),
+    deferredRows(() => supabase.from("message_thread_opens").select("*").eq("company_id", companyId)),
+    deferredRows(() => supabase.from("gmail_accounts").select("*").eq("company_id", companyId)),
+    deferredRows(() =>
       supabase
         .from("gmail_messages")
         .select("*")
         .eq("company_id", companyId)
         .order("received_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("job_files").select("*").eq("company_id", companyId).order("created_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("estimate_files").select("*").eq("company_id", companyId).order("created_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("invoice_files").select("*").eq("company_id", companyId).order("created_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("company_files").select("*").eq("company_id", companyId).order("created_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("material_orders").select("*").eq("company_id", companyId).order("created_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("material_order_lines").select("*").eq("company_id", companyId).order("sort_order"),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("material_order_templates").select("*").eq("company_id", companyId).order("name"),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("material_order_template_lines").select("*").eq("company_id", companyId).order("sort_order"),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase
         .from("eagleview_orders")
         .select("*")
         .eq("company_id", companyId)
         .order("created_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("automations").select("*").eq("company_id", companyId).order("updated_at", { ascending: false }),
     ),
-    selectAllRows(
+    deferredRows(
       () =>
         supabase
           .from("automation_runs")
@@ -476,52 +493,52 @@ function queryDeferred(
           .order("created_at", { ascending: false }),
       { max: 500 },
     ),
-    selectAllRows(() => supabase.from("automation_templates").select("*").order("sort_order")),
-    selectAllRows(() =>
+    deferredRows(() => supabase.from("automation_templates").select("*").order("sort_order")),
+    deferredRows(() =>
       supabase
         .from("commission_closeouts")
         .select("*")
         .eq("company_id", companyId)
         .order("updated_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase
         .from("refund_requests")
         .select("*")
         .eq("company_id", companyId)
         .order("updated_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase
         .from("job_pay_at_close")
         .select("*")
         .eq("company_id", companyId)
         .order("updated_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("expense_categories").select("*").eq("company_id", companyId).order("sort_order"),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("qb_chart_accounts").select("*").eq("company_id", companyId).order("account_number"),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("job_liens").select("*").eq("company_id", companyId).order("updated_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase
         .from("lien_waivers")
         .select("*")
         .eq("company_id", companyId)
         .order("created_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase
         .from("change_orders")
         .select("*")
         .eq("company_id", companyId)
         .order("created_at", { ascending: false }),
     ),
-    selectAllRows(() =>
+    deferredRows(() =>
       supabase.from("change_order_lines").select("*").eq("company_id", companyId).order("sort_order"),
     ),
   ]);
@@ -792,18 +809,26 @@ function assembleBook(
   };
 }
 
-/**
- * Core tables unblock the desk. Photos, mail, files, and audit history stream in after.
- * Both groups start together, so the slow tables do not add a second waterfall.
- */
-async function attachNotificationGroups(supabase: Client, companyId: string, book: CompanyBook): Promise<CompanyBook> {
-  const { data, error } = await supabase
-    .from("notification_group_members")
-    .select("staff_id, group_key")
-    .eq("company_id", companyId);
-  if (error || !data?.length) return book;
+type NotificationGroupRow = { staff_id: string; group_key: string };
+
+async function loadNotificationGroups(supabase: Client, companyId: string): Promise<NotificationGroupRow[]> {
+  try {
+    const { data, error } = await limitBookQuery(() =>
+      supabase
+        .from("notification_group_members")
+        .select("staff_id, group_key")
+        .eq("company_id", companyId),
+    );
+    return error ? [] : (data ?? []);
+  } catch {
+    return [];
+  }
+}
+
+function attachNotificationGroups(book: CompanyBook, rows: NotificationGroupRow[]): CompanyBook {
+  if (!rows.length) return book;
   const byStaff = new Map<string, NotificationGroupKey[]>();
-  for (const row of data) {
+  for (const row of rows) {
     if (!isNotificationGroupKey(row.group_key)) continue;
     const current = byStaff.get(row.staff_id) ?? [];
     if (!current.includes(row.group_key)) current.push(row.group_key);
@@ -821,27 +846,37 @@ async function attachNotificationGroups(supabase: Client, companyId: string, boo
   };
 }
 
+/**
+ * Core tables unblock the desk. Photos, mail, files, and audit history stream in after.
+ * Everything starts at once, but core queries (team memberships and notification groups
+ * included) take the limiter's free slots first, so the deferred tables cannot delay the
+ * first paint. Notification groups are read once and shared by both results.
+ */
 export function loadCompanyBook(supabase: Client, companyId: string) {
-  const messagesPromise = loadMessages(supabase, companyId);
   const corePromise = queryCore(supabase, companyId);
-  const deferredPromise = queryDeferred(supabase, companyId, messagesPromise);
   const membershipsPromise = selectAllRows(() =>
     supabase
       .from("team_memberships")
       .select("staff_id, team_id")
       .eq("company_id", companyId),
   );
-  const withMemberships = Promise.all([corePromise, membershipsPromise]).then(([core, memberships]) => ({
-    core,
-    memberships: memberships.error ? [] : (memberships.data ?? []),
-  }));
+  const groupsPromise = loadNotificationGroups(supabase, companyId);
+  const messagesPromise = loadMessages(supabase, companyId);
+  const deferredPromise = queryDeferred(supabase, companyId, messagesPromise);
+  const withMemberships = Promise.all([corePromise, membershipsPromise, groupsPromise]).then(
+    ([core, memberships, groups]) => ({
+      core,
+      memberships: memberships.error ? [] : (memberships.data ?? []),
+      groups,
+    }),
+  );
   return {
-    core: withMemberships
-      .then(({ core, memberships }) => assembleBook(core, emptyDeferred(), memberships))
-      .then((book) => attachNotificationGroups(supabase, companyId, book)),
-    full: Promise.all([withMemberships, deferredPromise])
-      .then(([{ core, memberships }, deferred]) => assembleBook(core, deferred, memberships))
-      .then((book) => attachNotificationGroups(supabase, companyId, book)),
+    core: withMemberships.then(({ core, memberships, groups }) =>
+      attachNotificationGroups(assembleBook(core, emptyDeferred(), memberships), groups),
+    ),
+    full: Promise.all([withMemberships, deferredPromise]).then(([{ core, memberships, groups }, deferred]) =>
+      attachNotificationGroups(assembleBook(core, deferred, memberships), groups),
+    ),
   };
 }
 

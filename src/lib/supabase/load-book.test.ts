@@ -35,6 +35,24 @@ async function main() {
   assert.equal(active, 0);
   assert.ok(max > 1 && max <= 4, `expected at most 4 book queries at once, saw ${max}`);
 
+  // Core queries queued after a pile of deferred ones still run first once a slot frees up.
+  const started: string[] = [];
+  const slow = (label: string) => () => {
+    started.push(label);
+    return new Promise((resolve) => setTimeout(resolve, 10));
+  };
+  await Promise.all([
+    ...Array.from({ length: 10 }, (_, index) => limitBookQuery(slow(`deferred-${index}`), "deferred")),
+    limitBookQuery(slow("core-a")),
+    limitBookQuery(slow("core-b"), "core"),
+  ]);
+  assert.deepEqual(
+    started.slice(0, 6),
+    ["deferred-0", "deferred-1", "deferred-2", "deferred-3", "core-a", "core-b"],
+    "core queries take the next free slots ahead of waiting deferred queries",
+  );
+  assert.equal(started.length, 12);
+
   // A table of 3,866 rows behind a server that caps every response at one page.
   function fakeTable(total: number, failOnPage = -1) {
     const rows = Array.from({ length: total }, (_, index) => ({ id: `c${index}` }));
