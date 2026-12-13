@@ -1,4 +1,10 @@
+"use client";
+
+import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, XAxis } from "recharts";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 /** Report palette, sampled from the dashboard design. Chart ink only — chrome stays on theme tokens. */
@@ -45,47 +51,61 @@ export function VerticalBars({
   if (items.length === 0) {
     return <p className="px-4 py-8 text-sm text-muted-foreground">Nothing in this date range.</p>;
   }
-  const max = Math.max(...items.map((item) => item.value), 0);
-  const peak = max > 0 ? max : 1;
   const dense = items.length > 14;
+  const config = { value: { label: "Total", color: palette.bar } } satisfies ChartConfig;
   return (
-    <div className={cn("flex h-52 items-stretch gap-1.5", className)}>
-      {items.map((item, index) => {
-        const height = item.value > 0 ? Math.max(4, (item.value / peak) * 100) : 0;
-        const key = item.key ?? `${item.label}-${index}`;
-        const current = Boolean(highlightKey && item.key === highlightKey);
-        const showLabel = !dense || index % Math.ceil(items.length / 12) === 0;
-        return (
-          <div key={key} className="group flex min-w-0 flex-1 flex-col items-center gap-1">
-            <p
-              className={cn(
-                "h-4 w-full truncate text-center text-[11px] tabular-nums",
-                dense && "opacity-0 group-hover:opacity-100",
+    <ChartContainer config={config} className={cn("aspect-auto h-52 w-full", className)}>
+      <BarChart data={items} margin={{ top: dense ? 4 : 18, right: 0, bottom: 0, left: 0 }}>
+        <CartesianGrid vertical={false} strokeDasharray="3 3" />
+        <XAxis
+          dataKey="label"
+          tickLine={false}
+          axisLine={false}
+          tickMargin={6}
+          interval={dense ? Math.ceil(items.length / 12) - 1 : 0}
+          tick={{ fontSize: 11 }}
+        />
+        <ChartTooltip
+          cursor={{ fillOpacity: 0.6 }}
+          content={
+            <ChartTooltipContent
+              formatter={(value, _name, item) => (
+                <div className="flex w-full items-center justify-between gap-4">
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <Swatch color={item.payload?.key === highlightKey ? palette.light : palette.bar} />
+                    {item.payload?.key === highlightKey ? "Month to date" : "Total"}
+                  </span>
+                  <span className="font-mono font-medium text-foreground tabular-nums">{format(Number(value))}</span>
+                </div>
               )}
-              style={{ color: REPORT_COLORS.muted }}
-            >
-              {item.value ? format(item.value) : ""}
-            </p>
-            <div className="flex w-full flex-1 items-end justify-center">
-              <div
-                className="w-full max-w-12 rounded-t-[3px] transition-opacity group-hover:opacity-80"
-                style={{
-                  height: `${height}%`,
-                  backgroundColor: item.value > 0 ? (current ? palette.light : palette.bar) : "transparent",
-                }}
-                title={`${item.label}: ${format(item.value)}`}
-              />
-            </div>
-            <p
-              className={cn("w-full truncate text-center text-[11px]", !showLabel && "invisible")}
-              style={{ color: REPORT_COLORS.muted }}
-            >
-              {item.label}
-            </p>
-          </div>
-        );
-      })}
-    </div>
+            />
+          }
+        />
+        <Bar
+          dataKey="value"
+          radius={[3, 3, 0, 0]}
+          maxBarSize={48}
+          minPointSize={(value) => (Number(value) > 0 ? 3 : 0)}
+        >
+          {items.map((item, index) => (
+            <Cell
+              key={item.key ?? `${item.label}-${index}`}
+              fill={highlightKey && item.key === highlightKey ? palette.light : "var(--color-value)"}
+            />
+          ))}
+          {dense ? null : (
+            <LabelList
+              dataKey="value"
+              position="top"
+              offset={4}
+              fill="var(--muted-foreground)"
+              fontSize={11}
+              formatter={(value) => (Number(value) ? format(Number(value)) : "")}
+            />
+          )}
+        </Bar>
+      </BarChart>
+    </ChartContainer>
   );
 }
 
@@ -180,10 +200,13 @@ export function StackedShare({
       ) : null}
       <div className="flex h-5 w-full gap-0.5 overflow-hidden rounded-[4px]">
         {items.map((item, index) => (
-          <div
+          <BarTip
             key={item.label}
+            label={item.label}
+            value={`${format(item.value)} · ${Math.round((item.value / total) * 100)}%`}
+            color={sourceColor(index)}
+            className="h-full"
             style={{ width: `${(item.value / total) * 100}%`, backgroundColor: sourceColor(index) }}
-            title={`${item.label}: ${format(item.value)} (${Math.round((item.value / total) * 100)}%)`}
           />
         ))}
       </div>
@@ -242,10 +265,12 @@ export function PipelineBars({
           <>
             <p className="truncate text-[13px] font-medium">{row.label}</p>
             <div className={cn("flex h-6 min-w-0 flex-1", mode === "funnel" ? "justify-center" : "justify-start")}>
-              <div
+              <BarTip
+                label={row.label}
+                value={`${row.count} jobs · ${formatMoney(row.value)}`}
+                color={color}
                 className="h-full rounded-[4px] transition-[width]"
                 style={{ width: `${width}%`, backgroundColor: color }}
-                title={`${row.label}: ${row.count} jobs · ${formatMoney(row.value)}`}
               />
             </div>
             <p className="w-16 shrink-0 text-right text-[13px] tabular-nums">
@@ -268,5 +293,33 @@ export function PipelineBars({
         );
       })}
     </div>
+  );
+}
+
+/** A bar segment with a shadcn tooltip in place of a native title. */
+function BarTip({
+  label,
+  value,
+  color,
+  className,
+  style,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  color: string;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<div aria-label={`${label}: ${value}`} className={className} style={style} />} />
+      <TooltipContent className="flex-col items-start gap-0.5">
+        <span className="font-medium">{label}</span>
+        <span className="flex items-center gap-1.5 tabular-nums">
+          <Swatch color={color} />
+          {value}
+        </span>
+      </TooltipContent>
+    </Tooltip>
   );
 }

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { REPORT_COLORS } from "@/components/reports-charts";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -23,16 +25,15 @@ export function ReportCard({
   highlight?: boolean;
 }) {
   return (
-    <div
+    <Card
       className={cn(
-        "rounded-[10px] border bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]",
+        "block gap-0 rounded-[10px] py-0 shadow-xs",
         highlight && "border-[#c9d6f6] bg-[#e8eefc]",
         className,
       )}
-      style={highlight ? undefined : { borderColor: REPORT_COLORS.border }}
     >
       {children}
-    </div>
+    </Card>
   );
 }
 
@@ -97,27 +98,21 @@ export function ReportPanel({
   bodyClassName?: string;
 }) {
   return (
-    <ReportCard className={cn("flex flex-col", className)}>
-      <div className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4 pb-3">
+    <Card className={cn("gap-0 rounded-[10px] py-0 shadow-xs", className)}>
+      <CardHeader className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4 pb-3">
         <div className="min-w-0">
-          <h2 className="text-[15px] leading-tight font-semibold" style={{ color: REPORT_COLORS.ink }}>
+          <CardTitle role="heading" aria-level={2} className="font-sans text-[15px] leading-tight font-semibold">
             {title}
-          </h2>
-          {description ? (
-            <p className="mt-1 text-xs leading-snug" style={{ color: REPORT_COLORS.muted }}>
-              {description}
-            </p>
-          ) : null}
+          </CardTitle>
+          {description ? <CardDescription className="mt-1 text-xs leading-snug">{description}</CardDescription> : null}
         </div>
         {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
-      </div>
-      <div className={cn("px-4 pb-4", bodyClassName)}>{children}</div>
+      </CardHeader>
+      <CardContent className={cn("px-4 pb-4", bodyClassName)}>{children}</CardContent>
       {footer ? (
-        <div className="border-t px-4 py-2.5 text-xs" style={{ borderColor: REPORT_COLORS.border, color: REPORT_COLORS.muted }}>
-          {footer}
-        </div>
+        <CardFooter className="bg-transparent px-4 py-2.5 text-xs text-muted-foreground">{footer}</CardFooter>
       ) : null}
-    </ReportCard>
+    </Card>
   );
 }
 
@@ -137,36 +132,23 @@ export function Segmented<T extends string>({
   "aria-label"?: string;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      className={cn("inline-flex items-center gap-0.5 rounded-lg bg-[#f1f3f6] p-0.5", className)}
-    >
-      {options.map((option) => {
-        const active = option.value === value;
-        return (
-          <button
+    <Tabs value={value} onValueChange={(next) => onChange(next as T)} className={cn("w-fit", className)}>
+      <TabsList aria-label={ariaLabel} className={cn("rounded-lg", size === "sm" ? "h-7" : "h-8")}>
+        {options.map((option) => (
+          <TabsTrigger
             key={option.value}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              "rounded-md whitespace-nowrap font-medium transition-colors",
-              size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-[13px]",
-              active ? "bg-white shadow-[0_1px_2px_rgba(16,24,40,0.08)]" : "hover:text-foreground",
-            )}
-            style={{ color: active ? REPORT_COLORS.ink : REPORT_COLORS.muted }}
+            value={option.value}
+            className={cn("data-active:bg-card", size === "sm" ? "px-2.5 text-xs" : "px-3 text-[13px]")}
           >
             {option.label}
-          </button>
-        );
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 
-/** Black-on-white pill set: Last 7 days / Last 30 days … the inverse of Segmented. */
+/** Inverted pill set: Last 7 days / Last 30 days … the active option is filled solid. */
 export function PillTabs<T extends string>({
   value,
   onChange,
@@ -181,32 +163,19 @@ export function PillTabs<T extends string>({
   "aria-label"?: string;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      className={cn("inline-flex items-center gap-0.5 rounded-lg border bg-white p-0.5", className)}
-      style={{ borderColor: REPORT_COLORS.border }}
-    >
-      {options.map((option) => {
-        const active = option.value === value;
-        return (
-          <button
+    <Tabs value={value} onValueChange={(next) => onChange(next as T)} className={cn("w-fit", className)}>
+      <TabsList aria-label={ariaLabel} className="h-8 rounded-lg border bg-card">
+        {options.map((option) => (
+          <TabsTrigger
             key={option.value}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors",
-              active ? "bg-[#111827] text-white" : "hover:bg-[#f1f3f6]",
-            )}
-            style={active ? undefined : { color: REPORT_COLORS.ink }}
+            value={option.value}
+            className="px-3 text-[13px] text-foreground hover:bg-muted data-active:bg-foreground data-active:text-background data-active:hover:bg-foreground"
           >
             {option.label}
-          </button>
-        );
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 
