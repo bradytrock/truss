@@ -113,7 +113,19 @@ export type HomeDeskModel = {
   rows: HomeDeskRow[];
   counts: { all: number; calls: number; reviews: number; money: number };
   monthLabel: string;
-  signed: { amount: number; count: number; avg: number; quota: number; daysLeft: number; percent: number };
+  signed: {
+    amount: number;
+    count: number;
+    avg: number;
+    quota: number;
+    daysLeft: number;
+    percent: number;
+    /** Running signed total for each day of the month so far; index 0 is the 1st. */
+    byDay: number[];
+    daysInMonth: number;
+    /** Share of the goal the calendar says you should have by today, 0–100. */
+    pacePercent: number;
+  };
   proposals: { count: number; amount: number };
   leads: { count: number; value: number; sources: string };
   jobs: { count: number; precon: number; inProgress: number; punch: number; missingContract: number };
@@ -142,7 +154,7 @@ export type HomeDeskInput = {
   contacts: Array<{ id: string; name: string; phone: string }>;
   customerName: (job: Job) => string;
   closeouts: Array<{ jobId: string; status: string }>;
-  signed: { amount: number; count: number; avg: number };
+  signed: { amount: number; count: number; avg: number; byDay?: number[] };
   quota: number;
   qb: { invoiceCount: number; expenseCount: number; paymentCount: number } | null;
   accounting: Array<{ id: string; title: string; detail: string; href: string }>;
@@ -260,6 +272,9 @@ export function buildHomeDesk(input: HomeDeskInput): HomeDeskModel {
       quota,
       daysLeft: daysLeftInMonth(now),
       percent,
+      byDay: input.signed.byDay ?? [],
+      daysInMonth: daysInMonth(now),
+      pacePercent: Math.round((now.getDate() / daysInMonth(now)) * 100),
     },
     proposals: { count: unsigned.length, amount: proposalAmount },
     leads: {
@@ -994,6 +1009,10 @@ function daysPast(iso: string, now: Date) {
   const today = new Date(`${localYmd(now)}T12:00:00`);
   if (Number.isNaN(dueDate.getTime())) return 0;
   return Math.round((today.getTime() - dueDate.getTime()) / 86_400_000);
+}
+
+function daysInMonth(now: Date) {
+  return new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
 }
 
 function daysLeftInMonth(now: Date) {

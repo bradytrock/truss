@@ -6,6 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Hammer, MessageSquare, Phone, Sparkles } from "lucide-react";
 import { BdRoiPanel } from "@/components/bd-roi";
 import { HomeActivity } from "@/components/home-activity";
+import { PacingChart } from "@/components/home-pacing-chart";
 import {
   AttentionTableBody,
   MoneyQueueBody,
@@ -270,7 +271,9 @@ export function HomeWidget({
           }
           menu={menu}
         >
-          <HomeActivity feed={data.activity} embedded />
+          <div className="max-h-[34rem] overflow-y-auto overscroll-contain">
+            <HomeActivity feed={data.activity} embedded />
+          </div>
         </WidgetFrame>
       );
     case "cassioBrief":
@@ -596,15 +599,21 @@ function MonthPacingWidget({ desk, size, menu }: { desk: HomeDeskModel; size: Ho
             </div>
           ) : null}
         </div>
-        <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-muted">
-          <div className="h-full bg-foreground" style={{ width: `${signed.percent}%` }} />
-          <div className="h-full bg-[#c4a15a]/70" style={{ width: `${unsignedPercent}%` }} />
-        </div>
-        <p className="mt-2 text-[12.5px] text-muted-foreground">
+        <PacingChart
+          className={cn("mt-4", size === "S" ? "h-28" : "h-36")}
+          byDay={signed.byDay}
+          daysInMonth={signed.daysInMonth}
+          goal={goal}
+          monthIndex={new Date().getMonth()}
+        />
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground">
           {goal > 0 ? (
             <>
-              {signed.percent}% of {formatCurrency(goal)} goal · {signed.daysLeft} day{signed.daysLeft === 1 ? "" : "s"} left
-              {size !== "S" && proposals.amount > 0 ? <> · signing everything out gets you to {Math.min(100, signed.percent + unsignedPercent)}%</> : null}
+              <PaceBadge amount={signed.amount} goal={goal} pacePercent={signed.pacePercent} />
+              <span>
+                {signed.percent}% of {formatCurrency(goal)} · {signed.daysLeft} day{signed.daysLeft === 1 ? "" : "s"} left
+                {size !== "S" && proposals.amount > 0 ? <> · signing everything out gets you to {Math.min(100, signed.percent + unsignedPercent)}%</> : null}
+              </span>
             </>
           ) : (
             <Link href="/settings" className="font-medium text-primary hover:underline">
@@ -622,6 +631,23 @@ function MonthPacingWidget({ desk, size, menu }: { desk: HomeDeskModel; size: Ho
         ) : null}
       </div>
     </WidgetFrame>
+  );
+}
+
+/** Ahead of or behind a straight-line path to the monthly goal. */
+export function PaceBadge({ amount, goal, pacePercent }: { amount: number; goal: number; pacePercent: number }) {
+  const expected = (goal * pacePercent) / 100;
+  const gap = amount - expected;
+  const ahead = gap >= 0;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums",
+        ahead ? "bg-[#e4f3e8] text-[#1c6b3c]" : "bg-[#fde8e6] text-[#b3261e]",
+      )}
+    >
+      {ahead ? (gap < 1 ? "On pace" : `${formatCurrency(gap)} ahead of pace`) : `${formatCurrency(-gap)} behind pace`}
+    </span>
   );
 }
 

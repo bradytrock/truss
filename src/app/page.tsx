@@ -9,7 +9,7 @@ import { HomeOnboarding } from "@/components/home-onboarding";
 import { ErrorBanner, LoadingScreen } from "@/components/page-chrome";
 import { isBusinessDevelopment } from "@/lib/bd";
 import { useCrm } from "@/lib/crm-store";
-import { closedWonThisMonth, homeGoalScope, homeQuota, wonDeals } from "@/lib/home-dashboard";
+import { closedWonThisMonth, homeGoalScope, homeQuota, signedByDayThisMonth, wonDeals } from "@/lib/home-dashboard";
 import { buildHomeActivity } from "@/lib/home-activity";
 import { buildHomeDesk } from "@/lib/home-desk";
 import { localYmd } from "@/lib/format";
@@ -112,7 +112,7 @@ export default function HomePage() {
         jobId: closeout.jobId,
         status: closeout.status,
       })),
-      signed: { amount: closed.amount, count: closed.count, avg: closed.avg },
+      signed: { amount: closed.amount, count: closed.count, avg: closed.avg, byDay: signedByDayThisMonth(deals) },
       quota,
       qb: qb
         ? {

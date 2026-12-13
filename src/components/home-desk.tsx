@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { TriangleAlert } from "lucide-react";
+import { CircleCheck, TriangleAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { formatCurrencyFull } from "@/lib/format";
 import type { DeskAction, DeskBadge, HomeDeskModel, HomeDeskRow } from "@/lib/home-desk";
@@ -309,7 +309,12 @@ export function AttentionTableBody({ desk, limit }: { desk: HomeDeskModel; limit
   const rows = limit ? desk.attention.slice(0, limit) : desk.attention;
   const more = desk.attention.length - rows.length;
   if (desk.attention.length === 0) {
-    return <p className="px-5 py-8 text-sm text-muted-foreground">No duplicates, missing addresses, or customer mismatches.</p>;
+    return (
+      <p className="flex items-center gap-2 px-5 pb-5 text-[13px] text-muted-foreground">
+        <CircleCheck className="size-4 shrink-0 text-[#1c6b3c]" />
+        All clean: no duplicates, missing addresses or customer mismatches.
+      </p>
+    );
   }
   return (
     <>

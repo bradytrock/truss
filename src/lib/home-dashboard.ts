@@ -147,3 +147,20 @@ export function closedWonThisMonth(deals: HomeWonDeal[], now = new Date()) {
   }
   return { amount, count, avg: count > 0 ? amount / count : 0 };
 }
+
+/**
+ * Running total of closed-won dollars for each day of the current month,
+ * from the 1st through today. Index 0 is the 1st.
+ */
+export function signedByDayThisMonth(deals: HomeWonDeal[], now = new Date()) {
+  const daily = new Array<number>(now.getDate()).fill(0);
+  for (const deal of deals) {
+    const at = new Date(deal.wonAt);
+    if (Number.isNaN(at.getTime())) continue;
+    if (at.getFullYear() !== now.getFullYear() || at.getMonth() !== now.getMonth()) continue;
+    const index = at.getDate() - 1;
+    if (index < daily.length) daily[index] += deal.amount;
+  }
+  let running = 0;
+  return daily.map((amount) => (running += amount));
+}

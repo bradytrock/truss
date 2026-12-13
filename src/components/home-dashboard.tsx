@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { HomePulse } from "@/components/home-pulse";
 import { CategoryGlyph, HomeWidget, WIDGET_HREF, type HomeWidgetData } from "@/components/home-widgets";
 import { Input } from "@/components/ui/input";
 import {
@@ -133,6 +134,14 @@ export function HomeDashboard({
 
   const dateLabel = data.now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
   const viewLabel = homeViewLabel(layout);
+  const onHome = (id: HomeWidgetId, fallback: string) =>
+    widgets.some((widget) => widget.id === id) ? `#home-${id}` : fallback;
+  const pulseHrefs = {
+    signed: onHome("monthPacing", "/reports"),
+    needs: onHome("needsYou", "/tasks"),
+    today: onHome("todayAgenda", "/calendar"),
+    proposals: onHome("proposalsToChase", "/estimates"),
+  };
 
   return (
     <div className="space-y-4">
@@ -202,9 +211,15 @@ export function HomeDashboard({
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
+        <>
+        <HomePulse desk={data.desk} hrefs={pulseHrefs} />
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 lg:grid-cols-12">
           {widgets.map((placement) => (
-            <div key={placement.id} className={cn("min-w-0", homeWidgetSizeClass(placement.size))}>
+            <div
+              key={placement.id}
+              id={`home-${placement.id}`}
+              className={cn("min-w-0 scroll-mt-4", homeWidgetSizeClass(placement.size))}
+            >
               <HomeWidget
                 id={placement.id}
                 size={placement.size}
@@ -229,6 +244,7 @@ export function HomeDashboard({
             onBrowse={startEditing}
           />
         </div>
+        </>
       )}
     </div>
   );
