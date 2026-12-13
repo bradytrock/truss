@@ -277,3 +277,154 @@ export function taskReminderHtml(input: {
     input.companyName ? `<br/>Company: ${escapeHtml(input.companyName)}` : ""
   }</p>${note}${link}`;
 }
+
+/* ------------------------------------------------------------------ */
+/* Tasks desk: grouping, due labels, workload and quick add.          */
+/* ------------------------------------------------------------------ */
+
+export type TaskDueBucket = "overdue" | "today" | "week" | "later" | "done";
+
+export const TASK_DUE_BUCKETS: TaskDueBucket[] = ["overdue", "today", "week", "later", "done"];
+
+export const TASK_DUE_BUCKET_LABELS: Record<TaskDueBucket, string> = {
+  overdue: "Overdue",
+  today: "Today",
+  week: "This week",
+  later: "Later",
+  done: "Completed",
+};
+
+/** Overdue, today, the next 7 days, later — or done. */
+export function taskDueBucket(task: Pick<Task, "completed" | "dueAt">): TaskDueBucket {
+  if (task.completed) return "done";
+  const days = daysUntil(task.dueAt);
+  if (days === null) return "later";
+  if (days < 0) return "overdue";
+  if (days === 0) return "today";
+  if (days <= 7) return "week";
+  return "later";
+}
+
+/** "6 days late", "Yesterday", "Today", "Tomorrow", "Wed, Dec 16". */
+export function taskDueLabel(task: Pick<Task, "completed" | "dueAt">, now = new Date()) {
+  const days = daysUntil(task.dueAt);
+  if (days === null) return "No date";
+  if (!task.completed) {
+    if (days < -1) return `${Math.abs(days)} days late`;
+    if (days === -1) return "Yesterday";
+  }
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  const [year, month, day] = task.dueAt.slice(0, 10).split("-").map(Number);
+  const date = new Date(year ?? 0, (month ?? 1) - 1, day ?? 1);
+  return date.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+export type TaskWorkload = { name: string; open: number; late: number };
+
+/** Open and late counts per person, busiest first, plus the unassigned pile. */
+export function taskWorkload(tasks: Task[]) {
+  const people = new Map<string, TaskWorkload>();
+  const unassigned = { open: 0, late: 0 };
+  for (const task of tasks) {
+    if (task.completed) continue;
+    const late = taskIsOverdue(task) ? 1 : 0;
+    const names = taskAssignees(task);
+    if (!names.length) {
+      unassigned.open += 1;
+      unassigned.late += late;
+      continue;
+    }
+    for (const name of names) {
+      const key = name.toLowerCase();
+      const row = people.get(key) ?? { name, open: 0, late: 0 };
+      row.open += 1;
+      row.late += late;
+      people.set(key, row);
+    }
+  }
+  const rows = [...people.values()].sort(
+    (left, right) => right.late - left.late || right.open - left.open || left.name.localeCompare(right.name),
+  );
+  return { people: rows, unassigned };
+}
+
+/** "Mike Reyes" → "Mike R." */
+export function shortPersonName(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return parts[0] ?? "";
+  return `${parts[0]} ${parts[parts.length - 1]?.[0]?.toUpperCase() ?? ""}.`;
+}
+
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+function ymd(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+export type QuickTaskParse = { title: string; dueAt: string | null; assignees: string[] };
+
+/**
+ * Pull "@Name" and a due word (today, tomorrow, Mon…Sun) out of a one-line task.
+ * Names only match people on the team, by full name, first name, or first name + initial.
+ */
+export function parseQuickTask(text: string, team: string[], now = new Date()): QuickTaskParse {
+  let title = ` ${text.trim()} `;
+  const assignees: string[] = [];
+
+  for (const match of [...title.matchAll(/@([\p{L}.'-]+(?:\s[\p{L}][\p{L}.'-]*)?)/gu)]) {
+    const raw = match[1] ?? "";
+    const candidates = [raw, raw.split(/\s/)[0] ?? ""];
+    let found: { person: string; used: string } | null = null;
+    for (const used of candidates) {
+      const needle = used.toLowerCase().replace(/\.$/, "");
+      if (!needle) continue;
+      const person =
+        team.find((name) => name.toLowerCase() === needle) ??
+        team.find((name) => name.toLowerCase().split(/\s+/)[0] === needle) ??
+        team.find((name) => shortPersonName(name).toLowerCase().replace(/\.$/, "") === needle);
+      if (person) {
+        found = { person, used };
+        break;
+      }
+    }
+    if (!found) continue;
+    assignees.push(found.person);
+    title = title.replace(`@${found.used}`, " ");
+  }
+
+  let dueAt: string | null = null;
+  const dueWord = /\s(?:due\s+|by\s+|on\s+)?(today|tomorrow|tmrw|(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|rsday|urday)?)(?=[\s,.!?]|$)/i;
+  const hit = title.match(dueWord);
+  if (hit) {
+    const word = (hit[1] ?? "").toLowerCase();
+    const base = new Date(now);
+    base.setHours(12, 0, 0, 0);
+    if (word === "today") dueAt = ymd(base);
+    else if (word === "tomorrow" || word === "tmrw") {
+      base.setDate(base.getDate() + 1);
+      dueAt = ymd(base);
+    } else {
+      const target = WEEKDAYS.indexOf(word.slice(0, 3));
+      if (target >= 0) {
+        const ahead = (target - base.getDay() + 7) % 7 || 7;
+        base.setDate(base.getDate() + ahead);
+        dueAt = ymd(base);
+      }
+    }
+    if (dueAt) title = title.replace(hit[0], " ");
+  }
+
+  return {
+    title: title.replace(/\s+/g, " ").trim(),
+    dueAt,
+    assignees: normalizeTaskAssignees(assignees),
+  };
+}
