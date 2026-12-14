@@ -183,7 +183,7 @@ export function JobRefundDesk({
                         <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                           {paymentHeading(payment)}
                           {pending.length > 0 ? (
-                            <span className="rounded-full bg-[#fbf1df] px-2 py-0.5 text-[11px] font-medium text-[#8a5a22]">
+                            <span className="rounded-full bg-[#fbf1df] px-2 py-0.5 text-xs font-medium text-[#8a5a22]">
                               Refund pending
                             </span>
                           ) : null}

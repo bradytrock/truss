@@ -990,7 +990,7 @@ function LienTimeline({
           />
           <p className={cn("mt-2 text-sm font-medium", step.tone === "alert" && "text-primary")}>{step.title}</p>
           <p className={cn("text-xs", step.tone === "alert" ? "text-primary" : "text-muted-foreground")}>{step.primary}</p>
-          {step.secondary ? <p className="text-[11px] text-muted-foreground">{step.secondary}</p> : null}
+          {step.secondary ? <p className="text-xs text-muted-foreground">{step.secondary}</p> : null}
         </li>
       ))}
     </ol>

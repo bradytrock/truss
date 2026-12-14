@@ -34,7 +34,7 @@ export default function MarketingHomePage() {
           </Button>
         </SuiteCard>
         <SuiteCard className="bg-[#1c1b1a] p-5 text-white">
-          <p className="text-[10px] tracking-[0.16em] text-red-300 uppercase">Storm watch</p>
+          <p className="text-[11px] tracking-[0.16em] text-red-300 uppercase">Storm watch</p>
           <p className="font-heading mt-2 text-[1.35rem] leading-snug font-medium">
             {city ? `Jobs on the books in ${city}` : "No city cluster on the books yet"}
           </p>
@@ -76,7 +76,7 @@ export default function MarketingHomePage() {
             <Link key={template.id} href={`/marketing/print?template=${template.id}`} className="rounded-xl border border-[#e7e4df] bg-white p-3 hover:border-[#d7d2cb]">
               <div className="mb-2 flex items-center justify-between">
                 <ToneBadge tone={template.accent === "#0f766e" ? "green" : "red"}>{template.badge}</ToneBadge>
-                <span className="text-[10px] tracking-wide text-[#8a8680] uppercase">{crm.company.name}</span>
+                <span className="text-[11px] tracking-wide text-[#8a8680] uppercase">{crm.company.name}</span>
               </div>
               <PhotoWell className="h-28" label="Photo from job gallery" />
               <p className="font-heading mt-3 text-[1.05rem] leading-snug font-medium">{template.headline}</p>
@@ -100,7 +100,7 @@ export default function MarketingHomePage() {
             <p className="py-8 text-sm text-[#6f6a64]">Print a kit or send a list and it shows up here.</p>
           ) : (
             <table className="w-full text-left text-sm">
-              <thead className="text-[10px] tracking-[0.12em] text-[#8a8680] uppercase">
+              <thead className="text-[11px] tracking-[0.12em] text-[#8a8680] uppercase">
                 <tr>
                   <th className="pb-2 font-medium">What</th>
                   <th className="pb-2 font-medium">Who</th>

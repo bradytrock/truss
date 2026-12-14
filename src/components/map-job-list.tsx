@@ -351,7 +351,7 @@ function MapJobResultCard({
         ) : hailReady && job.lat != null && job.lng != null ? (
           <span className="text-xs text-[#a1a1aa]">No hail on record</span>
         ) : null}
-        {job.code ? <span className="truncate font-mono text-[11px] text-[#a1a1aa]">{job.code}</span> : null}
+        {job.code ? <span className="truncate font-mono text-xs text-[#a1a1aa]">{job.code}</span> : null}
       </span>
       {notes?.length ? (
         <span className="mt-1.5 flex flex-wrap gap-1">
@@ -360,8 +360,8 @@ function MapJobResultCard({
               key={note.label}
               className={
                 note.tone === "warning"
-                  ? "rounded-full bg-[#fee2e2] px-2 py-0.5 text-[11px] font-medium text-[#9f1239]"
-                  : "rounded-full bg-[#fef3c7] px-2 py-0.5 text-[11px] font-medium text-[#92400e]"
+                  ? "rounded-full bg-[#fee2e2] px-2 py-0.5 text-xs font-medium text-[#9f1239]"
+                  : "rounded-full bg-[#fef3c7] px-2 py-0.5 text-xs font-medium text-[#92400e]"
               }
             >
               {note.label}

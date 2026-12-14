@@ -327,7 +327,7 @@ export function CreateTaskDialog({
                       >
                         {on ? <Check className="size-3" /> : null}
                       </span>
-                      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-neutral-900 text-[10px] font-medium text-white">
+                      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-neutral-900 text-[11px] font-medium text-white">
                         {initials(name)}
                       </span>
                       <span className="min-w-0 truncate">{name === user.name ? `${name} (you)` : name}</span>

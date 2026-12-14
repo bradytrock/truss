@@ -354,7 +354,7 @@ function CollectSignatureForm({
               </div>
               {total ? (
                 <div className="shrink-0 text-right">
-                  <p className="text-[11px] text-[#8a8a8a]">Total</p>
+                  <p className="text-xs text-[#8a8a8a]">Total</p>
                   <p className="mt-0.5 text-[22px] leading-none font-semibold tracking-tight tabular-nums">{total}</p>
                 </div>
               ) : null}

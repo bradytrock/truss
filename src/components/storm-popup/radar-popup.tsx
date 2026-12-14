@@ -60,7 +60,7 @@ export function RadarCellPopup({
       headerStyle={{ background: "linear-gradient(90deg, #15803d 0%, #ca8a04 50%, #dc2626 100%)" }}
       header={
         <div className="pr-8">
-          <p className="text-[10px] font-semibold tracking-wide uppercase">Reflectivity</p>
+          <p className="text-[11px] font-semibold tracking-wide uppercase">Reflectivity</p>
           <p id="radar-cell-title" className="mt-1 font-mono text-4xl leading-none font-semibold">
             {Math.round(dbz)} dBZ
           </p>

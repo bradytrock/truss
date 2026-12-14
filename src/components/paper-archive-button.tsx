@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { archiveStamp, isArchivedPaper } from "@/lib/paper-archive";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export function PaperArchiveButton({
   archivedAt,
@@ -27,9 +28,9 @@ export function PaperArchiveButton({
       return;
     }
     if (
-      !window.confirm(
+      !(await confirmDialog(
         `Archive ${label}? It leaves this job’s Paper list. You can restore it later.`,
-      )
+      ))
     ) {
       return;
     }

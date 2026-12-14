@@ -207,7 +207,7 @@ export function PermitRequestForm({
                 >
                   <span
                     className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white",
+                      "flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white",
                       ASSIGNEE_COLORS[index % ASSIGNEE_COLORS.length],
                     )}
                   >

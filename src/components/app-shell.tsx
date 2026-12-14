@@ -3,8 +3,30 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BookOpen, LayoutGrid, Menu, Search, Settings } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  BookOpen,
+  Briefcase,
+  CalendarDays,
+  ChartColumn,
+  FileCheck,
+  FileText,
+  House,
+  Images,
+  Inbox,
+  Landmark,
+  LayoutGrid,
+  ListChecks,
+  Map as MapIcon,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Receipt,
+  Search,
+  Settings,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { useCrm } from "@/lib/crm-store";
 import { PermitCloseoutHost } from "@/components/permit-closeout-host";
 import { onboardingStep } from "@/lib/invite-onboarding";
@@ -102,6 +124,61 @@ const FirstWelcomeHost = dynamic(() =>
   import("@/components/welcome-screen").then((mod) => mod.FirstWelcomeHost),
 );
 
+/** One glyph per sidebar destination, so the menu scans by shape and still works collapsed. */
+const NAV_ICONS: Record<string, LucideIcon> = {
+  "/": House,
+  "/messages": Inbox,
+  "/tasks": ListChecks,
+  "/jobs": Briefcase,
+  "/calendar": CalendarDays,
+  "/map": MapIcon,
+  "/permits": FileCheck,
+  "/photos": Images,
+  "/contacts": Users,
+  "/estimates": FileText,
+  "/invoices": Receipt,
+  "/accounting": Landmark,
+  "/reports": ChartColumn,
+};
+
+const SIDEBAR_COLLAPSED_KEY = "truss.sidebar.collapsed";
+
+function readSidebarCollapsed() {
+  try {
+    const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    return stored == null ? sidebarCollapsedFallback : stored === "1";
+  } catch {
+    return sidebarCollapsedFallback;
+  }
+}
+
+const sidebarListeners = new Set<() => void>();
+let sidebarCollapsedFallback = false;
+
+function writeSidebarCollapsed(collapsed: boolean) {
+  sidebarCollapsedFallback = collapsed;
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Storage blocked: the toggle still works for this visit.
+  }
+  for (const listener of sidebarListeners) listener();
+}
+
+function subscribeSidebarCollapsed(listener: () => void) {
+  sidebarListeners.add(listener);
+  return () => sidebarListeners.delete(listener);
+}
+
+/** Remembered per browser; the server render always starts expanded. */
+function useSidebarCollapsed() {
+  return useSyncExternalStore(
+    subscribeSidebarCollapsed,
+    readSidebarCollapsed,
+    () => false,
+  );
+}
+
 /** Suite apps in the App Launcher only — never duplicate sidebar destinations here. */
 function appLauncherItems() {
   return [
@@ -128,6 +205,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { effectiveStaff, user } = useCrm();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const collapsed = useSidebarCollapsed();
+  const toggleCollapsed = () => writeSidebarCollapsed(!collapsed);
   const [create, setCreate] = useState<
     "opportunity" | "client" | "event" | "expense" | "forecast" | "payment" | "task" | null
   >(null);
@@ -200,7 +279,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div
       className={cn(
-        "grid w-full flex-1 bg-sidebar md:grid-cols-[13.5rem_minmax(0,1fr)]",
+        "grid w-full flex-1 bg-sidebar",
+        collapsed ? "md:grid-cols-[3.5rem_minmax(0,1fr)]" : "md:grid-cols-[13.5rem_minmax(0,1fr)]",
         fillLayout ? "h-dvh max-h-dvh min-h-0 overflow-hidden" : "min-h-dvh",
       )}
     >
@@ -210,11 +290,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           fillLayout ? "h-full min-h-0" : "sticky top-0 h-dvh self-start",
         )}
       >
-        <SidebarBrand apps={launcherApps} pathname={pathname} company={user.company} />
-        <div className="min-h-0 flex-1 overflow-y-auto py-1">
-          <Nav pathname={pathname} />
+        <SidebarBrand apps={launcherApps} pathname={pathname} company={user.company} collapsed={collapsed} />
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-1">
+          <Nav pathname={pathname} collapsed={collapsed} />
         </div>
-        <SidebarFooter pathname={pathname} />
+        <SidebarFooter pathname={pathname} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
       </aside>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -334,16 +414,25 @@ function SidebarBrand({
   apps,
   pathname,
   company,
+  collapsed = false,
 }: {
   apps: Array<{ href: string; label: string }>;
   pathname: string;
   company: string;
+  collapsed?: boolean;
 }) {
+  if (collapsed) {
+    return (
+      <div className="flex justify-center border-b border-sidebar-border px-2 py-3.5">
+        <AppLauncher apps={apps} pathname={pathname} />
+      </div>
+    );
+  }
   return (
     <div className="flex items-start gap-1 border-b border-sidebar-border px-3 py-3.5">
       <Link href="/" prefetch className="min-w-0 flex-1 rounded-sm px-1.5 py-0.5 hover:bg-white/6">
         <ProductWordmark className="font-heading block truncate text-[0.95rem] font-medium tracking-tight" />
-        <span className="mt-0.5 block truncate text-[10px] text-sidebar-foreground/50">{company}</span>
+        <span className="mt-0.5 block truncate text-xs text-sidebar-foreground/50">{company}</span>
       </Link>
       <AppLauncher apps={apps} pathname={pathname} />
     </div>
@@ -376,7 +465,7 @@ function AppLauncher({
         <LayoutGrid className="size-4" />
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} className="w-64 gap-0 p-2">
-        <p className="px-2 py-1 text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+        <p className="px-2 py-1 text-[11px] tracking-[0.14em] text-muted-foreground uppercase">
           Apps
         </p>
         <div className="flex flex-col gap-0.5 p-1">
@@ -407,16 +496,27 @@ function AppLauncher({
 }
 
 
-function navLinkClass(active: boolean) {
+function navLinkClass(active: boolean, collapsed = false) {
   return cn(
-    "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] tracking-tight transition-colors",
+    "relative flex items-center gap-2.5 rounded-md py-1.5 text-[13px] tracking-tight transition-colors",
+    collapsed ? "justify-center px-0" : "px-2.5",
     active
       ? "bg-sidebar-accent font-medium text-white"
       : "text-sidebar-foreground/80 hover:bg-white/6 hover:text-white",
   );
 }
 
-function SidebarFooter({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function SidebarFooter({
+  pathname,
+  onNavigate,
+  collapsed = false,
+  onToggleCollapsed,
+}: {
+  pathname: string;
+  onNavigate?: () => void;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+}) {
   const { effectiveStaff } = useCrm();
   const showTraining = Boolean(effectiveStaff && canViewTraining(effectiveStaff.role));
   const showSettings = Boolean(
@@ -429,25 +529,54 @@ function SidebarFooter({ pathname, onNavigate }: { pathname: string; onNavigate?
       ? { ...item, href: "/settings/automations" }
       : item,
   );
-  if (items.length === 0) return null;
-
+  if (items.length === 0 && !onToggleCollapsed) return null;
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   return (
     <div className="mt-auto flex flex-col gap-0.5 border-t border-sidebar-border px-2 py-2">
       {items.map((item) => {
         const Icon = item.label === "Settings" ? Settings : BookOpen;
         const active = item.label === "Settings" ? pathname.startsWith("/settings") : itemIsActive(pathname, item.href);
         return (
-          <Link key={item.label} href={item.href} prefetch onClick={onNavigate} className={navLinkClass(active)}>
-            <Icon className="size-3.5 shrink-0" aria-hidden />
-            {item.label}
+          <Link
+            key={item.label}
+            href={item.href}
+            prefetch
+            onClick={onNavigate}
+            className={navLinkClass(active, collapsed)}
+            title={collapsed ? item.label : undefined}
+            aria-label={collapsed ? item.label : undefined}
+          >
+            <Icon className="size-4 shrink-0 opacity-80" aria-hidden />
+            {collapsed ? null : item.label}
           </Link>
         );
       })}
+      {onToggleCollapsed ? (
+        <button
+          type="button"
+          onClick={onToggleCollapsed}
+          className={navLinkClass(false, collapsed)}
+          title={collapsed ? "Expand menu" : "Collapse menu"}
+          aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+          aria-expanded={!collapsed}
+        >
+          <ToggleIcon className="size-4 shrink-0 opacity-80" aria-hidden />
+          {collapsed ? null : "Collapse"}
+        </button>
+      ) : null}
     </div>
   );
 }
 
-function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function Nav({
+  pathname,
+  onNavigate,
+  collapsed = false,
+}: {
+  pathname: string;
+  onNavigate?: () => void;
+  collapsed?: boolean;
+}) {
   const { effectiveStaff, returningClientLeads, tasks, jobs, book, user } = useCrm();
   const notificationPrefs = useSavedNotificationPrefs(effectiveStaff?.id);
   const inboxUnread = useMemo(() => {
@@ -479,13 +608,35 @@ function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => vo
     <nav className="flex flex-col gap-4 px-2 py-2">
       {sections.map((section) => (
         <div key={section.id} className="flex flex-col gap-0.5">
-          {section.label ? (
-            <p className="px-2.5 pt-1 pb-1 text-[10px] tracking-[0.14em] text-sidebar-foreground/40 uppercase">
+          {section.label && !collapsed ? (
+            <p className="px-2.5 pt-1 pb-1 text-[11px] tracking-[0.14em] text-sidebar-foreground/40 uppercase">
               {section.label}
             </p>
+          ) : section.label ? (
+            <div className="mx-2 my-1 border-t border-sidebar-border" aria-hidden />
           ) : null}
           {section.items.map((item) => {
             const active = itemIsActive(pathname, item.href);
+            const Icon = NAV_ICONS[item.href];
+            if (collapsed) {
+              const badge = item.href === "/" ? homeBadge : item.href === "/messages" ? inboxUnread : 0;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  prefetch
+                  onClick={onNavigate}
+                  className={navLinkClass(active, true)}
+                  title={badge > 0 ? `${item.label} (${badge})` : item.label}
+                  aria-label={badge > 0 ? `${item.label}, ${badge} new` : item.label}
+                >
+                  {Icon ? <Icon className="size-4 shrink-0" aria-hidden /> : item.label.charAt(0)}
+                  {badge > 0 ? (
+                    <span className="absolute top-1 right-2.5 size-2 rounded-full bg-primary ring-2 ring-sidebar" aria-hidden />
+                  ) : null}
+                </Link>
+              );
+            }
             return (
               <Link
                 key={item.href}
@@ -494,6 +645,7 @@ function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => vo
                 onClick={onNavigate}
                 className={navLinkClass(active)}
               >
+                {Icon ? <Icon className="size-4 shrink-0 opacity-80" aria-hidden /> : null}
                 {item.label}
                 {item.href === "/" && homeBadge > 0 ? (
                   <span className="ml-auto min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-medium text-primary-foreground">
@@ -569,27 +721,26 @@ export function SearchTrigger() {
 
   return (
     <>
+      {/* A visible field on tablet and up, so people know search (and ⌘K) exists; an icon on phones. */}
       <Button
         variant="ghost"
-        size={onSettings ? "sm" : "icon"}
+        size="icon"
         className={cn(
           "text-muted-foreground hover:text-foreground",
-          onSettings &&
-            "h-9 min-w-0 flex-1 justify-start gap-2 rounded-full border border-[#e6e1db] bg-[#f6f5f3] px-3 font-normal hover:bg-[#f3f1ee] sm:max-w-md",
+          "sm:h-9 sm:w-auto sm:max-w-md sm:min-w-0 sm:flex-1 sm:justify-start sm:gap-2 sm:rounded-full sm:border sm:border-input sm:bg-muted/50 sm:px-3 sm:font-normal sm:hover:bg-muted",
+          onSettings && "h-9 w-auto min-w-0 flex-1 justify-start gap-2 rounded-full border border-input bg-muted/50 px-3 font-normal",
         )}
         onClick={() => setOpen(true)}
         aria-label="Search"
         title="Search (⌘K)"
       >
         <Search className="size-4" />
-        {onSettings ? (
-          <>
-            <span className="truncate text-sm">Search jobs, contacts, people</span>
-            <span className="ml-auto hidden rounded-md border bg-white px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
-              ⌘K
-            </span>
-          </>
-        ) : null}
+        <span className={cn("truncate text-sm", onSettings ? "inline" : "hidden sm:inline")}>
+          Search jobs, contacts, people
+        </span>
+        <span className="ml-auto hidden rounded-md border bg-background px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">
+          ⌘K
+        </span>
       </Button>
       {open ? (
       <CommandDialog
@@ -615,7 +766,7 @@ export function SearchTrigger() {
                 >
                   <span className="min-w-0 truncate">{opportunity.name}</span>
                   {opportunity.code ? (
-                    <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                    <span className="ml-auto font-mono text-xs text-muted-foreground">
                       {opportunity.code}
                     </span>
                   ) : null}
@@ -636,7 +787,7 @@ export function SearchTrigger() {
                 >
                   <span className="min-w-0 truncate">{job.name}</span>
                   {job.code ? (
-                    <span className="ml-auto font-mono text-[10px] text-muted-foreground">{job.code}</span>
+                    <span className="ml-auto font-mono text-xs text-muted-foreground">{job.code}</span>
                   ) : null}
                 </CommandItem>
                 );
@@ -666,7 +817,7 @@ export function SearchTrigger() {
                   >
                     <span className="min-w-0 truncate">{task.title}</span>
                     {taskAssignees(task).length ? (
-                      <span className="ml-auto max-w-[45%] truncate text-[10px] text-muted-foreground">
+                      <span className="ml-auto max-w-[45%] truncate text-xs text-muted-foreground">
                         {formatTaskAssignees(task)}
                       </span>
                     ) : null}
@@ -744,7 +895,7 @@ export function SearchTrigger() {
                       {claim.carrier || "Claim"}
                       {claim.claimNumber ? ` · ${claim.claimNumber}` : ""}
                     </span>
-                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{job?.name}</span>
+                    <span className="ml-auto truncate text-xs text-muted-foreground">{job?.name}</span>
                   </CommandItem>
                 );
               })}
@@ -776,7 +927,7 @@ export function SearchTrigger() {
                       {job?.name ?? "Lien file"}
                       {record.ownerName ? ` · ${record.ownerName}` : ""}
                     </span>
-                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{job?.code}</span>
+                    <span className="ml-auto truncate text-xs text-muted-foreground">{job?.code}</span>
                   </CommandItem>
                 );
               })}
@@ -808,7 +959,7 @@ export function SearchTrigger() {
                       {job?.name ?? "Pay at close"}
                       {record.titleCompany ? ` · ${record.titleCompany}` : ""}
                     </span>
-                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{job?.code}</span>
+                    <span className="ml-auto truncate text-xs text-muted-foreground">{job?.code}</span>
                   </CommandItem>
                 );
               })}
@@ -943,7 +1094,7 @@ function ScopeBanners() {
           </Button>
         </div>
       ) : (
-        <p className="border-b px-4 py-1.5 text-[11px] text-muted-foreground">{scopeLabel}</p>
+        <p className="border-b px-4 py-1.5 text-xs text-muted-foreground">{scopeLabel}</p>
       )}
     </div>
   );

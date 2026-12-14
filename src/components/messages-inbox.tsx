@@ -119,6 +119,7 @@ import {
   type InboxTimelineEntry,
 } from "@/lib/inbox-desk";
 import type { Estimate, Job, Opportunity, TextMessage } from "@/lib/types";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 const CLOSED_KEY = "truss.inbox.closed";
 
 function textOf(value: unknown) {
@@ -871,7 +872,7 @@ export function MessagesInbox() {
   const unsend = useCallback(
     async (message: TextMessage) => {
       if (!message.handle || !looksLikePhone(sendTo) || sendingLock.current) return;
-      if (!window.confirm("Unsend this text? It leaves the phone when Apple still allows it.")) return;
+      if (!(await confirmDialog("Unsend this text? It leaves the phone when Apple still allows it."))) return;
       sendingLock.current = true;
       setSending(true);
       try {
@@ -1147,7 +1148,7 @@ export function MessagesInbox() {
               </RecordErrorBoundary>
             )}
           </div>
-          <p className="border-t px-4 py-2 text-[11px] text-muted-foreground">
+          <p className="border-t px-4 py-2 text-xs text-muted-foreground">
             J / K to move · R to reply · N for note · E to close
           </p>
         </aside>
@@ -1210,7 +1211,7 @@ export function MessagesInbox() {
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   {viewerLabel ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ece7f8] py-1 pr-2.5 pl-1 text-xs text-[#5c4d86]">
-                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#ddd4f3] text-[9px] font-semibold">
+                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#ddd4f3] text-[10px] font-semibold">
                         {initials(viewing[0]?.name) || "·"}
                       </span>
                       {viewerLabel} is viewing
@@ -1788,7 +1789,7 @@ function ThreadRow({
       )}
     >
       <Avatar className="mt-0.5">
-        <AvatarFallback className="bg-[#eceae6] text-[11px] text-foreground">
+        <AvatarFallback className="bg-[#eceae6] text-xs text-foreground">
           {initials(row.title) || "#"}
         </AvatarFallback>
       </Avatar>
@@ -1796,10 +1797,10 @@ function ThreadRow({
         <span className="flex items-center gap-1.5">
           <span className={cn("min-w-0 truncate text-sm", row.unread ? "font-semibold" : "font-medium")}>{row.title}</span>
           {row.unread ? <span className="size-1.5 shrink-0 rounded-full bg-rose-500" aria-label="Unread" /> : null}
-          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{formatInboxTime(row.at)}</span>
+          <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatInboxTime(row.at)}</span>
         </span>
         <span className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{row.preview}</span>
-        <span className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+        <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
           {row.code ? <span className="truncate">{row.code}</span> : null}
           {owner ? <span className="truncate">{owner}</span> : null}
         </span>
@@ -1894,14 +1895,14 @@ function SeenBy({
 }) {
   const missing = unseen.slice(0, 3).map((person) => shortStaffName(person.name)).filter(Boolean);
   return (
-    <p className="flex items-center gap-1.5 pt-2 text-[11px] text-muted-foreground">
+    <p className="flex items-center gap-1.5 pt-2 text-xs text-muted-foreground">
       <span>Seen by</span>
       <span className="flex -space-x-1">
         {seen.slice(0, 4).map((person) => (
           <span
             key={person.id}
             title={person.name}
-            className="inline-flex size-5 items-center justify-center rounded-full border border-[#f7f6f4] bg-[#eceae6] text-[9px] font-semibold text-foreground"
+            className="inline-flex size-5 items-center justify-center rounded-full border border-[#f7f6f4] bg-[#eceae6] text-[10px] font-semibold text-foreground"
           >
             {initials(person.name)}
           </span>
@@ -1966,7 +1967,7 @@ function TimelineEntry({
   if (entry.kind === "note") {
     return (
       <div className="rounded-lg border border-[#eadc9a] bg-[#f8f1d8] px-3 py-2.5 text-sm">
-        <p className="text-[11px] text-[#8a7340]">
+        <p className="text-xs text-[#8a7340]">
           {shortStaffName(entry.author) || "Office"} · Internal note · {formatTime(entry.at)} · not visible to customer
         </p>
         <NoteBody body={entry.body} />
@@ -1984,7 +1985,7 @@ function TimelineEntry({
             {entry.message.snippet || entry.message.bodyText}
           </p>
         </div>
-        <p className={cn("mt-1 text-[11px] text-muted-foreground", outbound ? "text-right" : "text-left")}>
+        <p className={cn("mt-1 text-xs text-muted-foreground", outbound ? "text-right" : "text-left")}>
           {[who, "Email", formatTime(entry.at), outbound ? "Delivered" : ""].filter(Boolean).join(" · ")}
         </p>
       </div>
@@ -2018,7 +2019,7 @@ function TextBubble({
     <div className={cn("group max-w-[36rem]", outbound ? "ml-auto" : "mr-auto")}>
       {outbound && automated ? (
         <p className="mb-1 text-right">
-          <span className="rounded-full bg-[#ece8f6] px-1.5 py-0.5 text-[10px] text-[#5c4d86]">Automation</span>
+          <span className="rounded-full bg-[#ece8f6] px-1.5 py-0.5 text-xs text-[#5c4d86]">Automation</span>
         </p>
       ) : null}
       <div
@@ -2032,7 +2033,7 @@ function TextBubble({
           <img src={message.mediaUrl} alt="" className="mb-2 max-h-56 w-full rounded-md object-cover" />
         ) : null}
         {addonNote(message) ? (
-          <p className="mb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{addonNote(message)}</p>
+          <p className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{addonNote(message)}</p>
         ) : null}
         {body ? <MessageBody body={body} unsent={message.status === "unsent"} /> : null}
         {showTracker ? (
@@ -2063,11 +2064,11 @@ function TextBubble({
                 {tap.emoji}
               </button>
             ))}
-            <button type="button" className="rounded px-1 text-[10px] tracking-wide text-muted-foreground uppercase" onClick={() => onReply(message)}>
+            <button type="button" className="rounded px-1 text-[11px] tracking-wide text-muted-foreground uppercase" onClick={() => onReply(message)}>
               Reply
             </button>
             {outbound ? (
-              <button type="button" className="rounded px-1 text-[10px] tracking-wide text-muted-foreground uppercase" onClick={() => onUnsend(message)}>
+              <button type="button" className="rounded px-1 text-[11px] tracking-wide text-muted-foreground uppercase" onClick={() => onUnsend(message)}>
                 Unsend
               </button>
             ) : null}
@@ -2076,7 +2077,7 @@ function TextBubble({
       </div>
       <p
         className={cn(
-          "mt-1 text-[10px]",
+          "mt-1 text-xs",
           outbound ? "text-right" : "text-left",
           tone === "bad" ? "text-destructive" : tone === "ok" && outbound ? "text-emerald-600" : "text-muted-foreground",
         )}
@@ -2115,13 +2116,13 @@ function WebsiteConversation({ messages }: { messages: WebsiteChatThread["messag
           return (
             <div key={message.id || index}>
               {showDay ? (
-                <p className="py-2 text-center text-[10px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                <p className="py-2 text-center text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
                   {day}
                 </p>
               ) : null}
               <div className={cn("max-w-[36rem] rounded-2xl px-3 py-2.5 text-sm", outbound ? "ml-auto bg-rose-50" : "mr-auto border bg-background shadow-sm")}>
                 <p className="whitespace-pre-wrap">{messageText(message.body)}</p>
-                <p className="mt-1 text-[10px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {outbound ? "Reply" : "Visitor"} · {formatTime(message.createdAt)}
                 </p>
               </div>
@@ -2236,7 +2237,7 @@ function JobContext({
 
   return (
     <div className="px-4 py-4">
-      <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+      <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
         {job ? "Job" : "Lead"}
         {job?.code || opportunity?.code ? ` · ${job?.code || opportunity?.code}` : ""}
       </p>
@@ -2244,7 +2245,7 @@ function JobContext({
       {address.line2 ? <p className="mt-0.5 text-sm text-muted-foreground">{address.line2}</p> : null}
       {next ? (
         <div className="mt-4 rounded-xl border border-[#d7eadc] bg-[#e8f4ec] px-3 py-3">
-          <p className="text-[10px] font-semibold tracking-[0.16em] text-[#3d6b4a] uppercase">Next step</p>
+          <p className="text-[11px] font-semibold tracking-[0.16em] text-[#3d6b4a] uppercase">Next step</p>
           <p className="mt-1 text-sm font-medium">{next.title}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">Stage: {next.stage}</p>
           {next.action && next.column && job ? (
@@ -2301,7 +2302,7 @@ function JobContext({
       ) : null}
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div>
-          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Estimate</p>
+          <p className="text-[11px] tracking-wide text-muted-foreground uppercase">Estimate</p>
           {sent ? (
             <Link href={`/estimates/${sent.id}`} className="mt-0.5 block text-sm hover:underline">
               {estimateLabel}
@@ -2311,12 +2312,12 @@ function JobContext({
           )}
         </div>
         <div>
-          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Owner</p>
+          <p className="text-[11px] tracking-wide text-muted-foreground uppercase">Owner</p>
           <p className="mt-0.5 text-sm">{shortStaffName(rep) || "—"}</p>
         </div>
       </div>
       <div className="mt-3">
-        <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Paid</p>
+        <p className="text-[11px] tracking-wide text-muted-foreground uppercase">Paid</p>
         <p className="mt-0.5 text-sm">{inboxMoney(paid)}</p>
       </div>
       {blanks.length > 0 ? (
@@ -2325,7 +2326,7 @@ function JobContext({
         </p>
       ) : null}
       <div className="mt-5 flex items-center justify-between">
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Photos</p>
+        <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Photos</p>
         {job ? (
           <Link href={jobRecordHref(job.id, { tab: "photos" })} className="text-xs text-muted-foreground hover:text-foreground">
             View all
@@ -2339,7 +2340,7 @@ function JobContext({
             return (
               <div
                 key={`empty-photo-${index}`}
-                className="flex aspect-square items-center justify-center rounded-md bg-[#f3f1ee] text-[11px] text-muted-foreground"
+                className="flex aspect-square items-center justify-center rounded-md bg-[#f3f1ee] text-xs text-muted-foreground"
               >
                 Photo
               </div>
@@ -2357,7 +2358,7 @@ function JobContext({
         })}
       </div>
       <div className="mt-5">
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Quick actions</p>
+        <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Quick actions</p>
         <div className="mt-2 flex flex-col gap-2">
           <Button nativeButton={false} variant="outline" className="w-full" render={<Link href="/calendar" />}>
             Book appointment

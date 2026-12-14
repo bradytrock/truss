@@ -282,11 +282,11 @@ function ChecklistRow({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm font-medium">{item.name}</p>
-            <span className={cn("inline-flex h-5 items-center rounded-full border px-2 text-[11px] font-medium", STATUS_CLASS[status])}>
+            <span className={cn("inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium", STATUS_CLASS[status])}>
               {CHECKLIST_STATUS_LABELS[status]}
             </span>
             {item.required ? null : (
-              <span className="text-[11px] text-muted-foreground">Optional</span>
+              <span className="text-xs text-muted-foreground">Optional</span>
             )}
           </div>
           {item.description ? <p className="mt-1 text-sm text-muted-foreground">{item.description}</p> : null}

@@ -70,12 +70,12 @@ export function MarketingCanvas({
       <div className={cn("flex h-full flex-col", compact ? "gap-2 p-3" : "gap-3 p-5")}>
         <div className="flex items-start justify-between gap-2">
           <span
-            className="rounded-sm px-2 py-0.5 text-[10px] font-semibold tracking-[0.14em] text-white uppercase"
+            className="rounded-sm px-2 py-0.5 text-[11px] font-semibold tracking-[0.14em] text-white uppercase"
             style={{ background: "var(--mk-accent)" }}
           >
             {model.badge}
           </span>
-          <span className="max-w-[50%] truncate text-right text-[10px] tracking-wide text-stone-500 uppercase">
+          <span className="max-w-[50%] truncate text-right text-[11px] tracking-wide text-stone-500 uppercase">
             {model.companyName || "Company"}
           </span>
         </div>
@@ -93,7 +93,7 @@ export function MarketingCanvas({
         ) : (
           <div
             className={cn(
-              "flex items-center justify-center rounded-md border border-dashed border-stone-300 bg-stone-100/80 text-[11px] text-stone-500",
+              "flex items-center justify-center rounded-md border border-dashed border-stone-300 bg-stone-100/80 text-xs text-stone-500",
               isStory ? "min-h-0 flex-1" : "aspect-[16/10]",
             )}
           >

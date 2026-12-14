@@ -48,7 +48,7 @@ export default function MarketingAssetsPage() {
                 <div key={color.value}>
                   <div className="h-10 w-16 rounded-md border border-black/10" style={{ background: color.value }} />
                   <p className="mt-1 text-xs font-medium">{color.name}</p>
-                  <p className="font-mono text-[10px] text-[#8a8680]">{color.value}</p>
+                  <p className="font-mono text-xs text-[#8a8680]">{color.value}</p>
                 </div>
               ))}
             </div>
@@ -65,7 +65,7 @@ export default function MarketingAssetsPage() {
               {photos.map((photo) => (
                 <div key={photo.id}>
                   <PhotoWell src={photo.imageUrl} className="h-24" label={photo.caption || "Job photo"} />
-                  <p className="mt-1 truncate text-[11px] text-[#8a8680]">{photo.caption || "Job photo"}</p>
+                  <p className="mt-1 truncate text-xs text-[#8a8680]">{photo.caption || "Job photo"}</p>
                 </div>
               ))}
             </div>

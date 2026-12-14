@@ -246,7 +246,7 @@ export function ContactRecord({ contact }: { contact: Contact }) {
                           <span className="truncate text-sm font-medium">
                             {message.subject.trim() || "(no subject)"}
                           </span>
-                          <span className="shrink-0 text-[10px] text-muted-foreground">
+                          <span className="shrink-0 text-xs text-muted-foreground">
                             {formatInboxTime(message.receivedAt)}
                           </span>
                         </span>

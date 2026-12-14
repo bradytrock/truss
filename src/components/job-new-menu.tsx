@@ -6,11 +6,13 @@ import {
   ChevronDown,
   FileText,
   FilePlus,
+  Gavel,
   Landmark,
   Phone,
   Plus,
   ReceiptText,
   Send,
+  ShieldCheck,
   Stamp,
   Truck,
   type LucideIcon,
@@ -50,7 +52,7 @@ const copyClass =
   "mt-0.5 block text-xs leading-4 text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
 
 const shortcutClass =
-  "ml-2 inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-popover font-sans text-[11px] font-medium text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
+  "ml-2 inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-popover font-sans text-xs font-medium text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
 
 export function JobNewMenu({
   pending = false,
@@ -71,6 +73,8 @@ export function JobNewMenu({
   onPayAtClose,
   onRequestPermit,
   onCloseout,
+  onInsurance,
+  onLien,
   closeoutReturned = false,
   closeoutBusy = false,
 }: {
@@ -92,6 +96,10 @@ export function JobNewMenu({
   onExpense: () => void;
   onPayAtClose?: () => void;
   onRequestPermit?: () => void;
+  /** Present only when this viewer can start an insurance claim and the job has none yet. */
+  onInsurance?: () => void;
+  /** Present only when this viewer can open a lien file and the job has none yet. */
+  onLien?: () => void;
   /** Present only when this viewer can send the job for closeout. */
   onCloseout?: () => void;
   closeoutReturned?: boolean;
@@ -198,11 +206,32 @@ export function JobNewMenu({
     });
   }
 
+  const track: NewMenuAction[] = [];
+  if (onInsurance) {
+    track.push({
+      id: "insurance",
+      title: "Insurance claim",
+      detail: "Carrier, deductible, RCV/ACV and supplements",
+      icon: ShieldCheck,
+      onSelect: onInsurance,
+    });
+  }
+  if (onLien) {
+    track.push({
+      id: "lien",
+      title: "Lien file",
+      detail: "Furnished dates, deadlines and waivers",
+      icon: Gavel,
+      onSelect: onLien,
+    });
+  }
+
   const groups = [
     sales.length ? { id: "sales", label: "Sales & billing", items: sales } : null,
     material ? { id: "materials", label: "Materials", items: [material] } : null,
     { id: "log", label: "Log on this job", items: log },
     field.length ? { id: "field", label: fieldSectionLabel(field), items: field } : null,
+    track.length ? { id: "track", label: "Track on this job", items: track } : null,
   ].filter((group) => group != null);
 
   const shortcuts = new Map<string, () => void>();

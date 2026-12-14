@@ -494,7 +494,7 @@ export function ProposalSignature({
       <PaperPageTitle>AUTHORIZATION</PaperPageTitle>
       {total ? (
         <div className="flex items-center justify-between gap-4 rounded-md bg-[#f5f5f5] px-3.5 py-3">
-          <p className="text-[10px] font-semibold tracking-[0.14em] text-[#6e6e6e] uppercase">Contract total</p>
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-[#6e6e6e] uppercase">Contract total</p>
           <p className="text-lg font-semibold tabular-nums">{total}</p>
         </div>
       ) : null}
@@ -554,15 +554,15 @@ function SignatureLineCell({
       )}
       <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] items-start gap-4">
         <div className="border-t border-[#d0d0d0] pt-1">
-          <p className="text-[11px] text-[#6e6e6e]">
+          <p className="text-xs text-[#6e6e6e]">
             {line.caption}
             {signed ? ` · ${formatDate(line.signedAt)}` : ""}
           </p>
           <p className="mt-1 text-sm font-semibold">{line.name}</p>
-          {detail ? <p className="text-[11px] text-[#6e6e6e]">{detail}</p> : null}
+          {detail ? <p className="text-xs text-[#6e6e6e]">{detail}</p> : null}
         </div>
         <div className="border-t border-[#d0d0d0] pt-1">
-          <p className="text-[11px] text-[#6e6e6e]">Date</p>
+          <p className="text-xs text-[#6e6e6e]">Date</p>
         </div>
       </div>
     </div>

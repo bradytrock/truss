@@ -251,7 +251,7 @@ function InterviewBody({
           <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-border">
             <div className="h-full bg-primary transition-[width]" style={{ width: `${progress.total ? Math.round((progress.answered / progress.total) * 100) : 0}%` }} />
           </div>
-          <p className="mt-1 text-right text-[11px] text-muted-foreground">
+          <p className="mt-1 text-right text-xs text-muted-foreground">
             {progress.answered} of {progress.total} answered · {progress.requiredMissing.length} required open
           </p>
           <nav className="-mb-px mt-1 flex gap-1 overflow-x-auto" aria-label="Sections">
@@ -507,9 +507,9 @@ function LiveReview({
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Live property review</p>
         {property && isSamplePropertyRecord(property) ? (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Sample data</span>
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">Sample data</span>
         ) : report?.flags.some((flag) => flag.code === "records_not_configured") ? (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Not configured</span>
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Not configured</span>
         ) : null}
       </div>
       {report ? (
@@ -523,7 +523,7 @@ function LiveReview({
             <Row label="Due at closing" value={formatCurrencyFull(report.waterfall.payAtCloseAmount)} />
             <Row label="Coverage" value={coverageLabel(report.waterfall.coverageRatio)} />
           </dl>
-          <p className="text-[11px] text-muted-foreground">Updates when you run it again{report.generatedAt ? ` · last ${formatTime(report.generatedAt)}` : ""}.</p>
+          <p className="text-xs text-muted-foreground">Updates when you run it again{report.generatedAt ? ` · last ${formatTime(report.generatedAt)}` : ""}.</p>
           <Button type="button" size="sm" variant="outline" className="w-full bg-card" disabled={reviewing} onClick={onRun}>
             <RefreshCw data-icon="inline-start" className={reviewing ? "animate-spin" : undefined} />
             {reviewing ? "Reviewing…" : "Run again"}
@@ -630,7 +630,7 @@ function OpenAnswers({
             {group.questions.map((question) => (
               <li key={question.id} className="flex items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 truncate">{question.prompt}</span>
-                {!homeownerCanAnswer(question) ? <span className="shrink-0 text-[10px] text-muted-foreground">PM only</span> : null}
+                {!homeownerCanAnswer(question) ? <span className="shrink-0 text-xs text-muted-foreground">PM only</span> : null}
                 <button type="button" onClick={() => onJump(group.index)} className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline">
                   Answer
                 </button>
@@ -702,7 +702,7 @@ function ReviewBody({
                     <li key={flag.code} className="flex items-start gap-2">
                       <span
                         className={cn(
-                          "mt-0.5 shrink-0 rounded-[4px] px-1.5 py-px text-[10px] font-semibold uppercase",
+                          "mt-0.5 shrink-0 rounded-[4px] px-1.5 py-px text-[11px] font-semibold uppercase",
                           flag.severity === "high" ? "bg-rose-600 text-white" : "bg-amber-200 text-amber-900",
                         )}
                       >

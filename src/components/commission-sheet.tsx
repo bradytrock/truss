@@ -43,7 +43,7 @@ function ratio(value: number | null) {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">{label}</p>
+      <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">{label}</p>
       <p className="truncate text-sm">{value || "—"}</p>
     </div>
   );
@@ -120,7 +120,7 @@ export function CommissionSheetView({
               Income
             </caption>
             <thead>
-              <tr className="text-left text-[10px] tracking-wide text-muted-foreground uppercase">
+              <tr className="text-left text-[11px] tracking-wide text-muted-foreground uppercase">
                 <th className="px-3 py-1.5 font-medium">Payment</th>
                 <th className="px-3 py-1.5 font-medium">Amount</th>
                 <th className="px-3 py-1.5 font-medium">Pay method</th>
@@ -176,7 +176,7 @@ export function CommissionSheetView({
               Scope
             </caption>
             <thead>
-              <tr className="text-right text-[10px] tracking-wide text-muted-foreground uppercase">
+              <tr className="text-right text-[11px] tracking-wide text-muted-foreground uppercase">
                 <th className="px-3 py-1.5 text-left font-medium" />
                 <th className="px-3 py-1.5 font-medium">ISOW</th>
                 <th className="px-3 py-1.5 font-medium">TSOW</th>
@@ -205,27 +205,27 @@ export function CommissionSheetView({
           </table>
           <dl className="grid grid-cols-2 gap-2 border-t px-3 py-3 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Carrier</dt>
+              <dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Carrier</dt>
               <dd>{sheet.carrier || "—"}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">O&P</dt>
+              <dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">O&P</dt>
               <dd className="tabular-nums">{money(sheet.overheadProfit)}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">RCV</dt>
+              <dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">RCV</dt>
               <dd className="tabular-nums">{money(sheet.rcv)}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Est. profit</dt>
+              <dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Est. profit</dt>
               <dd className="tabular-nums">{sheet.estProfit == null ? "—" : money(sheet.estProfit)}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Actual profit</dt>
+              <dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Actual profit</dt>
               <dd className="tabular-nums">{money(sheet.actualProfit)}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">ZSOW due</dt>
+              <dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">ZSOW due</dt>
               <dd className="tabular-nums">{money(sheet.due)}</dd>
             </div>
           </dl>
@@ -299,7 +299,7 @@ export function CommissionSheetView({
               Commission
             </caption>
             <thead>
-              <tr className="text-right text-[10px] tracking-wide text-muted-foreground uppercase">
+              <tr className="text-right text-[11px] tracking-wide text-muted-foreground uppercase">
                 <th className="px-2 py-1.5 text-left font-medium">Split</th>
                 <th className="px-2 py-1.5 font-medium">%</th>
                 <th className="px-2 py-1.5 font-medium">Comm $</th>
@@ -485,7 +485,7 @@ export function CommissionSheetView({
         </div>
         <table className="w-full min-w-[40rem] text-sm">
           <thead>
-            <tr className="text-left text-[10px] tracking-wide text-muted-foreground uppercase">
+            <tr className="text-left text-[11px] tracking-wide text-muted-foreground uppercase">
               <th className="px-3 py-1.5 font-medium">Vendor</th>
               <th className="px-3 py-1.5 text-right font-medium">CRM</th>
               <th className="px-3 py-1.5 text-right font-medium">QuickBooks</th>

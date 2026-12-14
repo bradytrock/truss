@@ -31,7 +31,7 @@ export function CommandMapLegend({
     <div className={cn("w-[9.5rem] rounded-xl bg-white/95 p-3 text-[#181818] shadow-[0_8px_24px_rgba(0,0,0,0.12)]", className)}>
       {showHail ? (
         <div>
-          <p className="text-[10px] font-semibold tracking-[0.14em] text-[#706e6b]">HAIL SIZE</p>
+          <p className="text-xs font-semibold tracking-[0.14em] text-[#706e6b]">HAIL SIZE</p>
           <ul className="mt-2 space-y-1">
             {HAIL_BINS.map((bin, index) => {
               const label = formatHailInches(bin.inches);
@@ -48,12 +48,12 @@ export function CommandMapLegend({
       ) : null}
       {showRadar ? (
         <div className={showHail ? "mt-3" : ""}>
-          <p className="text-[10px] font-semibold tracking-[0.14em] text-[#706e6b]">RADAR DBZ</p>
+          <p className="text-xs font-semibold tracking-[0.14em] text-[#706e6b]">RADAR DBZ</p>
           <div
             className="mt-2 h-2 w-full rounded-full"
             style={{ background: `linear-gradient(90deg, ${DBZ_STOPS.map((stop) => stop.color).join(", ")})` }}
           />
-          <div className="mt-1 flex justify-between text-[10px] text-[#706e6b]">
+          <div className="mt-1 flex justify-between text-xs text-[#706e6b]">
             <span>10</span>
             <span>40</span>
             <span>70</span>
@@ -106,7 +106,7 @@ export function CommandMapTimeline({
         >
           {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5 fill-current" />}
         </button>
-        <span className="w-12 shrink-0 text-[11px] text-white/55">-{oldest} min</span>
+        <span className="w-12 shrink-0 text-xs text-white/55">-{oldest} min</span>
         <label className="relative h-4 min-w-0 flex-1">
           <span className="sr-only">Radar time</span>
           <span className="absolute top-1/2 right-0 left-0 h-1 -translate-y-1/2 rounded-full bg-white/20" />
@@ -129,10 +129,10 @@ export function CommandMapTimeline({
             className="absolute inset-0 cursor-pointer opacity-0"
           />
         </label>
-        <span className="w-11 shrink-0 text-right text-[11px] whitespace-nowrap text-white/80">{index === frames.length - 1 ? "Now" : frame ? `-${frame.minutesAgo}m` : "Now"}</span>
+        <span className="w-11 shrink-0 text-right text-xs whitespace-nowrap text-white/80">{index === frames.length - 1 ? "Now" : frame ? `-${frame.minutesAgo}m` : "Now"}</span>
         <span className="shrink-0 border-l border-white/15 pl-3 text-sm font-medium tabular-nums">{frameClock(frame?.minutesAgo ?? 0)}</span>
       </div>
-      <p className="mt-1.5 text-center text-[11px] text-[#3f3f46]">10-min scans · {radarSite}</p>
+      <p className="mt-1.5 text-center text-xs text-[#3f3f46]">10-min scans · {radarSite}</p>
     </div>
   );
 }

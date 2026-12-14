@@ -62,6 +62,7 @@ import {
   type PriceList,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type KindFilter = CatalogKind | "all";
 
@@ -125,7 +126,7 @@ export function PriceBookPanel() {
   }, [kind, query, selectedItems]);
 
   async function remove(item: CatalogItem) {
-    if (!window.confirm(`Remove ${item.name} from this price list? Estimates that already used it keep their prices.`)) {
+    if (!(await confirmDialog(`Remove ${item.name} from this price list? Estimates that already used it keep their prices.`))) {
       return;
     }
     setRemovingId(item.id);
@@ -205,11 +206,11 @@ export function PriceBookPanel() {
     if (!selected) return;
     const supplier = selected.vendor.trim();
     if (
-      !window.confirm(
+      !(await confirmDialog(
         supplier
           ? `Outdate ${selected.name}? ${supplier} orders will use their current list. This list stays here so you can look up old prices.`
           : `Outdate ${selected.name}? Estimators will use the current company list. This list stays here so you can look up old prices.`,
-      )
+      ))
     ) {
       return;
     }
@@ -640,7 +641,7 @@ export function PriceBookPanel() {
                     <TableCell className="text-right tabular-nums">
                       {formatMarginPercent(effectiveCatalogMargin(item.marginPercent, minMargin))}
                       {minMargin > item.marginPercent ? (
-                        <span className="block text-[11px] font-normal text-muted-foreground">min</span>
+                        <span className="block text-xs font-normal text-muted-foreground">min</span>
                       ) : null}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">

@@ -10,6 +10,7 @@ import { usePathname } from "next/navigation";
 import { useSyncExternalStore, type ReactNode } from "react";
 
 const Toaster = dynamic(() => import("@/components/ui/sonner").then((mod) => mod.Toaster));
+const ConfirmHost = dynamic(() => import("@/components/ui/confirm-dialog").then((mod) => mod.ConfirmHost));
 const TooltipProvider = dynamic(() =>
   import("@/components/ui/tooltip").then((mod) => mod.TooltipProvider),
 );
@@ -37,6 +38,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <div className="flex min-h-dvh flex-1 flex-col">
         <Shell>{children}</Shell>
         {clientReady ? <Toaster /> : null}
+        {clientReady ? <ConfirmHost /> : null}
       </div>
     </ThemeProvider>
   );

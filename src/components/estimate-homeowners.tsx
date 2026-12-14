@@ -190,7 +190,7 @@ function HomeownerRow({ person, primary }: { person: Contact; primary: boolean }
   return (
     <li className="flex min-w-0 items-start gap-2.5">
       <span
-        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-foreground"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
         aria-hidden
       >
         {initials(person.name)}
@@ -198,7 +198,7 @@ function HomeownerRow({ person, primary }: { person: Contact; primary: boolean }
       <span className="min-w-0">
         <p className="truncate text-sm font-medium">
           {person.name}
-          <span className="ml-1.5 text-[10px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+          <span className="ml-1.5 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
             {primary ? "Primary" : "Co-owner"}
           </span>
         </p>

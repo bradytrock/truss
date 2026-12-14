@@ -87,7 +87,7 @@ export default function MarketingPartnersPage() {
             <p className="p-6 text-sm text-[#6f6a64]">No partners in this view. Mark a contact as a referral partner, or put Realtor on their title.</p>
           ) : (
             <table className="w-full text-left text-sm">
-              <thead className="text-[10px] tracking-[0.12em] text-[#8a8680] uppercase">
+              <thead className="text-[11px] tracking-[0.12em] text-[#8a8680] uppercase">
                 <tr>
                   <th className="px-4 py-2 font-medium">Partner</th>
                   <th className="px-4 py-2 font-medium">Type</th>

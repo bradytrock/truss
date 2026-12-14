@@ -71,15 +71,15 @@ export function MarketingShell({ children }: { children: ReactNode }) {
             <TheRoofingCrmMark className="size-4 text-primary" />
           </span>
           <span className="min-w-0">
-            <span className="block text-[11px] text-white/50">TheRoofingCRM</span>
+            <span className="block text-xs text-white/50">TheRoofingCRM</span>
             <span className="font-heading block text-[1.35rem] leading-none font-medium tracking-tight">Marketing</span>
-            <span className="mt-1 block truncate text-[11px] text-white/45">{crm.company.name}</span>
+            <span className="mt-1 block truncate text-xs text-white/45">{crm.company.name}</span>
           </span>
         </Link>
         <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-4">
           <NavLink href="/marketing" label="Overview" icon={LayoutGrid} pathname={pathname} />
           <div>
-            <p className="px-2 pb-1.5 text-[10px] tracking-[0.16em] text-white/35 uppercase">Outreach</p>
+            <p className="px-2 pb-1.5 text-[11px] tracking-[0.16em] text-white/35 uppercase">Outreach</p>
             <button
               type="button"
               onClick={() => setEmailOpen((open) => !open)}
@@ -115,12 +115,12 @@ export function MarketingShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div>
-            <p className="px-2 pb-1.5 text-[10px] tracking-[0.16em] text-white/35 uppercase">Relationships</p>
+            <p className="px-2 pb-1.5 text-[11px] tracking-[0.16em] text-white/35 uppercase">Relationships</p>
             <NavLink href="/marketing/partners" label="Partners" icon={Users} pathname={pathname} />
             <NavLink href="/marketing/reviews" label="Reviews" icon={Star} pathname={pathname} />
           </div>
           <div>
-            <p className="px-2 pb-1.5 text-[10px] tracking-[0.16em] text-white/35 uppercase">Library</p>
+            <p className="px-2 pb-1.5 text-[11px] tracking-[0.16em] text-white/35 uppercase">Library</p>
             <NavLink href="/marketing/templates" label="Templates" icon={Megaphone} pathname={pathname} />
             <NavLink href="/marketing/assets" label="Assets" icon={ImageIcon} pathname={pathname} />
           </div>

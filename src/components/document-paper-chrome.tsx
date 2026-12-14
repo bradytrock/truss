@@ -69,7 +69,7 @@ export function PaperCoverHeader({
             </p>
           ) : null}
           {lines.license ? (
-            <p className="text-[11px]" style={{ color: PAPER_MUTED_HEX }}>
+            <p className="text-xs" style={{ color: PAPER_MUTED_HEX }}>
               {lines.license}
             </p>
           ) : null}
@@ -103,7 +103,7 @@ export function PaperMetaRow({ items }: { items: PaperMetaItem[] }) {
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {items.map((item) => (
         <div key={item.label}>
-          <p className="text-[10px] font-semibold tracking-[0.14em] uppercase" style={{ color: PAPER_MUTED_HEX }}>
+          <p className="text-[11px] font-semibold tracking-[0.14em] uppercase" style={{ color: PAPER_MUTED_HEX }}>
             {item.label}
           </p>
           <p className="mt-0.5 text-sm font-semibold">{item.value}</p>
@@ -127,7 +127,7 @@ export function PaperPartyCards({
         <div key={card.label} className="overflow-hidden rounded-md border border-[#d6d6d6] bg-white">
           <div className="h-[3px]" style={{ background: PAPER_RED_HEX }} />
           <div className="px-3.5 py-3">
-            <p className="text-[10px] font-semibold tracking-[0.14em] uppercase" style={{ color: PAPER_MUTED_HEX }}>
+            <p className="text-[11px] font-semibold tracking-[0.14em] uppercase" style={{ color: PAPER_MUTED_HEX }}>
               {card.label}
             </p>
             <div className="mt-2">
@@ -145,7 +145,7 @@ export function PaperPartyCards({
                   {person.rows.map((row) => (
                     <p key={`${row.label}-${row.value}`} className="text-xs leading-5">
                       <span
-                        className="mr-2 text-[10px] font-semibold tracking-[0.12em] uppercase"
+                        className="mr-2 text-[11px] font-semibold tracking-[0.12em] uppercase"
                         style={{ color: PAPER_MUTED_HEX }}
                       >
                         {row.label}
@@ -177,7 +177,7 @@ export function PaperTableHead({ hidePrices }: { hidePrices?: boolean }) {
     <div className="@container">
       <div
         className={cn(
-          "hidden gap-2 rounded-sm py-1.5 text-[10px] font-semibold tracking-[0.14em] uppercase @lg:grid",
+          "hidden gap-2 rounded-sm py-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase @lg:grid",
           paperTableColumns(hidePrices),
         )}
         style={{ color: PAPER_MUTED_HEX, background: PAPER_CARD_HEX }}
@@ -262,7 +262,7 @@ function PaperMobileFacts({
   return (
     <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm @lg:hidden">
       <p className="min-w-0" style={{ color: PAPER_MUTED_HEX }}>
-        <span className="text-[10px] font-semibold tracking-[0.14em] uppercase">Qty</span>{" "}
+        <span className="text-[11px] font-semibold tracking-[0.14em] uppercase">Qty</span>{" "}
         <span className="tabular-nums" style={{ color: PAPER_INK_HEX }}>
           {qty}
           {unitLabel ? ` ${unitLabel}` : ""}
@@ -329,7 +329,7 @@ export function PaperPageTitle({ children }: { children: ReactNode }) {
 
 export function PaperFooter({ company }: { company: CompanySettings }) {
   return (
-    <p className="border-t pt-3 text-[11px]" style={{ color: PAPER_MUTED_HEX }}>
+    <p className="border-t pt-3 text-xs" style={{ color: PAPER_MUTED_HEX }}>
       {paperFooterLeft(company)}
     </p>
   );

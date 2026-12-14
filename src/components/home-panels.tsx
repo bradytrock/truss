@@ -90,7 +90,7 @@ export function HomeKpiTile({
       <p className="mt-4 text-[2rem] leading-none font-semibold tabular-nums text-[#0f172a]">
         {value}
       </p>
-      <p className="mt-3 text-[11px] text-[#706e6b]">{hint}</p>
+      <p className="mt-3 text-xs text-[#706e6b]">{hint}</p>
     </div>
   );
 }
@@ -114,7 +114,7 @@ function ChartTip({
         className,
       )}
     >
-      <p className="text-[11px] text-[#706e6b]">{title}</p>
+      <p className="text-xs text-[#706e6b]">{title}</p>
       <p className="text-sm font-semibold tabular-nums text-[#0f172a]">{value}</p>
     </div>
   );
@@ -509,7 +509,7 @@ export function PipelinePath({
               : "border-black/6 bg-[#f8fafc] text-[#181818]",
           )}
         >
-          <span className="text-[10px] font-semibold tracking-wide text-[#706e6b] uppercase">
+          <span className="text-[11px] font-semibold tracking-wide text-[#706e6b] uppercase">
             {stage.label}
           </span>
           <span className="mt-1.5 block text-base font-semibold tabular-nums">{stage.value}</span>

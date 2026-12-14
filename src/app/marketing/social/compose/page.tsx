@@ -247,7 +247,7 @@ function Compose() {
 function SuiteChecks({ checks }: { checks: Array<{ ok: boolean; label: string }> }) {
   return (
     <div className="mx-auto mt-4 max-w-md rounded-xl bg-white p-4 text-sm shadow-sm">
-      <p className="text-[10px] tracking-[0.14em] text-[#8a8680] uppercase">Cassio checked this graphic</p>
+      <p className="text-[11px] tracking-[0.14em] text-[#8a8680] uppercase">Cassio checked this graphic</p>
       <ul className="mt-2 space-y-1">
         {checks.map((check) => (
           <li key={check.label} className={check.ok ? "text-emerald-800" : "text-amber-800"}>

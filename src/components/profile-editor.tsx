@@ -835,7 +835,7 @@ function DetailsTab({
   return (
     <div className="grid gap-4">
       <div>
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-neutral-500">DETAILS</p>
+        <p className="text-xs font-semibold tracking-[0.14em] text-neutral-500">DETAILS</p>
         <p className="mt-1 text-sm text-neutral-600">
           Name, title, and phone print on estimates and invoices for jobs they own.
         </p>
@@ -1008,7 +1008,7 @@ function CardTab({
   return (
     <div className="grid gap-5">
       <div>
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-neutral-500">DIGITAL CARD</p>
+        <p className="text-xs font-semibold tracking-[0.14em] text-neutral-500">DIGITAL CARD</p>
         <p className="mt-1 text-sm text-neutral-600">What homeowners see when they tap the NFC card or scan the QR code.</p>
       </div>
       <PhotoRow
@@ -1209,7 +1209,7 @@ function GoalTab({
   return (
     <div className="grid gap-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-neutral-500">SALES GOAL</p>
+        <p className="text-xs font-semibold tracking-[0.14em] text-neutral-500">SALES GOAL</p>
         <span
           className={cn(
             "rounded-full px-2.5 py-0.5 text-xs font-medium",
@@ -1300,7 +1300,7 @@ function SignatureTab({
   return (
     <div className="grid gap-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-neutral-500">EMAIL SIGNATURE</p>
+        <p className="text-xs font-semibold tracking-[0.14em] text-neutral-500">EMAIL SIGNATURE</p>
         <div className="flex rounded-lg bg-[#f3f1ee] p-0.5">
           <button
             type="button"
@@ -1412,7 +1412,7 @@ function ChatTab({
   return (
     <div className="grid gap-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-neutral-500">WEBSITE CHAT</p>
+        <p className="text-xs font-semibold tracking-[0.14em] text-neutral-500">WEBSITE CHAT</p>
         <span
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",

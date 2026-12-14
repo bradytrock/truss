@@ -21,6 +21,7 @@ import {
   groupJobChecklist,
   type JobChecklistItem,
 } from "@/lib/photo-checklist";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export function useJobPhotoChecklist(jobId: string, trades: readonly string[], photos: readonly { id: string }[]) {
   const crm = useCrm();
@@ -143,8 +144,8 @@ export function JobPhotoChecklist({
       onSync={(templateId) =>
         run(templateId, () => applyChecklistTemplate({ companyId: checklist.companyId, jobId, templateId }), "New photos added.")
       }
-      onRemove={(templateId, label) => {
-        if (!window.confirm(`Remove the ${label} checklist from this job? You can apply it again later.`)) return;
+      onRemove={async (templateId, label) => {
+        if (!(await confirmDialog(`Remove the ${label} checklist from this job? You can apply it again later.`))) return;
         return run(templateId, () => dismissChecklistTemplate(jobId, templateId), "Checklist removed.");
       }}
       onUpload={async (item, file) => {

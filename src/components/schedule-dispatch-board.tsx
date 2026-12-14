@@ -100,7 +100,7 @@ function EventChip({
         <GripVertical className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-[#181818]">{event.title}</p>
-          <p className="truncate text-[11px] text-muted-foreground">
+          <p className="truncate text-xs text-muted-foreground">
             {formatTime(event.startsAt)}–{formatTime(event.endsAt)}
             {event.assignee ? ` · ${event.assignee}` : ""}
           </p>
@@ -141,7 +141,7 @@ function DropCell({
         overloaded && "bg-amber-50/70",
       )}
     >
-      <div className="flex items-center justify-between px-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+      <div className="flex items-center justify-between px-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
         <span>
           {hours}/{capacity}h
         </span>
@@ -306,7 +306,7 @@ export function ScheduleDispatchBoard({
               {days.map((day) => (
                 <div
                   key={localYmd(day)}
-                  className="bg-[#f3f3f3] px-2 py-2 text-center text-[11px] font-semibold text-[#181818]"
+                  className="bg-[#f3f3f3] px-2 py-2 text-center text-xs font-semibold text-[#181818]"
                 >
                   <div>{day.toLocaleDateString("en-US", { weekday: "short" })}</div>
                   <div className="font-normal text-muted-foreground">{formatDate(localYmd(day))}</div>

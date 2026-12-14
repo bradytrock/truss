@@ -132,7 +132,7 @@ export function RecordCode({
 }) {
   if (!code) return null;
   return (
-    <span className={cn("font-mono text-[11px] font-medium tracking-wide text-muted-foreground", className)}>
+    <span className={cn("font-mono text-xs font-medium tracking-wide text-muted-foreground", className)}>
       {code}
     </span>
   );

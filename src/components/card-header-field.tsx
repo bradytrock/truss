@@ -60,11 +60,11 @@ export function CardHeaderImageField({ member }: { member: StaffMember }) {
             </div>
           )}
           {own ? (
-            <span className="absolute top-2 left-2 rounded-full bg-neutral-950/80 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase">
+            <span className="absolute top-2 left-2 rounded-full bg-neutral-950/80 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white uppercase">
               This card
             </span>
           ) : company ? (
-            <span className="absolute top-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-neutral-700 uppercase">
+            <span className="absolute top-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-neutral-700 uppercase">
               Company
             </span>
           ) : null}

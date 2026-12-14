@@ -66,7 +66,7 @@ function TemplateCard({ template, company }: { template: MarketingTemplate; comp
     <article className="flex flex-col rounded-xl border border-[#e7e4df] bg-white p-3">
       <div className="mb-2 flex items-center justify-between">
         <ToneBadge tone={template.channel === "partner" ? "green" : "red"}>{template.badge}</ToneBadge>
-        <span className="text-[10px] text-[#8a8680]">{template.printReady ? "Print" : "Screen"}</span>
+        <span className="text-xs text-[#8a8680]">{template.printReady ? "Print" : "Screen"}</span>
       </div>
       <PhotoWell className="h-28" />
       <p className="font-heading mt-3 flex-1 text-[1.05rem] leading-snug font-medium">{template.headline}</p>

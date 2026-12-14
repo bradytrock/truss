@@ -269,7 +269,7 @@ function QueueGroup({
     if (!empty) return null;
     return (
       <div className="border-b py-2">
-        <p className="px-3 pb-1 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+        <p className="px-3 pb-1 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
           {title}
         </p>
         <p className="px-3 pb-2 text-xs text-muted-foreground">{empty}</p>
@@ -278,7 +278,7 @@ function QueueGroup({
   }
   return (
     <div className="border-b py-2">
-      <p className="px-3 pb-1 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+      <p className="px-3 pb-1 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
         {title}
       </p>
       <ul>
@@ -301,7 +301,7 @@ function QueueGroup({
                   </span>
                 </span>
                 <span className="flex w-full items-center justify-between gap-2">
-                  <span className="truncate text-[11px] text-muted-foreground">
+                  <span className="truncate text-xs text-muted-foreground">
                     {item.kind === "invoice"
                       ? `Invoice · ${formatDate(item.invoice.issuedAt)}`
                       : item.kind === "expense"

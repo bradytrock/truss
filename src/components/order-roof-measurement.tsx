@@ -338,7 +338,7 @@ export function OrderRoofMeasurement({ jobId }: { jobId: string }) {
                   </span>
                 </span>
               </div>
-              <div className="pointer-events-none absolute right-3 bottom-3 z-[500] rounded-full bg-neutral-950/80 px-3 py-1.5 text-[11px] text-white/90">
+              <div className="pointer-events-none absolute right-3 bottom-3 z-[500] rounded-full bg-neutral-950/80 px-3 py-1.5 text-xs text-white/90">
                 Imagery {monthYear()} · Zoom {Math.round(zoom)}
               </div>
               <OrderRoofMeasureMap

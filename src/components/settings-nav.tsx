@@ -293,7 +293,7 @@ export function SettingsNav({ variant }: { variant: "bar" | "rail" }) {
       <div className="mt-4 space-y-4">
         {groups.map((group) => (
           <div key={group.id}>
-            <p className="px-2.5 pb-1 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+            <p className="px-2.5 pb-1 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
               {group.label}
             </p>
             <ul className="space-y-0.5">

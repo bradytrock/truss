@@ -251,7 +251,7 @@ function StormList({
   }
   return (
     <div>
-      {note ? <p className="px-1 pb-2 text-[11px] text-[#706e6b]">{note}</p> : null}
+      {note ? <p className="px-1 pb-2 text-xs text-[#706e6b]">{note}</p> : null}
       <ul className="divide-y divide-[#f0f0f0]">
         {storms.map((storm) => (
           <li key={storm.id} className={cn("flex items-center gap-2 py-2", storm.hidden && "opacity-45")}>
@@ -268,7 +268,7 @@ function StormList({
               type="button"
               aria-pressed={!storm.hidden}
               onClick={() => onToggle(storm.id)}
-              className="shrink-0 rounded-full border border-[#e6e6e6] px-2 py-1 text-[11px]"
+              className="shrink-0 rounded-full border border-[#e6e6e6] px-2 py-1 text-xs"
             >
               {storm.hidden ? "Show" : "Hide"}
             </button>

@@ -364,7 +364,7 @@ function CloseoutReview({ closeout }: { closeout: CommissionCloseout }) {
             warn={sheet.profitDifference != null && sheet.profitDifference < 0}
           />
         </div>
-        <div className="mt-5 flex h-9 overflow-hidden rounded-lg text-[11px] font-semibold">
+        <div className="mt-5 flex h-9 overflow-hidden rounded-lg text-xs font-semibold">
           {segments.map((segment) =>
             segment.pct < 0.02 ? null : (
               <div
@@ -397,7 +397,7 @@ function CloseoutReview({ closeout }: { closeout: CommissionCloseout }) {
                     {forecasted ? (
                       <span className="text-[#8a847c]"> · {shortAccount(expense.account)}</span>
                     ) : (
-                      <span className="ml-2 rounded-full bg-[#f8e4cf] px-2 py-0.5 text-[11px] font-medium text-[#c47a32]">
+                      <span className="ml-2 rounded-full bg-[#f8e4cf] px-2 py-0.5 text-xs font-medium text-[#c47a32]">
                         not forecast
                       </span>
                     )}

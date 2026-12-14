@@ -263,7 +263,7 @@ export function HomeWidget({
           meta={
             <span className="inline-flex items-center gap-1.5">
               {data.activity.counts.all}
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#f2fcf4] px-1.5 py-px text-[11px] font-medium text-[#3f613a]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#f2fcf4] px-1.5 py-px text-xs font-medium text-[#3f613a]">
                 <span className="size-1.5 rounded-full bg-[#649d56]" />
                 live
               </span>
@@ -372,7 +372,7 @@ function ThisWeekWidget({ data, size, menu }: { data: HomeWidgetData; size: Home
               )}
             >
               {day.label}
-              {day.today ? <span className="text-[9px] font-bold tracking-[0.12em] text-primary/80">TODAY</span> : null}
+              {day.today ? <span className="text-[11px] font-bold tracking-[0.12em] text-primary/80">TODAY</span> : null}
             </p>
             <div className={cn("flex min-w-0 flex-1 flex-col gap-1.5", stacked ? "" : "mt-2")}>
               {day.chips.length === 0 ? (
@@ -682,7 +682,7 @@ function ProposalsToChaseWidget({ data, size, menu }: { data: HomeWidgetData; si
                 <Link href={row.href} className="flex items-center gap-2 text-[14px] font-semibold text-foreground hover:underline">
                   <span className="truncate">{row.title}</span>
                   {row.hot ? (
-                    <span className="shrink-0 rounded bg-[#fde8e6] px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.08em] text-[#c43832]">HOT</span>
+                    <span className="shrink-0 rounded bg-[#fde8e6] px-1.5 py-0.5 text-xs font-semibold tracking-[0.08em] text-[#c43832]">HOT</span>
                   ) : null}
                 </Link>
                 <p className="truncate text-[12.5px] text-muted-foreground">

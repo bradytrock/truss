@@ -154,28 +154,28 @@ export default function ClientDetailPage() {
           <CardHeader>
             <p className="text-xs text-muted-foreground">Open pipeline</p>
             <CardTitle className="text-xl tabular-nums">{formatCurrency(openValue + referredOpen)}</CardTitle>
-            {groupHint ? <p className="text-[11px] text-muted-foreground">{groupHint}</p> : null}
+            {groupHint ? <p className="text-xs text-muted-foreground">{groupHint}</p> : null}
           </CardHeader>
         </Card>
         <Card size="sm">
           <CardHeader>
             <p className="text-xs text-muted-foreground">Pursuits</p>
             <CardTitle className="text-xl tabular-nums">{opportunities.length}</CardTitle>
-            {groupHint ? <p className="text-[11px] text-muted-foreground">{groupHint}</p> : null}
+            {groupHint ? <p className="text-xs text-muted-foreground">{groupHint}</p> : null}
           </CardHeader>
         </Card>
         <Card size="sm">
           <CardHeader>
             <p className="text-xs text-muted-foreground">Jobs</p>
             <CardTitle className="text-xl tabular-nums">{jobs.length}</CardTitle>
-            {groupHint ? <p className="text-[11px] text-muted-foreground">{groupHint}</p> : null}
+            {groupHint ? <p className="text-xs text-muted-foreground">{groupHint}</p> : null}
           </CardHeader>
         </Card>
         <Card size="sm">
           <CardHeader>
             <p className="text-xs text-muted-foreground">Referred leads</p>
             <CardTitle className="text-xl tabular-nums">{referred.length}</CardTitle>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {referred.length
                 ? `${referredWon.length} sold · ${formatCurrency(referredWonValue)}`
                 : `from ${contacts.length} ${contacts.length === 1 ? "person" : "people"} here`}

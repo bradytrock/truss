@@ -941,7 +941,7 @@ export function StormMap({
           {embedded ? null : (
             <>
               <p className="text-sm font-semibold">Storm Map</p>
-              <p className="text-[10px] tracking-wide text-white/60 uppercase">Hail · last 90 days</p>
+              <p className="text-[11px] tracking-wide text-white/60 uppercase">Hail · last 90 days</p>
             </>
           )}
           <div className={`rounded-lg px-3 py-2 text-xs shadow-lg ${desk ? "bg-[#121826]/95 text-white" : "mt-3 bg-[#1a1d24]/95 text-white"}`}>
@@ -1018,7 +1018,7 @@ export function StormMap({
       </div>
       ) : null}
       {embedded ? null : (
-      <ul className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 gap-3 rounded-full bg-[#1a1d24]/95 px-3 py-1.5 text-[11px] text-white/80">
+      <ul className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 gap-3 rounded-full bg-[#1a1d24]/95 px-3 py-1.5 text-xs text-white/80">
         {STAGE_LEGEND.map((item) => (
           <li key={item.label} className="flex items-center gap-1.5 whitespace-nowrap">
             <span className="size-2 rounded-full" style={{ background: item.color }} />

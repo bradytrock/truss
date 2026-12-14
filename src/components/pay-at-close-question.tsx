@@ -41,7 +41,7 @@ export function QuestionField({
         <div className="flex flex-wrap items-center gap-2">
           <QuestionInput id={id} question={question} value={value} onChange={onChange} />
           {source === "homeowner" ? (
-            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">From homeowner</span>
+            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">From homeowner</span>
           ) : null}
         </div>
         {note ? <div className="text-xs text-muted-foreground">{note}</div> : question.help ? <p className="text-xs text-muted-foreground">{question.help}</p> : null}

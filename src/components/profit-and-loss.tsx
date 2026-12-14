@@ -530,7 +530,7 @@ export function ProfitAndLossReport({
           <span className="tabular-nums">{pnlAmount(statement.netIncome)}</span>
         </div>
       </div>
-      <p className="mt-5 text-center text-[11px] text-muted-foreground">
+      <p className="mt-5 text-center text-xs text-muted-foreground">
         {statement.basis === "cash"
           ? "Cash basis — income is money received. Cost of sales and expenses are receipts on the books. Open a total to see each payment or bill."
           : "Accrual basis — income is invoiced work. Cost of sales and expenses are receipts on the books. Open a total to see each invoice or bill."}
