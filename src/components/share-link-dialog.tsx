@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { firstName, formatPhoneInput, looksLikePhone } from "@/lib/phone";
 import {
   emailTemplateHasOverride,
+  estimateManagerLine,
   resolveSystemEmail,
   type CompanyEmailTemplates,
   type SystemEmailKind,
@@ -60,6 +61,11 @@ import {
 
 type PhotonTextStatus = { configured: boolean };
 type ResendStatus = { configured: boolean; from: string; domain?: string };
+
+function proposalManagerLine(name: string | null | undefined) {
+  const trimmed = name?.trim() ?? "";
+  return trimmed ? estimateManagerLine(firstName(trimmed)) : "";
+}
 
 function shareEmailKind(kind: ShareDocumentKind): SystemEmailKind {
   if (kind === "invoice") return "invoice";
@@ -315,9 +321,7 @@ export function ShareLinkDialog({
       number: documentNumber?.trim() || "",
       nameLabel: documentName?.trim() ? ` (${documentName.trim()})` : "",
       document: documentName?.trim() || "a document",
-      managerLine: sender?.name?.trim()
-        ? `${firstName(sender.name)} put this together after walking your roof. `
-        : "",
+      managerLine: proposalManagerLine(sender?.name),
     });
     if (!emailTemplates?.[shareEmailKind(kind)]?.subject?.trim()) {
       return defaultShareEmailSubject({
@@ -349,9 +353,7 @@ export function ShareLinkDialog({
       number: documentNumber?.trim() || "",
       nameLabel: documentName?.trim() ? ` (${documentName.trim()})` : "",
       document: documentName?.trim() || "a document",
-      managerLine: sender?.name?.trim()
-        ? `${firstName(sender.name)} put this together after walking your roof. `
-        : "",
+      managerLine: proposalManagerLine(sender?.name),
     });
     return { headline: copy.headline, message: copy.message };
   }, [
@@ -743,9 +745,7 @@ export function ShareLinkDialog({
       number: documentNumber?.trim() || "",
       nameLabel: documentName?.trim() ? ` (${documentName.trim()})` : "",
       document: documentName?.trim() || "a document",
-      managerLine: sender?.name?.trim()
-        ? `${firstName(sender.name)} put this together after walking your roof. `
-        : "",
+      managerLine: proposalManagerLine(sender?.name),
     });
   }
 
@@ -780,7 +780,7 @@ export function ShareLinkDialog({
           number: documentNumber?.trim() || "",
           nameLabel: documentName?.trim() ? ` (${documentName.trim()})` : "",
           document: documentName?.trim() || "a document",
-          managerLine: senderName ? `${firstName(senderName)} put this together after walking your roof. ` : "",
+          managerLine: proposalManagerLine(senderName),
         })
       : null;
     const payload = {

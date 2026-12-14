@@ -56,14 +56,14 @@ export function builtInShareTemplate(id: string): { text: string; email: string 
     return {
       text: "Your roofing proposal is ready: {{link}}",
       email:
-        "Hi {{name}}, your estimate from {{company}} is ready.\n\nYour roofing proposal is ready. Review it and sign from your phone.",
+        "Hi {{name}}, your proposal from {{company}} is ready.\n\nYour roofing proposal is ready. Review it and sign from your phone.",
     };
   }
   if (id === "questions") {
     return {
       text: "Hi {{name}}, your proposal for {{address}} is ready. Reply here with any questions.\n{{link}}",
       email:
-        "Hi {{name}}, your estimate from {{company}} is ready.\n\nYour proposal for {{address}} is ready. Reply if you have questions, or review and sign from your phone.",
+        "Hi {{name}}, your proposal from {{company}} is ready.\n\nYour proposal for {{address}} is ready. Reply if you have questions, or review and sign from your phone.",
     };
   }
   return null;
