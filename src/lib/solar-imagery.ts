@@ -1,6 +1,7 @@
 import { deflateSync, crc32 } from "node:zlib";
 import { fromArrayBuffer } from "geotiff";
 import {
+  frameBounds,
   metersPerPixel,
   usableGeoBounds,
   type GeoBounds,
@@ -47,7 +48,78 @@ type GeoImage = {
   bands: ArrayLike<number>[];
   /** Pixel scale in the file's own units (meters or degrees). */
   resolutionX: number;
+  /** EPSG code of the projected system (Solar layers are WGS 84 / UTM), when the file says. */
+  projectedEpsg: number | null;
 };
+
+const WGS84_A = 6378137;
+const WGS84_F = 1 / 298.257223563;
+const UTM_K0 = 0.9996;
+
+/** WGS 84 / UTM zone from an EPSG code: 326xx north, 327xx south. */
+export function utmZoneFromEpsg(epsg: number | null | undefined) {
+  if (!epsg || !Number.isInteger(epsg)) return null;
+  if (epsg > 32600 && epsg <= 32660) return { zone: epsg - 32600, south: false };
+  if (epsg > 32700 && epsg <= 32760) return { zone: epsg - 32700, south: true };
+  return null;
+}
+
+/** Inverse transverse Mercator (Snyder) — UTM easting/northing to latitude/longitude. */
+export function utmToLatLng(easting: number, northing: number, zone: number, south: boolean): LatLng {
+  const e2 = WGS84_F * (2 - WGS84_F);
+  const ep2 = e2 / (1 - e2);
+  const x = easting - 500000;
+  const y = south ? northing - 10000000 : northing;
+  const m = y / UTM_K0;
+  const mu = m / (WGS84_A * (1 - e2 / 4 - (3 * e2 ** 2) / 64 - (5 * e2 ** 3) / 256));
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const phi1 =
+    mu +
+    ((3 * e1) / 2 - (27 * e1 ** 3) / 32) * Math.sin(2 * mu) +
+    ((21 * e1 ** 2) / 16 - (55 * e1 ** 4) / 32) * Math.sin(4 * mu) +
+    ((151 * e1 ** 3) / 96) * Math.sin(6 * mu) +
+    ((1097 * e1 ** 4) / 512) * Math.sin(8 * mu);
+  const sin1 = Math.sin(phi1);
+  const cos1 = Math.cos(phi1);
+  const tan1 = Math.tan(phi1);
+  const n1 = WGS84_A / Math.sqrt(1 - e2 * sin1 ** 2);
+  const t1 = tan1 ** 2;
+  const c1 = ep2 * cos1 ** 2;
+  const r1 = (WGS84_A * (1 - e2)) / (1 - e2 * sin1 ** 2) ** 1.5;
+  const d = x / (n1 * UTM_K0);
+  const lat =
+    phi1 -
+    ((n1 * tan1) / r1) *
+      (d ** 2 / 2 -
+        ((5 + 3 * t1 + 10 * c1 - 4 * c1 ** 2 - 9 * ep2) * d ** 4) / 24 +
+        ((61 + 90 * t1 + 298 * c1 + 45 * t1 ** 2 - 252 * ep2 - 3 * c1 ** 2) * d ** 6) / 720);
+  const lng =
+    (d - ((1 + 2 * t1 + c1) * d ** 3) / 6 + ((5 - 2 * c1 + 28 * t1 - 3 * c1 ** 2 + 8 * ep2 + 24 * t1 ** 2) * d ** 5) / 120) /
+    cos1;
+  const centralMeridian = (zone - 1) * 6 - 180 + 3;
+  return { lat: (lat * 180) / Math.PI, lng: centralMeridian + (lng * 180) / Math.PI };
+}
+
+/**
+ * Solar data layers come in UTM meters, not degrees. Turn the file's box into a
+ * north-up longitude/latitude box so roof planes land on the right pixels.
+ */
+export function geographicBoundsFromUtm(bounds: GeoBounds, epsg: number | null): GeoBounds | null {
+  const utm = utmZoneFromEpsg(epsg);
+  if (!utm) return null;
+  const corners = [
+    utmToLatLng(bounds.west, bounds.south, utm.zone, utm.south),
+    utmToLatLng(bounds.east, bounds.south, utm.zone, utm.south),
+    utmToLatLng(bounds.east, bounds.north, utm.zone, utm.south),
+    utmToLatLng(bounds.west, bounds.north, utm.zone, utm.south),
+  ];
+  if (!corners.every((corner) => Number.isFinite(corner.lat) && Number.isFinite(corner.lng))) return null;
+  const center = utmToLatLng((bounds.west + bounds.east) / 2, (bounds.south + bounds.north) / 2, utm.zone, utm.south);
+  // UTM grid north is a degree or two off true north. Keep the true center and
+  // the meter scale; the small rotation moves a 20 m roof edge by centimeters.
+  const mpp = Math.abs(bounds.east - bounds.west) / Math.max(1, bounds.width);
+  return frameBounds(center, bounds.width, bounds.height, mpp);
+}
 
 async function readGeoImage(bytes: ArrayBuffer): Promise<GeoImage | null> {
   try {
@@ -84,10 +156,16 @@ async function readGeoImage(bytes: ArrayBuffer): Promise<GeoImage | null> {
       },
       bands,
       resolutionX: Number.isFinite(resolutionX) ? resolutionX : 0,
+      projectedEpsg: projectedEpsg(image.getGeoKeys()),
     };
   } catch {
     return null;
   }
+}
+
+function projectedEpsg(keys: Record<string, unknown> | null) {
+  const value = Number(keys?.ProjectedCSTypeGeoKey);
+  return Number.isInteger(value) && value > 0 ? value : null;
 }
 
 /** GeoTIFF pixel scale is either meters or degrees. Anything else falls back to the 0.25m request. */
@@ -109,6 +187,10 @@ export async function gridFromSolarLayers(input: {
   rgb: ArrayBuffer;
   mask: ArrayBuffer;
   dsm: ArrayBuffer;
+  /**
+   * The location the layers were requested around (the pin). Only used when the
+   * file's own box cannot be placed on the map.
+   */
   center?: LatLng | null;
 }) {
   const rgb = await readGeoImage(input.rgb);
@@ -146,7 +228,7 @@ export async function gridFromSolarLayers(input: {
   const rawBounds: GeoBounds = { ...rgb.bounds, width, height };
   const center = input.center ?? null;
   const sampledMpp = sourceMetersPerPixel(rgb.resolutionX, center?.lat ?? 0) * step;
-  const bounds = usableGeoBounds(rawBounds, center, sampledMpp);
+  const bounds = geographicBoundsFromUtm(rawBounds, rgb.projectedEpsg) ?? usableGeoBounds(rawBounds, center, sampledMpp);
   const grid: RasterGrid = {
     width,
     height,

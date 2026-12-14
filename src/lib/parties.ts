@@ -225,6 +225,21 @@ export function coOwnerContact(
   return homeownersOnJob(job, contacts).find((contact) => contact.id !== primary) ?? null;
 }
 
+/** Keep a co-owner on the job in the signer set before that id is saved on the proposal. */
+export function withCoOwnerSigner<
+  T extends Pick<Estimate, "status" | "contactId" | "secondContactId">,
+>(
+  estimate: T,
+  job: Parameters<typeof coOwnerContact>[0],
+  contacts: Contact[],
+): T {
+  if (estimate.secondContactId) return estimate;
+  if (estimate.status === "accepted" || estimate.status === "declined") return estimate;
+  const secondContactId = coOwnerContact(job, contacts, estimate.contactId)?.id ?? null;
+  if (!secondContactId) return estimate;
+  return { ...estimate, secondContactId };
+}
+
 /** Primary + co-owner from the job — estimates should not invent people outside that set. */
 export function jobHomeownersForEstimate(
   job: Pick<Job, "primaryContactId" | "relatedContactIds" | "subcontractorIds"> | undefined,

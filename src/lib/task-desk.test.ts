@@ -128,3 +128,33 @@ assert.equal(
 assert.equal(parseDueTaskReminder({ title: "No email" }), null);
 
 console.log("task-desk.test.ts ok");
+
+{
+  const { parseQuickTask, taskDueBucket, taskDueLabel, taskWorkload, shortPersonName } = await import("./task-desk.ts");
+  const team = ["Mike Reyes", "Jake Turner", "Amy Lin"];
+  // Sunday, Dec 13 2026
+  const now = new Date(2026, 11, 13, 9);
+  const parsed = parseQuickTask("Order shingles for Hendricks job Fri @Mike", team, now);
+  assert.equal(parsed.title, "Order shingles for Hendricks job");
+  assert.equal(parsed.dueAt, "2026-12-18");
+  assert.deepEqual(parsed.assignees, ["Mike Reyes"]);
+  const two = parseQuickTask("@Amy L. and @jake call supplier tomorrow", team, now);
+  assert.deepEqual(two.assignees, ["Amy Lin", "Jake Turner"]);
+  assert.equal(two.dueAt, "2026-12-14");
+  assert.equal(two.title, "and call supplier");
+  const none = parseQuickTask("Email @nobody about Monday's delivery", team, now);
+  assert.deepEqual(none.assignees, []);
+  assert.equal(none.dueAt, null);
+  assert.equal(shortPersonName("Mike Reyes"), "Mike R.");
+  assert.equal(taskDueBucket({ completed: true, dueAt: "2020-01-01" }), "done");
+  assert.equal(taskDueBucket({ completed: false, dueAt: "2020-01-01" }), "overdue");
+  assert.equal(taskDueLabel({ completed: false, dueAt: "2099-01-01" }).includes("2099"), true);
+  const load = taskWorkload([
+    task({ id: "w1", title: "A", assignee: "Mike Reyes", dueAt: "2020-01-01" }),
+    task({ id: "w2", title: "B", assignee: "", dueAt: "2020-01-01" }),
+    task({ id: "w3", title: "C", assignee: "Mike Reyes", dueAt: "2099-01-01" }),
+  ]);
+  assert.deepEqual(load.people, [{ name: "Mike Reyes", open: 2, late: 1 }]);
+  assert.deepEqual(load.unassigned, { open: 1, late: 1 });
+  console.log("task-desk quick add ok");
+}

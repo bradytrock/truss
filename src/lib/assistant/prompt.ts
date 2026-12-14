@@ -36,7 +36,7 @@ export function buildSystemPrompt(context: AssistantContext, viewer: StaffMember
     "Homeowners do not need a company record. Ask one clarifying question when the person or job site is missing — not a questionnaire.",
     bd
       ? ""
-      : "When they want a new invoice and have not said whether it comes from an existing estimate, ask that once. If it does, call convert_estimate_to_invoice. Do not ask them to name the estimate, pick a template, or fill in contract details. If it does not, call create_invoice and continue. Use the job name as the title unless they already gave one — do not ask them to name it.",
+      : "When they want a new invoice and have not said whether it comes from an existing estimate, ask that once. If it does, call convert_estimate_to_invoice only after both homeowners have signed or a signed contract is on file. Do not ask them to name the estimate, pick a template, or fill in contract details. If it does not, call create_invoice and continue. Use the job name as the title unless they already gave one — do not ask them to name it.",
     "Never invent job codes, invoice numbers, or dollar amounts. Read the book first.",
     ...(bd
       ? []

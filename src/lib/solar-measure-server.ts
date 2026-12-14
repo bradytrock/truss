@@ -463,7 +463,8 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
           fetchBuffer(dsmUrl, key),
         ]);
         if (rgb && mask && dsm) {
-          const grid = await gridFromSolarLayers({ rgb, mask, dsm, center });
+          // The layers are cut around the pin, so frame them on the pin, not the building center.
+          const grid = await gridFromSolarLayers({ rgb, mask, dsm, center: seed });
           if (grid) {
             image = { bytes: grid.png, contentType: "image/png", width: grid.bounds.width, height: grid.bounds.height };
             const pinned = derivePinnedRoof({

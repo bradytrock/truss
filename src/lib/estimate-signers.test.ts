@@ -3,7 +3,10 @@ import {
   assigneeSignConsentText,
   assigneeSignatureReady,
   estimateAssigneeNames,
+  contractorHasSigned,
+  estimateReadyToInvoice,
   joinCustomerNames,
+  shareLinkWhileWaitingOnHomeowners,
   nextEstimateSignature,
   signatureCoversBothHomeowners,
   signatureFieldsForRole,
@@ -155,6 +158,105 @@ assert.equal(
 assert.equal(
   assigneeSignConsentText("EST-1227"),
   "I prepared and reviewed EST-1227 and approve sending it to the homeowner.",
+);
+
+const sent = estimate({ id: "sent", status: "sent" });
+assert.equal(estimateReadyToInvoice(sent), false);
+assert.equal(estimateReadyToInvoice(estimate({ id: "draft", status: "draft" })), false);
+assert.equal(
+  estimateReadyToInvoice(estimate({ id: "one", status: "sent", acceptedAt: "2026-12-13T18:00:00.000Z" })),
+  false,
+);
+assert.equal(
+  estimateReadyToInvoice(
+    estimate({
+      id: "solo",
+      status: "sent",
+      secondContactId: null,
+      acceptedAt: "2026-12-13T18:00:00.000Z",
+    }),
+  ),
+  true,
+);
+assert.equal(
+  estimateReadyToInvoice(
+    estimate({
+      id: "both-signed",
+      status: "accepted",
+      acceptedAt: "2026-12-13T18:00:00.000Z",
+      secondAcceptedAt: "2026-12-13T18:05:00.000Z",
+    }),
+  ),
+  true,
+);
+assert.equal(
+  estimateReadyToInvoice(
+    estimate({
+      id: "ink",
+      status: "viewed",
+      signatureImage: ink,
+      secondSignatureImage: ink,
+    }),
+  ),
+  true,
+);
+assert.equal(
+  estimateReadyToInvoice(estimate({ id: "paper", status: "sent", signedContractFileId: "file-1" })),
+  true,
+);
+assert.equal(
+  estimateReadyToInvoice(
+    estimate({
+      id: "declined",
+      status: "declined",
+      signedContractFileId: "file-1",
+      acceptedAt: "2026-12-13T18:00:00.000Z",
+      secondAcceptedAt: "2026-12-13T18:05:00.000Z",
+    }),
+  ),
+  false,
+);
+assert.equal(
+  estimateReadyToInvoice(
+    estimate({
+      id: "archived",
+      status: "accepted",
+      acceptedAt: "2026-12-13T18:00:00.000Z",
+      secondAcceptedAt: "2026-12-13T18:05:00.000Z",
+      archivedAt: "2026-12-13T19:00:00.000Z",
+    }),
+  ),
+  false,
+);
+
+const pmSigned = {
+  ownerSignedAt: "2026-12-13T17:00:00.000Z",
+  ownerSignedName: "Brady Jones",
+  ownerSignedImage: ink,
+};
+assert.equal(contractorHasSigned(estimate({ id: "unsigned-pm", status: "sent" })), false);
+assert.equal(contractorHasSigned(estimate({ id: "signed-pm", status: "sent", ...pmSigned })), true);
+assert.equal(shareLinkWhileWaitingOnHomeowners(estimate({ id: "wait", status: "sent" })), false);
+assert.equal(shareLinkWhileWaitingOnHomeowners(estimate({ id: "wait", status: "draft", ...pmSigned })), false);
+assert.equal(shareLinkWhileWaitingOnHomeowners(estimate({ id: "wait", status: "sent", ...pmSigned })), true);
+assert.equal(shareLinkWhileWaitingOnHomeowners(estimate({ id: "wait", status: "viewed", ...pmSigned })), true);
+assert.equal(
+  shareLinkWhileWaitingOnHomeowners(
+    estimate({
+      id: "wait",
+      status: "sent",
+      ...pmSigned,
+      secondContactId: null,
+      acceptedAt: "2026-12-13T18:00:00.000Z",
+    }),
+  ),
+  false,
+);
+assert.equal(
+  shareLinkWhileWaitingOnHomeowners(
+    estimate({ id: "wait", status: "sent", ...pmSigned, signedContractFileId: "file-1" }),
+  ),
+  false,
 );
 
 console.log("estimate-signers.test.ts ok");
