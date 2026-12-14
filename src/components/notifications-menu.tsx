@@ -75,6 +75,27 @@ function subscribeInbox(key: string, listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+let notificationUnread = 0;
+const notificationUnreadListeners = new Set<() => void>();
+
+function publishNotificationUnread(count: number) {
+  if (notificationUnread === count) return;
+  notificationUnread = count;
+  notificationUnreadListeners.forEach((listener) => listener());
+}
+
+/** Unread total already loaded by the header notifications bell. */
+export function useNotificationUnreadCount() {
+  return useSyncExternalStore(
+    (listener) => {
+      notificationUnreadListeners.add(listener);
+      return () => notificationUnreadListeners.delete(listener);
+    },
+    () => notificationUnread,
+    () => 0,
+  );
+}
+
 export function NotificationsMenu() {
   const { user } = useCrm();
   if (!user.id || isUnsignedDemo(user)) return null;
@@ -175,6 +196,12 @@ function NotificationsSession() {
   const unread = unreadInbox(inbox.items, readStamps);
   const unreadNotices = notices.filter((notice) => !notice.read_at);
   const unreadCount = unread.length + unreadNotices.length;
+
+  useEffect(() => {
+    publishNotificationUnread(unreadCount);
+  }, [unreadCount]);
+
+  useEffect(() => () => publishNotificationUnread(0), []);
 
   async function readNotices(ids: string[]) {
     if (!ids.length) return;

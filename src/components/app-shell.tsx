@@ -14,10 +14,13 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ArrowUpRight,
+  Bell,
   BookOpen,
   Briefcase,
   Calendar,
   ChartColumn,
+  ChevronRight,
   ClipboardList,
   DollarSign,
   File,
@@ -26,13 +29,17 @@ import {
   ImageIcon,
   Inbox,
   LayoutGrid,
+  LogOut,
   Map as MapIcon,
   Menu,
+  MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings,
   SquareCheck,
+  User,
+  UserRoundArrowLeft,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -56,11 +63,8 @@ import {
 } from "@/components/ui/command";
 import {
   DropdownMenu,
-  DropdownMenuGroup,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -97,12 +101,12 @@ import { actionableReturningClientNotices } from "@/lib/returning-client";
 import { actionableJobCodeReviews } from "@/lib/job-code";
 import { isBusinessDevelopment } from "@/lib/bd";
 import { COURSE } from "@/lib/training/engine";
-import { SEAT_ROLE_LABELS } from "@/lib/types";
+import { SEAT_ROLE_LABELS, type SeatRole } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProductWordmark } from "@/components/brand";
 import { PRODUCT_NAME } from "@/lib/product";
 import { CreateMenu } from "@/components/create-menu";
-import { NotificationsMenu } from "@/components/notifications-menu";
+import { NotificationsMenu, useNotificationUnreadCount } from "@/components/notifications-menu";
 import { isAutomationBuilderPath, SettingsMobileBar, settingsSectionLabel } from "@/components/settings-nav";
 
 const AssistantPanel = dynamic(
@@ -1462,76 +1466,217 @@ function LoginAsDialog({
   );
 }
 
-export function UserMenu() {
-  const router = useRouter();
-  const { signOut, user, loginAsOptions, viewer, impersonatedStaff, stopLoginAs } = useCrm();
-  const [loginAsOpen, setLoginAsOpen] = useState(false);
-  const seatPhoto = (impersonatedStaff ?? viewer)?.photoUrl?.trim() ?? "";
+function accountRoleShort(role: SeatRole | undefined) {
+  if (role === "company_admin") return "Admin";
+  if (!role) return "";
+  return SEAT_ROLE_LABELS[role];
+}
+
+const accountMenuRow =
+  "mx-2 cursor-pointer gap-3 rounded-[10px] py-2.5 pr-3 pl-5 text-sm font-normal text-foreground focus:bg-[#f4f3f1] focus:text-foreground";
+
+const accountMenuFrame =
+  "w-[min(22.5rem,calc(100vw-1.5rem))] min-w-[min(22.5rem,calc(100vw-1.5rem))] overflow-hidden rounded-[18px] p-0 shadow-[0_18px_50px_-20px_rgba(20,20,20,0.4)] ring-black/[0.06]";
+
+function AccountMenuBody({
+  name,
+  initials,
+  photoUrl,
+  roleLabel,
+  companyName,
+  showLoginAs,
+  actingLabel,
+  showExitLoginAs,
+  unreadCount,
+  showSettings,
+  settingsHref,
+  onLoginAs,
+  onExitLoginAs,
+  onSignOut,
+}: {
+  name: string;
+  initials: string;
+  photoUrl: string;
+  roleLabel: string;
+  companyName: string;
+  showLoginAs: boolean;
+  actingLabel: string;
+  showExitLoginAs: boolean;
+  unreadCount: number;
+  showSettings: boolean;
+  settingsHref: string;
+  onLoginAs: () => void;
+  onExitLoginAs: () => void;
+  onSignOut: () => void;
+}) {
+  const unreadLabel = unreadCount > 9 ? "9+" : String(unreadCount);
 
   return (
     <>
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            className="rounded-full"
-            aria-label="Account"
-          />
-        }
-      >
-        <Avatar size="sm">
-          {seatPhoto ? <AvatarImage src={seatPhoto} alt="" /> : null}
-          <AvatarFallback className="bg-sidebar text-sidebar-foreground">
-            {user.initials}
+      <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+        <Avatar className="size-11 after:hidden">
+          {photoUrl ? <AvatarImage src={photoUrl} alt="" /> : null}
+          <AvatarFallback className="bg-[#1a1a1a] text-sm font-semibold text-white">
+            {initials}
           </AvatarFallback>
         </Avatar>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>
-            <div className="flex flex-col">
-              <span className="text-sm text-foreground">{viewer?.name ?? user.name}</span>
-              <span className="text-xs font-normal">
-                {viewer ? SEAT_ROLE_LABELS[viewer.role] : user.title}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] leading-5 font-semibold text-foreground">{name}</p>
+          <div className="mt-1 flex min-w-0 items-center gap-2">
+            {roleLabel ? (
+              <span className="shrink-0 rounded-[5px] bg-[#fdecee] px-1.5 py-0.5 text-[12px] leading-none font-medium text-primary dark:bg-primary/15">
+                {roleLabel}
               </span>
-            </div>
-          </DropdownMenuLabel>
-        </DropdownMenuGroup>
-        {loginAsOptions.length > 0 || impersonatedStaff ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              {loginAsOptions.length > 0 ? (
-                <DropdownMenuItem onClick={() => setLoginAsOpen(true)}>Login As…</DropdownMenuItem>
-              ) : null}
-              {impersonatedStaff ? (
-                <DropdownMenuItem onClick={() => stopLoginAs()}>Exit Login As</DropdownMenuItem>
-              ) : null}
-            </DropdownMenuGroup>
-          </>
-        ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => router.push("/profile")}>Profile</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => router.push("/settings/notifications")}>Notifications</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => router.push("/settings/cassio")}>Cassio on iMessage</DropdownMenuItem>
-        {viewer &&
-        (canManageSettings(viewer.role, viewer) || canManageAutomations(viewer.role, viewer)) ? (
-          <DropdownMenuItem
-            onClick={() =>
-              router.push(
-                canManageSettings(viewer.role, viewer) ? "/settings" : "/settings/automations",
-              )
-            }
-          >
+            ) : null}
+            {companyName ? (
+              <span className="truncate text-[13px] text-muted-foreground">{companyName}</span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {showLoginAs || showExitLoginAs ? (
+        <div className="px-4 pb-3">
+          {showLoginAs ? (
+            <DropdownMenuItem
+              className="gap-2.5 rounded-[12px] border border-dashed border-[#d4d4d4] bg-transparent px-3 py-2.5 text-sm focus:bg-[#f7f6f5] focus:text-foreground dark:border-neutral-600"
+              onClick={onLoginAs}
+            >
+              <UserRoundArrowLeft className="size-[18px] scale-x-[-1] text-muted-foreground" aria-hidden />
+              <span className="font-medium text-foreground">Login as...</span>
+              {actingLabel ? (
+                <span className="ml-auto max-w-36 truncate text-[13px] text-muted-foreground">
+                  {actingLabel}
+                </span>
+              ) : (
+                <span className="ml-auto" />
+              )}
+              <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+            </DropdownMenuItem>
+          ) : null}
+          {showExitLoginAs ? (
+            <DropdownMenuItem
+              className="mt-1 h-8 cursor-pointer justify-center rounded-[10px] text-xs font-medium text-muted-foreground focus:text-foreground"
+              onClick={onExitLoginAs}
+            >
+              Exit login as
+            </DropdownMenuItem>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="h-px bg-border" />
+
+      <div className="py-2">
+        <DropdownMenuItem className={accountMenuRow} nativeButton={false} render={<Link href="/profile" />}>
+          <User className="size-[18px] text-muted-foreground" aria-hidden />
+          Profile
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className={cn(accountMenuRow, "focus:[&_[data-notification-count]]:text-primary-foreground")}
+          nativeButton={false}
+          render={<Link href="/settings/notifications" />}
+        >
+          <Bell className="size-[18px] text-muted-foreground" aria-hidden />
+          Notifications
+          {unreadCount > 0 ? (
+            <span
+              data-notification-count=""
+              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground"
+            >
+              {unreadLabel}
+            </span>
+          ) : null}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className={cn(
+            accountMenuRow,
+            "[&_svg:first-child]:text-primary focus:[&_svg:first-child]:text-primary focus:[&_svg:last-child]:text-muted-foreground",
+          )}
+          nativeButton={false}
+          render={<Link href="/settings/cassio" />}
+        >
+          <MessageCircle className="size-[18px] text-primary" aria-hidden />
+          Cassio on iMessage
+          <ArrowUpRight className="ml-auto size-4 text-muted-foreground" aria-hidden />
+        </DropdownMenuItem>
+        {showSettings ? (
+          <DropdownMenuItem className={accountMenuRow} nativeButton={false} render={<Link href={settingsHref} />}>
+            <Settings className="size-[18px] text-muted-foreground" aria-hidden />
             Settings
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem onClick={() => void signOut()}>Sign out</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    {loginAsOpen ? <LoginAsDialog open onOpenChange={setLoginAsOpen} /> : null}
+      </div>
+
+      <div className="h-px bg-border" />
+
+      <DropdownMenuItem
+        variant="destructive"
+        className="cursor-pointer gap-3 rounded-none py-3.5 pr-4 pl-7 text-sm font-semibold focus:bg-[#fdecee]"
+        onClick={onSignOut}
+      >
+        <LogOut className="size-[18px]" aria-hidden />
+        Sign out
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+export function UserMenu() {
+  const { signOut, user, company, loginAsOptions, viewer, impersonatedStaff, stopLoginAs } = useCrm();
+  const [loginAsOpen, setLoginAsOpen] = useState(false);
+  const unreadCount = useNotificationUnreadCount();
+  const seatPhoto = (impersonatedStaff ?? viewer)?.photoUrl?.trim() ?? "";
+  const showLoginAs = loginAsOptions.length > 0;
+  const actingLabel = impersonatedStaff
+    ? impersonatedStaff.name.trim().split(/\s+/)[0] || impersonatedStaff.name
+    : accountRoleShort(viewer?.role ?? user.role);
+  const showSettings = Boolean(
+    viewer && (canManageSettings(viewer.role, viewer) || canManageAutomations(viewer.role, viewer)),
+  );
+  const settingsHref =
+    viewer && canManageSettings(viewer.role, viewer) ? "/settings" : "/settings/automations";
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="rounded-full"
+              aria-label="Account"
+            />
+          }
+        >
+          <Avatar size="sm">
+            {seatPhoto ? <AvatarImage src={seatPhoto} alt="" /> : null}
+            <AvatarFallback className="bg-sidebar text-sidebar-foreground">
+              {user.initials}
+            </AvatarFallback>
+          </Avatar>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={10} className={accountMenuFrame}>
+          <AccountMenuBody
+            name={viewer?.name ?? user.name}
+            initials={viewer?.initials || user.initials}
+            photoUrl={viewer?.photoUrl?.trim() ?? ""}
+            roleLabel={viewer ? SEAT_ROLE_LABELS[viewer.role] : user.title}
+            companyName={(company.name || user.company || "").trim()}
+            showLoginAs={showLoginAs}
+            actingLabel={actingLabel}
+            showExitLoginAs={Boolean(impersonatedStaff)}
+            unreadCount={unreadCount}
+            showSettings={showSettings}
+            settingsHref={settingsHref}
+            onLoginAs={() => setLoginAsOpen(true)}
+            onExitLoginAs={() => stopLoginAs()}
+            onSignOut={() => void signOut()}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {loginAsOpen ? <LoginAsDialog open onOpenChange={setLoginAsOpen} /> : null}
     </>
   );
 }
