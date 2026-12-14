@@ -1110,8 +1110,30 @@ export async function buildEstimatePdf(raw: {
   const hidePrices = Boolean(input.estimate.hideLinePrices);
   const cols = tableCols(doc, hidePrices);
 
+  function writeIntro(note: string, y: number) {
+    const chunks = note
+      .replace(/\r\n/g, "\n")
+      .split(/\n{2,}/)
+      .map((chunk) => chunk.trim())
+      .filter(Boolean);
+    let next = y;
+    for (const chunk of chunks) {
+      next = writeFormattedText(doc, chunk, PAPER_INSET, next, contentRight(doc) - PAPER_INSET, {
+        fontSize: 9,
+        lineHeight: 12,
+        color: PAPER_INK,
+        ensure: pager.ensure,
+      });
+      next += 6;
+    }
+    return next;
+  }
+
   let y = await writeCoverHeader(doc, input.company, "estimate", input.estimate.number, input.projectManager);
   y = writeSiteBlock(doc, site, y);
+  if (!gbb && input.estimate.intro?.trim()) {
+    y = writeIntro(input.estimate.intro, y);
+  }
   y = writeMetaRow(
     doc,
     paperEstimateMeta({
@@ -1137,21 +1159,8 @@ export async function buildEstimatePdf(raw: {
     y,
   );
 
-  if (input.estimate.intro?.trim()) {
-    const chunks = input.estimate.intro
-      .replace(/\r\n/g, "\n")
-      .split(/\n{2,}/)
-      .map((chunk) => chunk.trim())
-      .filter(Boolean);
-    for (const chunk of chunks) {
-      y = writeFormattedText(doc, chunk, PAPER_INSET, y, contentRight(doc) - PAPER_INSET, {
-        fontSize: 9,
-        lineHeight: 12,
-        color: PAPER_INK,
-        ensure: pager.ensure,
-      });
-      y += 6;
-    }
+  if (gbb && input.estimate.intro?.trim()) {
+    y = writeIntro(input.estimate.intro, y);
   }
   if (gbb && estimateOptions.length > 0) {
     y = writeParagraph(

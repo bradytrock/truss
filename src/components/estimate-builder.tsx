@@ -1639,6 +1639,13 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
         jobPostalCode={estimate.postalCode}
         validUntil={estimate.validUntil}
         sender={emailOwner}
+        coverNote={estimate.intro}
+        onCoverNote={(intro) => crm.updateEstimate(estimate.id, { intro })}
+        tester={{
+          name: actingName,
+          phone: crm.effectiveStaff?.phone || "",
+          email: crm.effectiveStaff?.email || "",
+        }}
         recipients={shareContactsForEstimate(shareEstimate, crm)}
         onDownloadPdf={downloadPdf}
         onAddSigner={

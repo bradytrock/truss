@@ -339,6 +339,9 @@ export function ProposalDocument({
         <PaperSiteTitle title={site.title} locality={site.locality} />
         {showStatus ? <EstimateStatusBadge status={estimate.status} /> : null}
       </div>
+      {estimate.intro && gbbOptions.length === 0 ? (
+        <FormattedLineText text={estimate.intro} className="text-sm leading-relaxed" />
+      ) : null}
       <PaperMetaRow
         items={paperEstimateMeta({
           number: estimate.number,
@@ -348,9 +351,6 @@ export function ProposalDocument({
         })}
       />
       <PaperPartyCards left={preparedFor} right={paperManagerCard(manager)} />
-      {estimate.intro && gbbOptions.length === 0 ? (
-        <FormattedLineText text={estimate.intro} className="text-sm leading-relaxed" />
-      ) : null}
       {gbbOptions.length > 0 ? (
         <PackagePicker
           estimate={billed.estimate}

@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Check, Copy, Download, ExternalLink, FileText, Link2, Mail, MessageSquare, Plus, RotateCcw, Send, X } from "lucide-react";
+import { EstimateSendComposer } from "@/components/estimate-send-composer";
 import { SendSignStep } from "@/components/send-sign-step";
 import { smsSegmentCount } from "@/lib/automations/merge";
-import { formatDate, initials } from "@/lib/format";
+import { formatDate, formatDateShort, initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -41,6 +42,21 @@ import {
   type ShareEmailOwner,
 } from "@/lib/share-text";
 import { formatResendFromDisplay, RESEND_FROM_ADDRESS } from "@/lib/resend-from";
+import {
+  builtInShareTemplate,
+  composeShareEmail,
+  fillShareTokens,
+  joinShareEmailDraft,
+  outboundShareText,
+  personalizeShareDraft,
+  readSavedShareTemplates,
+  sharePreviewHost,
+  splitShareEmailDraft,
+  tokenizeShareDraft,
+  writeSavedShareTemplates,
+  type SavedShareTemplate,
+  type ShareComposeTokens,
+} from "@/lib/share-compose";
 
 type PhotonTextStatus = { configured: boolean };
 type ResendStatus = { configured: boolean; from: string; domain?: string };
@@ -146,6 +162,9 @@ export function ShareLinkDialog({
   onDownloadPdf,
   onAddSigner,
   contractorSign,
+  coverNote = "",
+  onCoverNote,
+  tester = null,
   onTexted,
   onEmailed,
   unsavedGuard = true,
@@ -194,6 +213,11 @@ export function ShareLinkDialog({
     consentText: string;
     onSign: (input: { image: string }) => Promise<boolean | void> | boolean | void;
   };
+  /** Cover note already on the proposal. Included in the email and pinned on the page. */
+  coverNote?: string;
+  onCoverNote?: (note: string) => Promise<void> | void;
+  /** The person clicking Send. “Send test to me” uses their phone and email. */
+  tester?: { name: string; phone: string; email: string } | null;
   onTexted?: (sent: {
     to: string;
     content: string;
@@ -213,7 +237,7 @@ export function ShareLinkDialog({
   }) => void | Promise<void>;
   unsavedGuard?: boolean;
 }) {
-  const [pending, setPending] = useState<"copy" | "pdf" | "text" | "email" | "send" | null>(null);
+  const [pending, setPending] = useState<"copy" | "pdf" | "text" | "email" | "send" | "test" | null>(null);
   /** Sync lock — `pending` state alone cannot stop a second click before React re-renders. */
   const pendingLock = useRef(false);
   const [textStatus, setTextStatus] = useState<PhotonTextStatus | null>(null);
@@ -245,6 +269,15 @@ export function ShareLinkDialog({
   const [addingPending, setAddingPending] = useState(false);
   const [messageBaseline, setMessageBaseline] = useState("");
   const [subjectBaseline, setSubjectBaseline] = useState("");
+  const [emailHeadline, setEmailHeadline] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [emailHeadlineBaseline, setEmailHeadlineBaseline] = useState("");
+  const [emailBodyBaseline, setEmailBodyBaseline] = useState("");
+  const [pmNote, setPmNote] = useState("");
+  const [includePm, setIncludePm] = useState(true);
+  const [skipPmOnText, setSkipPmOnText] = useState(true);
+  const [savedTemplates, setSavedTemplates] = useState<SavedShareTemplate[]>([]);
+  const [activeTemplateId, setActiveTemplateId] = useState<string | null>("default");
   const [appliedKey, setAppliedKey] = useState<string | null>(null);
   const sheet = kind === "estimate" || kind === "invoice";
 
@@ -304,10 +337,66 @@ export function ShareLinkDialog({
     kind,
     primary?.name,
     propertyAddress,
-    sender?.name,
+    sender,
   ]);
 
-  const sheetKey = sheet && open ? `${recipientKey}\n${composedMessage}\n${composedSubject}` : null;
+  const composedEmail = useMemo(() => {
+    const copy = resolveSystemEmail(shareEmailKind(kind), emailTemplates, {
+      name: firstName(primary?.name || ""),
+      company: companyName?.trim() || "Office",
+      address: propertyAddress?.trim() || "",
+      addressClause: shareAddressClause(kind, propertyAddress || "", documentNumber || ""),
+      number: documentNumber?.trim() || "",
+      nameLabel: documentName?.trim() ? ` (${documentName.trim()})` : "",
+      document: documentName?.trim() || "a document",
+      managerLine: sender?.name?.trim()
+        ? `${firstName(sender.name)} put this together after walking your roof. `
+        : "",
+    });
+    return { headline: copy.headline, message: copy.message };
+  }, [
+    companyName,
+    documentName,
+    documentNumber,
+    emailTemplates,
+    kind,
+    primary?.name,
+    propertyAddress,
+    sender,
+  ]);
+
+  const shareTokens = useMemo<ShareComposeTokens>(() => {
+    const who = firstName(primary?.name || "");
+    const street = jobStreet?.trim() ?? "";
+    const locality = [[jobCity, jobState].filter(Boolean).join(", "), jobPostalCode]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    const fromParts = [street, locality].filter(Boolean).join(", ");
+    return {
+      name: who === "there" ? "" : who,
+      address: propertyAddress?.trim() || fromParts,
+      number: documentNumber?.trim() || "",
+      link: primary?.url || url,
+      company: companyName?.trim() || "",
+    };
+  }, [
+    companyName,
+    documentNumber,
+    jobCity,
+    jobPostalCode,
+    jobState,
+    jobStreet,
+    primary?.name,
+    primary?.url,
+    propertyAddress,
+    url,
+  ]);
+
+  const sheetKey =
+    sheet && open
+      ? `${recipientKey}\n${composedMessage}\n${composedSubject}\n${composedEmail.headline}\n${composedEmail.message}`
+      : null;
   if (sheetKey !== appliedKey) {
     setAppliedKey(sheetKey);
     if (sheetKey) {
@@ -332,6 +421,15 @@ export function ShareLinkDialog({
         setSubject(composedSubject);
         setMessageBaseline(composedMessage);
         setSubjectBaseline(composedSubject);
+        setEmailHeadline(composedEmail.headline);
+        setEmailBody(composedEmail.message);
+        setEmailHeadlineBaseline(composedEmail.headline);
+        setEmailBodyBaseline(composedEmail.message);
+        setPmNote(coverNote.trim());
+        setIncludePm(true);
+        setSkipPmOnText(true);
+        setActiveTemplateId("default");
+        setSavedTemplates(readSavedShareTemplates());
         setPhase(contractorSign && !contractorSign.signed ? "sign" : "compose");
         setSignedLocally(false);
         setSignSession(0);
@@ -388,6 +486,10 @@ export function ShareLinkDialog({
         setSubject((current) => (current === subjectBaseline ? composedSubject : current));
         setMessageBaseline(composedMessage);
         setSubjectBaseline(composedSubject);
+        setEmailHeadline((current) => (current === emailHeadlineBaseline ? composedEmail.headline : current));
+        setEmailBody((current) => (current === emailBodyBaseline ? composedEmail.message : current));
+        setEmailHeadlineBaseline(composedEmail.headline);
+        setEmailBodyBaseline(composedEmail.message);
       }
     }
   }
@@ -405,6 +507,8 @@ export function ShareLinkDialog({
     if (people.length && !Object.values(nextSelected).some(Boolean)) {
       nextSelected[people[0].id] = true;
     }
+    // Snapshot recipients when this page dialog opens. Not the estimate composer.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPhones(nextPhones);
     setEmails(nextEmails);
     setSelected(nextSelected);
@@ -507,7 +611,7 @@ export function ShareLinkDialog({
   }
 
   function loggedContactId(id: string) {
-    if (id === "adhoc" || id.startsWith("custom")) return undefined;
+    if (id === "adhoc" || id === "test" || id.startsWith("custom")) return undefined;
     return id;
   }
 
@@ -534,6 +638,7 @@ export function ShareLinkDialog({
       return "Each signer needs their own link. Close this and send the proposal again.";
     }
     if (!subject.trim()) return "Add a subject before sending.";
+    if (kind === "estimate" && !emailBody.trim()) return "Write the email before sending.";
     if (!sender?.name?.trim()) return "This document needs a project manager before you can email it.";
     if (!looksLikeEmail(sender?.email?.trim() || "")) {
       return "Add an email on the project manager’s profile (Settings → People). Replies go there. Your login email is used automatically once it is saved on that seat.";
@@ -555,12 +660,16 @@ export function ShareLinkDialog({
         url: theirUrl,
         propertyAddress,
       });
-      const content =
-        ready.length === 1
-          ? message.replaceAll(url, theirUrl).trim()
-          : message.trim() === composedMessage.trim()
-            ? body
-            : message.replaceAll(url, theirUrl).trim();
+      const base =
+        ready.length > 1 && message.trim() === composedMessage.trim() ? body : message;
+      const content = outboundShareText({
+        message: base,
+        fromUrl: url,
+        toUrl: theirUrl,
+        pmNote,
+        includePmNote: kind === "estimate" && includePm,
+        omitPmFromText: skipPmOnText,
+      });
       if (!content.includes(theirUrl)) {
         toast.error("Keep the share link in the message.");
         return { sentIds, failed: true, mocked };
@@ -625,7 +734,39 @@ export function ShareLinkDialog({
     }
   }
 
-  function emailPayload(customer: string, theirUrl: string) {
+  function resolvedEmail(customer: string) {
+    return resolveSystemEmail(shareEmailKind(kind), emailTemplates, {
+      name: firstName(customer),
+      company: companyName?.trim() || "Office",
+      address: propertyAddress?.trim() || "",
+      addressClause: shareAddressClause(kind, propertyAddress || "", documentNumber || ""),
+      number: documentNumber?.trim() || "",
+      nameLabel: documentName?.trim() ? ` (${documentName.trim()})` : "",
+      document: documentName?.trim() || "a document",
+      managerLine: sender?.name?.trim()
+        ? `${firstName(sender.name)} put this together after walking your roof. `
+        : "",
+    });
+  }
+
+  function emailFieldsFor(customer: string): { headline: string; message: string } | null {
+    if (kind !== "estimate") return null;
+    const theirs = resolvedEmail(customer);
+    const note = includePm ? pmNote.trim() : "";
+    const headlineSame = emailHeadline.trim() === emailHeadlineBaseline.trim();
+    const bodySame = emailBody.trim() === emailBodyBaseline.trim();
+    if (headlineSame && bodySame && !note) return null;
+    const from = firstName(primary?.name || "");
+    const to = firstName(customer);
+    return composeShareEmail({
+      headline: headlineSame ? theirs.headline : personalizeShareDraft(emailHeadline, from, to),
+      message: bodySame ? theirs.message : personalizeShareDraft(emailBody, from, to),
+      pmNote: note,
+      includePmNote: Boolean(note),
+    });
+  }
+
+  function emailPayload(customer: string, theirUrl: string, overrides?: { headline?: string; message?: string }) {
     const senderName = sender?.name?.trim() || "";
     const replyTo = sender?.email?.trim() || "";
     const company = companyName?.trim() || "the office";
@@ -647,6 +788,8 @@ export function ShareLinkDialog({
       company,
       customer,
       ...(copy ? { headline: copy.headline, message: copy.message, buttonLabel: copy.button } : {}),
+      ...(overrides?.headline?.trim() ? { headline: overrides.headline.trim() } : {}),
+      ...(overrides?.message?.trim() ? { message: overrides.message.trim() } : {}),
       number: documentNumber || "",
       name: documentName || "",
       url: theirUrl,
@@ -686,7 +829,7 @@ export function ShareLinkDialog({
     let mocked = false;
     for (const target of ready) {
       const theirUrl = target.url || url;
-      const built = emailPayload(target.name, theirUrl);
+      const built = emailPayload(target.name, theirUrl, emailFieldsFor(target.name) ?? undefined);
       try {
         const response = await fetch("/api/share/email", {
           method: "POST",
@@ -823,6 +966,14 @@ export function ShareLinkDialog({
     }
     pendingLock.current = true;
     setPending("send");
+    try {
+      await persistCoverNote();
+    } catch {
+      pendingLock.current = false;
+      setPending(null);
+      toast.error("Could not save the project manager note.");
+      return;
+    }
     const rows = new Map<string, SentPerson>();
     let textMocked = false;
     let emailMocked = false;
@@ -908,7 +1059,115 @@ export function ShareLinkDialog({
     setSubject(composedSubject);
     setMessageBaseline(composedMessage);
     setSubjectBaseline(composedSubject);
+    setEmailHeadline(composedEmail.headline);
+    setEmailBody(composedEmail.message);
+    setEmailHeadlineBaseline(composedEmail.headline);
+    setEmailBodyBaseline(composedEmail.message);
+    setActiveTemplateId("default");
     setEditingMessage(false);
+  }
+
+  async function persistCoverNote() {
+    if (kind !== "estimate" || !onCoverNote) return;
+    const next = includePm ? pmNote.trim() : "";
+    if (next === coverNote.trim()) return;
+    await onCoverNote(next);
+  }
+
+  function applyShareTemplate(id: string) {
+    setActiveTemplateId(id);
+    if (id === "default") {
+      setMessage(composedMessage);
+      setSubject(composedSubject);
+      setEmailHeadline(composedEmail.headline);
+      setEmailBody(composedEmail.message);
+      return;
+    }
+    const saved = savedTemplates.find((item) => item.id === id);
+    const built = saved ? null : builtInShareTemplate(id);
+    const source = saved ?? built;
+    if (!source) return;
+    const link = shareTokens.link.trim();
+    const text = fillShareTokens(source.text, shareTokens).trim();
+    const email = splitShareEmailDraft(fillShareTokens(source.email, shareTokens));
+    setMessage(link && text && !text.includes(link) ? `${text}\n${link}` : text);
+    if (email.headline) setEmailHeadline(email.headline);
+    if (email.message) setEmailBody(email.message);
+    if (saved?.subject.trim()) setSubject(fillShareTokens(saved.subject, shareTokens));
+  }
+
+  function saveShareTemplate(name: string) {
+    const label = name.trim();
+    if (!label) return;
+    const next: SavedShareTemplate = {
+      id: `saved-${Date.now()}`,
+      label: label.slice(0, 32),
+      text: tokenizeShareDraft(message, shareTokens),
+      email: tokenizeShareDraft(joinShareEmailDraft(emailHeadline, emailBody), shareTokens),
+      subject: tokenizeShareDraft(subject, shareTokens),
+    };
+    const stored = [next, ...savedTemplates.filter((item) => item.label.toLowerCase() !== label.toLowerCase())].slice(0, 8);
+    setSavedTemplates(stored);
+    writeSavedShareTemplates(stored);
+    setActiveTemplateId(next.id);
+    toast.success(`Saved “${label}”.`);
+  }
+
+  async function handleTest() {
+    if (pendingLock.current || kind !== "estimate") return;
+    const phone = tester?.phone?.trim() || "";
+    const emailAddr = tester?.email?.trim() || "";
+    const sendText = textTargets.length > 0;
+    const sendEmail = emailTargets.length > 0;
+    if (!sendText && !sendEmail) {
+      toast.error("Choose a text or an email.");
+      return;
+    }
+    const theirUrl = primary?.url || url;
+    if (sendText) {
+      if (!looksLikePhone(phone)) {
+        toast.error("Add your mobile on your profile to text yourself a test.");
+        return;
+      }
+      if (!theirUrl || (!message.includes(url) && !message.includes(theirUrl))) {
+        toast.error("Keep the share link in the message.");
+        return;
+      }
+    }
+    if (sendEmail) {
+      if (!looksLikeEmail(emailAddr)) {
+        toast.error("Add your email on your profile to email yourself a test.");
+        return;
+      }
+      const problem = emailProblem([
+        { id: "test", name: tester?.name || primary?.name || "You", email: emailAddr, url: theirUrl },
+      ]);
+      if (problem) {
+        toast.error(problem);
+        return;
+      }
+    }
+    pendingLock.current = true;
+    setPending("test");
+    try {
+      await persistCoverNote();
+      if (sendText) {
+        const report = await deliverText([
+          { id: "test", name: tester?.name || "You", phone, url: theirUrl },
+        ]);
+        if (report.failed) return;
+      }
+      if (sendEmail) {
+        const report = await deliverEmail([
+          { id: "test", name: tester?.name || "You", email: emailAddr, url: theirUrl },
+        ]);
+        if (report.failed) return;
+      }
+      toast.success("Sent a test to you.");
+    } finally {
+      pendingLock.current = false;
+      setPending(null);
+    }
   }
 
   async function continueFromSign(image: string) {
@@ -972,7 +1231,23 @@ export function ShareLinkDialog({
           : delivered.length > 1
             ? "Each of them can review and sign from their phone — no login needed."
             : "They can review and sign from their phone — no login needed.";
-    const sending = pending === "send";
+    const sending = pending === "send" || pending === "test";
+    const estimateCompose = kind === "estimate" && phase === "compose";
+    const previewFields = emailFieldsFor(primary?.name || "there");
+    const previewText = outboundShareText({
+      message,
+      fromUrl: url,
+      toUrl: previewUrl,
+      pmNote,
+      includePmNote: includePm,
+      omitPmFromText: skipPmOnText,
+    });
+    const templateChoices = [
+      { id: "default", label: "Default" },
+      { id: "short", label: "Short" },
+      { id: "questions", label: "Questions" },
+      ...savedTemplates.map((item) => ({ id: item.id, label: item.label })),
+    ];
 
     function setChannel(id: string, field: "text" | "email", checked: boolean) {
       setChannels((current) => {
@@ -1010,8 +1285,139 @@ export function ShareLinkDialog({
       <Dialog unsavedGuard={false} open={open} onOpenChange={onOpenChange}>
         <DialogContent
           showCloseButton={false}
-          className="flex max-h-[min(90dvh,44rem)] min-w-0 flex-col gap-0 overflow-x-hidden overflow-y-auto p-0 shadow-[0_24px_70px_-28px_rgba(0,0,0,0.45)] sm:max-w-[440px] rounded-[22px]"
+          className={cn(
+            "flex min-w-0 flex-col gap-0 overflow-x-hidden p-0 shadow-[0_24px_70px_-28px_rgba(0,0,0,0.45)] rounded-[22px]",
+            estimateCompose
+              ? "h-[min(92dvh,800px)] max-h-[min(92dvh,800px)] overflow-hidden sm:max-w-[980px]"
+              : "max-h-[min(90dvh,44rem)] overflow-y-auto sm:max-w-[440px]",
+          )}
         >
+          {estimateCompose ? (
+            <EstimateSendComposer
+              number={documentNumber?.trim() || ""}
+              title={place.title}
+              subtitle={place.subtitle}
+              signedLabel={
+                contractorSigned && signedName
+                  ? `Signed by ${signedName}${signedWhen ? ` · ${formatDateShort(signedWhen)}` : ""}`
+                  : ""
+              }
+              onResign={
+                contractorSign
+                  ? () => {
+                      setSignSession((value) => value + 1);
+                      setPhase("sign");
+                    }
+                  : undefined
+              }
+              people={roster.map((person) => ({
+                id: person.id,
+                name: person.name,
+                role: person.role?.trim() || "Homeowner",
+                phone: phones[person.id] ?? person.phone,
+                email: emails[person.id] ?? person.email,
+                textOn: Boolean(channels[person.id]?.text),
+                emailOn: Boolean(channels[person.id]?.email),
+                editing:
+                  editingChannel === `${person.id}:text`
+                    ? "text"
+                    : editingChannel === `${person.id}:email`
+                      ? "email"
+                      : null,
+              }))}
+              onToggleChannel={setChannel}
+              onEditChannel={(id, field) => {
+                if (field) setEditingChannel(`${id}:${field}`);
+                else setEditingChannel((current) => (current?.startsWith(`${id}:`) ? null : current));
+              }}
+              onPhone={updatePhone}
+              onEmail={updateEmail}
+              canAddSigner={Boolean(onAddSigner)}
+              addingSigner={addingSigner}
+              draftName={draftName}
+              draftPhone={draftPhone}
+              draftEmail={draftEmail}
+              addingPending={addingPending}
+              onStartAdd={() => setAddingSigner(true)}
+              onCancelAdd={() => setAddingSigner(false)}
+              onDraftName={setDraftName}
+              onDraftPhone={setDraftPhone}
+              onDraftEmail={setDraftEmail}
+              onSubmitSigner={(event) => void submitSigner(event)}
+              messageMode={messageMode}
+              onMessageMode={(mode) => {
+                setMessageMode(mode);
+                setEditingMessage(false);
+              }}
+              templates={templateChoices}
+              activeTemplateId={activeTemplateId}
+              onApplyTemplate={applyShareTemplate}
+              onSaveTemplate={saveShareTemplate}
+              message={message}
+              onMessage={(value) => {
+                setMessage(value);
+                setActiveTemplateId(null);
+              }}
+              subject={subject}
+              onSubject={(value) => {
+                setSubject(value);
+                setActiveTemplateId(null);
+              }}
+              emailHeadline={emailHeadline}
+              onEmailHeadline={(value) => {
+                setEmailHeadline(value);
+                setActiveTemplateId(null);
+              }}
+              emailBody={emailBody}
+              onEmailBody={(value) => {
+                setEmailBody(value);
+                setActiveTemplateId(null);
+              }}
+              inserts={[
+                { id: "name", label: "First name", value: shareTokens.name },
+                { id: "address", label: "Address", value: shareTokens.address },
+                { id: "number", label: "Proposal #", value: shareTokens.number },
+                { id: "link", label: "Link", value: shareTokens.link },
+                { id: "company", label: "Company", value: shareTokens.company },
+              ]}
+              pmName={sender?.name?.trim() || "Project manager"}
+              pmTitle={sender?.title?.trim() || "Project Manager"}
+              pmPhone={sender?.phone?.trim() || ""}
+              pmNote={pmNote}
+              includePm={includePm}
+              skipPmOnText={skipPmOnText}
+              onPmNote={setPmNote}
+              onIncludePm={setIncludePm}
+              onSkipPmOnText={setSkipPmOnText}
+              previewText={previewText}
+              previewUrl={previewUrl}
+              previewCompany={companyName?.trim() || ""}
+              previewTitle="Your roofing proposal is ready"
+              previewDomain={sharePreviewHost(previewUrl, companyWebsite || "")}
+              previewSubject={subject}
+              previewHeadline={previewFields?.headline || emailHeadline}
+              previewEmailBody={previewFields?.message || emailBody}
+              linkMissing={Boolean(previewUrl) && !message.includes(url) && !message.includes(previewUrl)}
+              onCopy={() => void handleCopy(previewUrl)}
+              onDownload={
+                onDownloadPdf
+                  ? () => {
+                      setPending("pdf");
+                      void Promise.resolve(onDownloadPdf())
+                        .catch(() => toast.error("Could not build the PDF."))
+                        .finally(() => setPending(null));
+                    }
+                  : undefined
+              }
+              onTest={() => void handleTest()}
+              onSend={() => void handleSend()}
+              sendLabel={sendActionLabel(textTargets.length, emailTargets.length, pending === "send")}
+              pending={pending !== null}
+              canSend={Boolean(url) && (textTargets.length > 0 || emailTargets.length > 0)}
+            />
+          ) : null}
+          {estimateCompose ? null : (
+          <>
           <DialogClose className="absolute top-4 right-4 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
             <X className="size-4" />
             <span className="sr-only">Close</span>
@@ -1422,6 +1828,8 @@ export function ShareLinkDialog({
                 </Button>
               </div>
             </>
+          )}
+          </>
           )}
         </DialogContent>
       </Dialog>
