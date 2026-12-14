@@ -59,6 +59,7 @@ const EDGE_COLOR: Record<DiagramEdgeKind, string> = {
   eave: "#22c55e",
   rake: "#a855f7",
   step_flashing: "#737373",
+  flashing: "#ca8a04",
 };
 
 const EDGE_ROWS: Array<{ kind: DiagramEdgeKind | "drip"; label: string; color: string }> = [
@@ -68,6 +69,7 @@ const EDGE_ROWS: Array<{ kind: DiagramEdgeKind | "drip"; label: string; color: s
   { kind: "eave", label: "Eave", color: EDGE_COLOR.eave },
   { kind: "rake", label: "Rake", color: EDGE_COLOR.rake },
   { kind: "step_flashing", label: "Step flashing", color: "#a3a3a3" },
+  { kind: "flashing", label: "Wall flashing", color: EDGE_COLOR.flashing },
   { kind: "drip", label: "Drip edge (eave + rake)", color: "#d4d4d4" },
 ];
 
@@ -689,6 +691,7 @@ function edgeFeet(roof: DerivedRoof, kind: DiagramEdgeKind | "drip") {
   if (kind === "valley") return roof.valleysLf;
   if (kind === "eave") return roof.eavesLf;
   if (kind === "rake") return roof.rakesLf;
+  if (kind === "flashing") return roof.flashingLf ?? 0;
   return roof.stepFlashingLf;
 }
 

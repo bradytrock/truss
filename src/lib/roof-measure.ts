@@ -39,8 +39,10 @@ export const EDGE_COLORS: Record<EdgeKind, string> = {
   parapet: "#64748b",
 };
 
-/** Edges that run up the slope. Their drawn length is stretched by pitch. */
-const SLOPED_KINDS = new Set<EdgeKind>(["hip", "valley", "rake", "step_flashing"]);
+/** Edges that run straight up the slope. Their drawn length is stretched by the full pitch factor. */
+const SLOPED_KINDS = new Set<EdgeKind>(["rake", "step_flashing"]);
+/** Hips and valleys run diagonally across the slope, so they rise less per plan foot than a rake. */
+const DIAGONAL_KINDS = new Set<EdgeKind>(["hip", "valley"]);
 
 export const PITCH_RISES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18] as const;
 
@@ -105,6 +107,21 @@ export function pitchLabel(rise: number) {
 export function slopeFactor(rise: number) {
   const safe = Number.isFinite(rise) ? Math.max(0, rise) : 0;
   return 1 / Math.cos(Math.atan(safe / 12));
+}
+
+/**
+ * True length per plan foot of a hip or valley where two planes meet square in
+ * plan. For one unit of rise the seam moves 12/r1 along one plane's slope and
+ * 12/r2 along the other's. Equal 6/12 pitches give 1.061 (a rake gives 1.118).
+ */
+export function diagonalFactor(rises: number[]) {
+  const r1 = Math.max(0, Number.isFinite(rises[0]) ? (rises[0] as number) : 0);
+  const r2 = Math.max(0, Number.isFinite(rises[1] ?? rises[0]) ? ((rises[1] ?? rises[0]) as number) : r1);
+  if (r1 <= 0 || r2 <= 0) return 1;
+  const runA = 12 / r1;
+  const runB = 12 / r2;
+  const plan = Math.hypot(runA, runB);
+  return Math.hypot(plan, 1) / plan;
 }
 
 export function formatFeet(value: number) {
@@ -375,10 +392,13 @@ function planLengthFeet(drawing: RoofDrawing, edge: RoofEdge) {
   const b = pointById(drawing, edge.b);
   if (!a || !b) return 0;
   const plan = distance(a, b) * scale;
-  if (!SLOPED_KINDS.has(edge.kind)) return plan;
+  const sloped = SLOPED_KINDS.has(edge.kind);
+  const diagonal = DIAGONAL_KINDS.has(edge.kind);
+  if (!sloped && !diagonal) return plan;
   const rises = facetsTouching(drawing, edge).map((facet) => facet.pitchRise);
-  const rise = rises.length ? Math.max(...rises) : 0;
-  return plan * slopeFactor(rise);
+  if (!rises.length) return plan;
+  if (sloped) return plan * slopeFactor(Math.max(...rises));
+  return plan * diagonalFactor(rises);
 }
 
 export function measureRoof(drawing: RoofDrawing): RoofTotals {
