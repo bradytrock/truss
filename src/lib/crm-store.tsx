@@ -70,7 +70,7 @@ import {
 } from "@/lib/realtor-portal";
 import { newShareToken, shareUrl } from "@/lib/share";
 import { claimEstimatesForJob } from "@/lib/estimate-job";
-import { fillJobRecord, jobAddress, jobDraftFromOpportunity, jobsFromOpenLeads, parseLocation, type JobDraft, dedupeJobsByOpportunity, duplicateLeadJobs, remapDroppedJobId, jobInsertPayload, jobsFilledFromLeads, jobPatchFromLead, leadOverviewBackfill, uniqueNames } from "@/lib/job-record";
+import { fillJobRecord, jobAddress, jobDraftFromOpportunity, jobForLead, jobsFromOpenLeads, parseLocation, type JobDraft, dedupeJobsByOpportunity, duplicateLeadJobs, remapDroppedJobId, jobInsertPayload, jobsFilledFromLeads, jobPatchFromLead, leadOverviewBackfill, uniqueNames } from "@/lib/job-record";
 import { addressFieldsChanged, queueSatelliteMeasurement } from "@/lib/solar-measure-client";
 import { livePhotos } from "@/lib/photo-trash";
 import {
@@ -178,8 +178,10 @@ import {
 import {
   ASSIGNEE_SIGN_CONSENT_VERSION,
   assigneeSignConsentText,
+  CONVERT_TO_INVOICE_BLOCK,
   estimateAssigneeNames,
   estimateNeedsSecondSignature,
+  estimateReadyToInvoice,
   mintEstimateSignerTokens,
   nextEstimateSignature,
   signatureFieldsForRole,
@@ -560,7 +562,7 @@ import {
 } from "@/lib/returning-client";
 import { imessageEffectId, imessageEffectLabel, imessageReactionText } from "@/lib/imessage";
 import { looksLikePhone, storedPhone, toE164 } from "@/lib/phone";
-import { resolveCustomerName, applyCoOwnerToEstimate, coOwnerContact, type CustomerRecord } from "@/lib/parties";
+import { resolveCustomerName, applyCoOwnerToEstimate, coOwnerContact, withCoOwnerSigner, type CustomerRecord } from "@/lib/parties";
 import { isMissingPhotoReports, missingPhotoReportsMessage, missingPageShareMessage, isMissingPageShare, parsePageTemplate } from "@/lib/photo-report";
 import { canDecidePayAtClose, canDeleteJobs, canLeadCompany, canLoginAs, canManageAutomations, canManageSettings, canViewProjectFinancials, loginAsTargets, scopeBook, scopeDescription } from "@/lib/visibility";
 import {
@@ -9666,6 +9668,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     async (estimateId: string) => {
       const estimate = state.estimates.find((item) => item.id === estimateId);
       if (!estimate) throw new Error("Estimate not found.");
+      const estimateJob =
+        (estimate.jobId ? state.jobs.find((item) => item.id === estimate.jobId) : undefined) ??
+        jobForLead(state.jobs, estimate.opportunityId);
+      if (!estimateReadyToInvoice(withCoOwnerSigner(estimate, estimateJob, state.contacts))) {
+        toast.error(CONVERT_TO_INVOICE_BLOCK);
+        throw new Error(CONVERT_TO_INVOICE_BLOCK);
+      }
       const billed = invoiceLinesFromEstimate(
         estimate,
         state.estimateLines,
@@ -9786,6 +9795,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       companySettings,
       load,
       recordCompanyAudit,
+      state.contacts,
       state.estimateLines,
       state.estimates,
       state.invoices,

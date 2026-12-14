@@ -13,6 +13,7 @@ import {
   secondHomeownerDraft,
   shareContactsForEstimate,
   shareContactsForInvoice,
+  withCoOwnerSigner,
 } from "./parties.ts";
 import type { Contact, Estimate, Invoice, Job } from "./types.ts";
 
@@ -191,6 +192,22 @@ const arrowwood = job({
   relatedContactIds: [jenn.id, manager.id],
 });
 assert.equal(coOwnerContact(arrowwood, [dana, jenn, manager], dana.id)?.id, jenn.id);
+assert.equal(
+  withCoOwnerSigner(
+    { status: "sent", contactId: dana.id, secondContactId: null },
+    arrowwood,
+    [dana, jenn, manager],
+  ).secondContactId,
+  jenn.id,
+);
+assert.equal(
+  withCoOwnerSigner(
+    { status: "accepted", contactId: dana.id, secondContactId: null },
+    arrowwood,
+    [dana, jenn, manager],
+  ).secondContactId,
+  null,
+);
 assert.deepEqual(jobHomeownersForEstimate(arrowwood, [dana, jenn, manager]), {
   contactId: dana.id,
   secondContactId: jenn.id,
