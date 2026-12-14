@@ -25,7 +25,7 @@ The unsigned web demo hydrates from in-memory Northline seed and mutates locally
 - `accepted` — read-only except convert to invoice. Optional selection is frozen. `signatureName` / `signatureImage` print on the proposal and PDF.
 - `declined` — read-only.
 
-**Convert to invoice** is allowed from `sent`, `viewed`, or `accepted` if no invoice already points at this estimate. Do not convert a draft. Do not convert if there are zero included lines. Conversion does **not** change estimate status.
+**Convert to invoice** is allowed once both homeowners have signed, or a signed contract is on file, and no invoice already points at this estimate. A proposal that is still waiting on signatures cannot be converted. One homeowner is enough when the proposal has no co-owner. Do not convert a declined or archived proposal. Do not convert if there are zero included lines. Conversion does **not** change estimate status.
 
 Duplicate always creates a new `draft` with a new `EST-####` number, copied lines, copied tax/discount/deposit/terms/site, `sentAt`/`acceptedAt` cleared, and name suffixed ` (copy)` if it does not already end that way.
 

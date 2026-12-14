@@ -6,7 +6,7 @@
 
 export type DiagramPoint = { x: number; y: number };
 
-export type DiagramEdgeKind = "ridge" | "hip" | "valley" | "eave" | "rake" | "step_flashing";
+export type DiagramEdgeKind = "ridge" | "hip" | "valley" | "eave" | "rake" | "step_flashing" | "flashing";
 
 export type ViewEdge = {
   kind: DiagramEdgeKind;
@@ -523,5 +523,6 @@ export function structureAnchors(structures: StructurePinInput[], diagram: ViewD
 
 export function edgeKindLabel(kind: DiagramEdgeKind) {
   if (kind === "step_flashing") return "Step flashing";
+  if (kind === "flashing") return "Wall flashing";
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
 }

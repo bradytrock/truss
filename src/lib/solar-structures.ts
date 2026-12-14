@@ -268,6 +268,7 @@ export function aggregateStructureRoofs(
   let eaves = 0;
   let rakes = 0;
   let step = 0;
+  let wallFlashing = 0;
   let facets = 0;
   let steepSqFt = 0;
   let wasteWeight = 0;
@@ -297,6 +298,7 @@ export function aggregateStructureRoofs(
     eaves += roof.eavesLf;
     rakes += roof.rakesLf;
     step += roof.stepFlashingLf;
+    wallFlashing += roof.flashingLf ?? 0;
     facets += roof.facets;
     steepSqFt += roof.steepSqFt;
     const weight = Math.max(0.01, roof.totalSquares);
@@ -362,6 +364,7 @@ export function aggregateStructureRoofs(
     eavesLf: round1(eaves),
     rakesLf: round1(rakes),
     stepFlashingLf: round1(step),
+    flashingLf: round1(wallFlashing),
     dripEdgeLf: round1(eaves + rakes),
     stories,
     layers,

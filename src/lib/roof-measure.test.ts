@@ -48,7 +48,8 @@ const hipDrawing = setEdgeKind(
   "hip",
 );
 const hip = measureRoof(hipDrawing);
-assert.equal(hip.lengths.hip, Math.round(100 * slopeFactor(12) * 100) / 100);
+// A hip runs diagonally: 100' of plan on 12/12 climbs 70.7', not 100' like a rake.
+assert.equal(hip.lengths.hip, Math.round(Math.hypot(100, 100 / Math.SQRT2) * 100) / 100);
 assert.equal(hip.lengths.ridge, 0);
 assert.equal(hip.squares, Math.round(200 * slopeFactor(12) * 100) / 100);
 

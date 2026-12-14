@@ -371,7 +371,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
   {
     name: "convert_estimate_to_invoice",
     description:
-      "Turn an existing estimate’s included lines into a draft invoice. The invoice keeps the estimate name. Do not ask them to rename it or to fill in template, contract, or measurement fields.",
+      "Turn an existing estimate’s included lines into a draft invoice. Only after both homeowners have signed, or a signed contract is on file. The invoice keeps the estimate name. Do not ask them to rename it or to fill in template, contract, or measurement fields.",
     status: "Converting the estimate…",
     gate: "ops",
     parameters: object({ estimate: str("Estimate id or number") }, ["estimate"]),

@@ -128,6 +128,48 @@ export function estimateFullySigned(
   return homeownerHasSigned(estimate, "second");
 }
 
+export const CONVERT_TO_INVOICE_BLOCK =
+  "Convert to invoice after both homeowners have signed, or after a signed contract is on file.";
+
+type InvoiceReadyEstimate = Pick<
+  Estimate,
+  "status" | "secondContactId" | "acceptedAt" | "secondAcceptedAt"
+> &
+  Partial<
+    Pick<Estimate, "signatureImage" | "secondSignatureImage" | "signedContractFileId" | "archivedAt">
+  >;
+
+/**
+ * Convert to invoice once every homeowner on the proposal has signed.
+ * A single homeowner is enough when there is no co-owner. A signed contract
+ * file on the proposal is enough on its own. Declined and archived proposals stay locked.
+ */
+export function estimateReadyToInvoice(estimate: InvoiceReadyEstimate) {
+  if (estimate.archivedAt) return false;
+  if (estimate.status === "declined") return false;
+  if (estimate.signedContractFileId?.trim()) return true;
+  return estimateFullySigned(estimate);
+}
+
+/** The project manager (or whoever prepares the proposal) has drawn their signature. */
+export function contractorHasSigned(
+  estimate: Pick<Estimate, "ownerSignedAt" | "ownerSignedImage">,
+) {
+  return Boolean(estimate.ownerSignedAt) && isSignaturePng(estimate.ownerSignedImage);
+}
+
+/**
+ * Share link fills the proposal total button while the contractor has signed
+ * and the homeowners have not. Drafts still use Send for signature.
+ */
+export function shareLinkWhileWaitingOnHomeowners(
+  estimate: InvoiceReadyEstimate & Pick<Estimate, "ownerSignedAt" | "ownerSignedImage">,
+) {
+  if (estimate.status !== "sent" && estimate.status !== "viewed") return false;
+  if (!contractorHasSigned(estimate)) return false;
+  return !estimateReadyToInvoice(estimate);
+}
+
 export function homeownersAwaitingSignature(
   estimate: Pick<
     Estimate,
