@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   ArrowUp,
+  CalendarDays,
   ChevronDown,
   FileText,
   FilePlus,
@@ -25,6 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { jobNewMenuGroups, type JobNewItemId } from "@/lib/job-new-menu";
 import { cn } from "@/lib/utils";
 
 type NewMenuAction = {
@@ -68,6 +70,7 @@ export function JobNewMenu({
   onMaterialTemplate,
   onInteraction,
   onExpense,
+  onEvent,
   onPayAtClose,
   onRequestPermit,
   onCloseout,
@@ -90,6 +93,7 @@ export function JobNewMenu({
   onMaterialTemplate: () => void;
   onInteraction: () => void;
   onExpense: () => void;
+  onEvent: () => void;
   onPayAtClose?: () => void;
   onRequestPermit?: () => void;
   /** Present only when this viewer can send the job for closeout. */
@@ -99,111 +103,39 @@ export function JobNewMenu({
 }) {
   const [open, setOpen] = useState(false);
 
-  const sales: NewMenuAction[] = [];
-  if (showEstimate) {
-    sales.push({
-      id: "estimate",
-      title: "Estimate",
-      detail: "Scope and price for the homeowner",
-      icon: FileText,
-      shortcut: "E",
-      onSelect: onEstimate,
-    });
-  }
-  if (showChangeOrder && onChangeOrder) {
-    sales.push({
-      id: "change-order",
-      title: "Change order",
-      detail: "Add or credit scope after the estimate is signed",
-      icon: FilePlus,
-      shortcut: "C",
-      onSelect: onChangeOrder,
-    });
-  }
-  if (showInvoice) {
-    sales.push({
-      id: "invoice",
-      title: "Invoice",
-      detail: "Bill the homeowner or carrier",
-      icon: ReceiptText,
-      shortcut: "I",
-      onSelect: onInvoice,
-    });
-  }
+  const runs: Record<JobNewItemId, (() => void) | undefined> = {
+    estimate: onEstimate,
+    "change-order": onChangeOrder,
+    invoice: onInvoice,
+    "pay-at-close": onPayAtClose,
+    materials: onMaterialOrder,
+    event: onEvent,
+    interaction: onInteraction,
+    expense: onExpense,
+    permit: onRequestPermit,
+    closeout: onCloseout,
+  };
 
-  if (showPayAtClose && onPayAtClose) {
-    sales.push({
-      id: "pay-at-close",
-      title: "Pay at Close Request",
-      detail: payAtCloseStarted
-        ? "Continue the qualification or open the request"
-        : "Qualify a repair paid from seller proceeds; needs company admin approval",
-      icon: Landmark,
-      shortcut: "P",
-      onSelect: onPayAtClose,
-    });
-  }
-
-  const material: NewMenuAction | null = showMaterialOrder
-    ? {
-        id: "materials",
-        title: "Material order",
-        detail: "Blank order to supplier",
-        icon: Truck,
-        onSelect: onMaterialOrder,
-      }
-    : null;
-
-  const log: NewMenuAction[] = [
-    {
-      id: "interaction",
-      title: "Interaction",
-      detail: "Call, visit or note",
-      icon: Phone,
-      shortcut: "N",
-      onSelect: onInteraction,
-    },
-  ];
-  if (showExpense) {
-    log.push({
-      id: "expense",
-      title: "Expense",
-      detail: "Job cost: dump fee, permit, labor",
-      icon: ArrowUp,
-      shortcut: "X",
-      onSelect: onExpense,
-    });
-  }
-
-  const field: NewMenuAction[] = [];
-  if (onRequestPermit) {
-    field.push({
-      id: "permit",
-      title: "Request permit",
-      detail: "Open a request in the permits queue",
-      icon: Stamp,
-      shortcut: "R",
-      onSelect: onRequestPermit,
-    });
-  }
-  if (onCloseout) {
-    field.push({
-      id: "closeout",
-      title: closeoutReturned ? "Send again for closeout" : "Send for closeout",
-      detail: closeoutReturned ? "Accounting sent this back" : "Send this job to accounting",
-      icon: Send,
-      shortcut: "C",
-      disabled: closeoutBusy,
-      onSelect: onCloseout,
-    });
-  }
-
-  const groups = [
-    sales.length ? { id: "sales", label: "Sales & billing", items: sales } : null,
-    material ? { id: "materials", label: "Materials", items: [material] } : null,
-    { id: "log", label: "Log on this job", items: log },
-    field.length ? { id: "field", label: fieldSectionLabel(field), items: field } : null,
-  ].filter((group) => group != null);
+  const groups = jobNewMenuGroups({
+    showEstimate,
+    showChangeOrder: Boolean(showChangeOrder && onChangeOrder),
+    showInvoice,
+    showPayAtClose: Boolean(showPayAtClose && onPayAtClose),
+    payAtCloseStarted,
+    showMaterialOrder,
+    showExpense,
+    showPermit: Boolean(onRequestPermit),
+    showCloseout: Boolean(onCloseout),
+    closeoutReturned,
+    closeoutBusy,
+  }).map((group) => ({
+    ...group,
+    items: group.items.map((item) => ({
+      ...item,
+      icon: MENU_ICONS[item.id],
+      onSelect: () => runs[item.id]?.(),
+    })),
+  }));
 
   const shortcuts = new Map<string, () => void>();
   for (const group of groups) {
@@ -279,13 +211,18 @@ export function JobNewMenu({
   );
 }
 
-function fieldSectionLabel(items: NewMenuAction[]) {
-  const permit = items.some((item) => item.id === "permit");
-  const closeout = items.some((item) => item.id === "closeout");
-  if (permit && closeout) return "Permits & closeout";
-  if (closeout) return "Closeout";
-  return "Permits";
-}
+const MENU_ICONS: Record<JobNewItemId, LucideIcon> = {
+  estimate: FileText,
+  "change-order": FilePlus,
+  invoice: ReceiptText,
+  "pay-at-close": Landmark,
+  materials: Truck,
+  event: CalendarDays,
+  interaction: Phone,
+  expense: ArrowUp,
+  permit: Stamp,
+  closeout: Send,
+};
 
 function NewMenuRow({
   item,
