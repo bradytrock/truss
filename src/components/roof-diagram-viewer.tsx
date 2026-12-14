@@ -10,7 +10,7 @@
 
 import { LocateFixed, Minus, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { formatMeasureDate, type RoofDiagram } from "@/lib/solar-roof";
+import { formatMeasureDate, straightenDiagramLine, type RoofDiagram } from "@/lib/solar-roof";
 import {
   cameraScaleLimits,
   centroid,
@@ -128,7 +128,11 @@ export function RoofDiagramViewer({
   const activeDiagram = hasGeometry(active?.diagram) ? active.diagram : null;
   const displayedDiagram = activeDiagram ?? diagram;
   const displayedImage = activeDiagram ? active?.imageUrl || "" : imageUrl;
-  const view = asView(displayedDiagram);
+  const view = asView({
+    ...displayedDiagram,
+    edges: displayedDiagram.edges.map((edge) => ({ ...edge, points: straightenDiagramLine(edge.points) })),
+  });
+  const [planView, setPlanView] = useState(true);
   const size = frameSize(view);
   const anchors = activeDiagram ? [] : structureAnchors(included, asView(diagram));
   const fitKey = diagramFitKey(view, displayedImage, activeId ?? "");
@@ -485,7 +489,8 @@ export function RoofDiagramViewer({
           zoomAt(event.clientX, event.clientY, 1.6);
         }}
         className={cn(
-          "relative h-[min(72vw,26rem)] w-full min-h-64 touch-none overflow-hidden rounded-xl bg-[#1c3a2a] select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:h-[28rem]",
+          "relative h-[min(72vw,26rem)] w-full min-h-64 touch-none overflow-hidden rounded-xl select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:h-[28rem]",
+          planView ? "bg-[#f4f7fb]" : "bg-[#1c3a2a]",
           hover ? "cursor-pointer" : "cursor-grab active:cursor-grabbing",
         )}
       >
@@ -499,7 +504,7 @@ export function RoofDiagramViewer({
             ["--inv-scale" as string]: String(1 / Math.max(camera.scale, 0.05)),
           }}
         >
-          {displayedImage && !imageFailed ? (
+          {displayedImage && !imageFailed && !planView ? (
             // The aerial is the measurement background. Next/Image would require remote patterns for every storage host.
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -521,9 +526,9 @@ export function RoofDiagramViewer({
                 <polygon
                   key={`${plane.id}-${index}`}
                   points={plane.points.map((point) => `${point.x},${point.y}`).join(" ")}
-                  fill={planeFill(plane.pitchRise, maxRise, state)}
-                  stroke={state === "idle" ? "none" : "#facc15"}
-                  strokeWidth={state === "idle" ? 0 : strokePx(state, camera.scale)}
+                  fill={planView ? planFill(plane.pitchRise, maxRise, state) : planeFill(plane.pitchRise, maxRise, state)}
+                  stroke={state === "idle" ? (planView ? "#334155" : "none") : "#facc15"}
+                  strokeWidth={state === "idle" ? (planView ? 1.15 / Math.max(camera.scale, 0.05) : 0) : strokePx(state, camera.scale)}
                   strokeLinejoin="round"
                 />
               );
@@ -549,6 +554,7 @@ export function RoofDiagramViewer({
                     fill="none"
                     stroke={color}
                     strokeWidth={strokePx(state, camera.scale)}
+                    strokeDasharray={edge.kind === "flashing" || edge.kind === "step_flashing" ? `${4 / Math.max(camera.scale, 0.05)} ${3 / Math.max(camera.scale, 0.05)}` : undefined}
                     strokeLinejoin="round"
                     strokeLinecap="round"
                   />
@@ -620,13 +626,28 @@ export function RoofDiagramViewer({
             </span>
           ) : null}
         </div>
-        <button
-          type="button"
-          className="absolute top-3 right-3 z-20 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-900 shadow"
-          onClick={onToggleLabels}
-        >
-          {hideLabels ? "Show labels" : "Hide labels"}
-        </button>
+        <div className="absolute top-3 right-3 z-20 flex gap-1.5">
+          <button
+            type="button"
+            className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-900 shadow"
+            onClick={() => setPlanView((value) => !value)}
+          >
+            {planView ? "Aerial" : "Plan"}
+          </button>
+          <button
+            type="button"
+            className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-900 shadow"
+            onClick={onToggleLabels}
+          >
+            {hideLabels ? "Show labels" : "Hide labels"}
+          </button>
+        </div>
+        {planView ? (
+          <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col items-center text-[10px] font-semibold text-slate-700">
+            <span className="block h-0 w-0 border-x-[5px] border-b-[12px] border-x-transparent border-b-slate-700" />
+            <span>N</span>
+          </div>
+        ) : null}
         <div className="absolute right-2 bottom-2 z-20 flex flex-col gap-1">
           <MapButton label="Zoom in" onClick={() => zoomCenter(1.25)}>
             <Plus />
@@ -683,7 +704,7 @@ export function RoofDiagramViewer({
             {edgeKindLabel(kind)}
           </span>
         ))}
-        <span className="sm:ml-auto">Facet shade = pitch</span>
+        <span className="sm:ml-auto">{planView ? "Roof plan" : "Facet shade = pitch"}</span>
       </div>
     </div>
   );
@@ -798,6 +819,14 @@ function edgeState(index: number, hover: RoofHit | null, selection: Selection | 
   if (selection?.kind === "edge" && selection.index === index) return "selected";
   if (hover?.type === "edge" && hover.index === index) return "hover";
   return "idle";
+}
+
+function planFill(rise: number, maxRise: number, state: "idle" | "hover" | "selected") {
+  if (state === "selected") return "rgba(250, 204, 21, 0.62)";
+  if (state === "hover") return "rgba(186, 230, 253, 0.95)";
+  const t = Math.min(1, rise / Math.max(1, maxRise));
+  const blue = Math.round(232 - t * 36);
+  return `rgb(${blue - 18}, ${blue - 6}, ${blue})`;
 }
 
 function planeFill(rise: number, maxRise: number, state: "idle" | "hover" | "selected") {

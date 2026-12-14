@@ -33,8 +33,10 @@ const SQFT_PER_M2 = 10.76391041671;
  * Bump when square-count, edge-length, or imagery-alignment math changes.
  * Cached lookups without this version are fetched again.
  * 3: UTM data layers placed on the map, full eave/rake polylines, wall step flashing.
+ * 4: Seams recovered across unlabeled gaps, height-based ridge/hip/valley labeling,
+ *    and straight plan edges.
  */
-export const SOLAR_MEASURE_VERSION = 3;
+export const SOLAR_MEASURE_VERSION = 4;
 
 export type LatLng = { lat: number; lng: number };
 
@@ -1808,6 +1810,36 @@ function lengthOnPlane(planMeters: number, slope: number, plane: RasterPlane) {
   return Math.hypot(planMeters, rise);
 }
 
+/**
+ * Straighten a nearly straight trace so the plan reads as drawn roof lines.
+ * Lengths stay on the measured edge; only the drawn points change.
+ */
+export function straightenDiagramLine(points: DiagramPoint[]) {
+  if (points.length < 3) return points;
+  const start = points[0];
+  const end = points[points.length - 1];
+  if (!start || !end) return points;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const len = Math.hypot(dx, dy) || 1;
+  let max = 0;
+  for (const point of points) {
+    max = Math.max(max, Math.abs((point.x - start.x) * dy - (point.y - start.y) * dx) / len);
+  }
+  return max <= 1.75 ? [start, end] : points;
+}
+
+export function straightenDiagram(diagram: RoofDiagram): RoofDiagram {
+  return {
+    ...diagram,
+    planes: diagram.planes.map((plane) => ({
+      ...plane,
+      points: plane.points.length > 3 ? plane.points : plane.points,
+    })),
+    edges: diagram.edges.map((edge) => ({ ...edge, points: straightenDiagramLine(edge.points) })),
+  };
+}
+
 function classifyExterior(geom: { slope: number; inward: number }, plane: RasterPlane): TraceKind {
   if (isFlatPlane(plane)) return "eave";
   if (geom.slope >= 0.6) return "rake";
@@ -1922,9 +1954,9 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
 
   for (let planeIndex = 0; planeIndex < planes.length; planeIndex += 1) {
     const plane = planes[planeIndex]!;
-    polygons.push(simplifyClosed(outlineLabel(labels, grid.mask, width, height, planeIndex), 1.35));
+    polygons.push(simplifyClosed(outlineLabel(labels, grid.mask, width, height, planeIndex, mpp), 1.35));
     const grouped = new Map<number, Array<{ a: DiagramPoint; b: DiagramPoint }>>();
-    for (const edge of boundaryEdges(labels, grid.mask, width, height, planeIndex)) {
+    for (const edge of boundaryEdges(labels, grid.mask, width, height, planeIndex, mpp)) {
       const list = grouped.get(edge.neighbor) ?? [];
       list.push({ a: edge.a, b: edge.b });
       grouped.set(edge.neighbor, list);
@@ -1993,6 +2025,21 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
             kind = Math.max(mine.slope, theirs.slope) < 0.4 ? "ridge" : "hip";
           } else if (mine.inward < -0.15 && theirs.inward < -0.15) {
             kind = "valley";
+          }
+          // Noisy normals leave real ridges, hips, and valleys unlabeled.
+          // A ridge or hip sits above both planes; a valley sits below both.
+          // A pitch break rises on one side and falls on the other, so it stays unlabeled.
+          if (!kind && !flatMine && !flatTheirs && planMeters >= 0.8) {
+            const seamH = sampleDsmHeight(grid, mid);
+            if (seamH != null) {
+              const aboveMine = seamH - mineH;
+              const aboveTheirs = seamH - theirH;
+              if (aboveMine > 0.06 && aboveTheirs > 0.06) {
+                kind = Math.max(mine.slope, theirs.slope) < 0.4 ? "ridge" : "hip";
+              } else if (aboveMine < -0.06 && aboveTheirs < -0.06) {
+                kind = "valley";
+              }
+            }
           }
           lower.push({ kind, a, b, planMeters, meters });
         }
@@ -2078,24 +2125,43 @@ function boundaryEdges(
   width: number,
   height: number,
   label: number,
+  metersPerPixel = 0.5,
 ) {
   const edges: Array<{ a: DiagramPoint; b: DiagramPoint; neighbor: number }> = [];
-  const neighborAt = (row: number, col: number): number | null => {
+  const gapSteps = Math.max(3, Math.ceil(1.6 / Math.max(metersPerPixel, 1e-6)) + 1);
+  const neighborAt = (row: number, col: number, fromRow: number, fromCol: number): number | null => {
     if (row < 0 || col < 0 || row >= height || col >= width) return -1;
     const index = row * width + col;
     const other = labels[index] ?? -1;
     if (other === label) return null;
     if (other >= 0) return other;
     if ((mask[index] ?? 0) <= 0) return -1;
+    // An unlabeled band along a ridge or valley hides the seam. Look across it
+    // for the plane on the far side. A chimney hole returns the same plane,
+    // which stays a non-edge.
+    const stepRow = row - fromRow;
+    const stepCol = col - fromCol;
+    let r = row;
+    let c = col;
+    for (let step = 0; step < gapSteps; step += 1) {
+      if (r < 0 || c < 0 || r >= height || c >= width) return null;
+      const at = r * width + c;
+      if ((mask[at] ?? 0) <= 0) return null;
+      const found = labels[at] ?? -1;
+      if (found === label) return null;
+      if (found >= 0) return found;
+      r += stepRow;
+      c += stepCol;
+    }
     return null;
   };
   for (let row = 0; row < height; row += 1) {
     for (let col = 0; col < width; col += 1) {
       if (labels[row * width + col] !== label) continue;
-      const north = neighborAt(row - 1, col);
-      const south = neighborAt(row + 1, col);
-      const west = neighborAt(row, col - 1);
-      const east = neighborAt(row, col + 1);
+      const north = neighborAt(row - 1, col, row, col);
+      const south = neighborAt(row + 1, col, row, col);
+      const west = neighborAt(row, col - 1, row, col);
+      const east = neighborAt(row, col + 1, row, col);
       if (north != null) edges.push({ a: { x: col, y: row }, b: { x: col + 1, y: row }, neighbor: north });
       if (east != null) edges.push({ a: { x: col + 1, y: row }, b: { x: col + 1, y: row + 1 }, neighbor: east });
       if (south != null) edges.push({ a: { x: col + 1, y: row + 1 }, b: { x: col, y: row + 1 }, neighbor: south });
@@ -2157,8 +2223,9 @@ function outlineLabel(
   width: number,
   height: number,
   label: number,
+  metersPerPixel = 0.5,
 ) {
-  const edges = boundaryEdges(labels, mask, width, height, label);
+  const edges = boundaryEdges(labels, mask, width, height, label, metersPerPixel);
   const lines = stitchSegments(edges);
   lines.sort((a, b) => polylineMeters(b, 1) - polylineMeters(a, 1));
   return lines[0] ?? [];
@@ -2338,6 +2405,7 @@ export function deriveWithRaster(input: {
     })),
     edges: sane && traced.edges.length ? traced.edges : fallback.diagram.edges,
   };
+  const drawn = straightenDiagram(diagram);
   return assembleDerived({
     planes: segments.map((segment, index) => ({
       rise: pitchRiseFromDegrees(segment.pitchDegrees),
@@ -2347,8 +2415,8 @@ export function deriveWithRaster(input: {
     lengths,
     imageryDate: input.imageryDate,
     imageryQuality: input.imageryQuality,
-    diagram,
-    outline: diagram.outline,
+    diagram: drawn,
+    outline: drawn.outline,
     planeFit: traced.planeFit,
     coverageScale: scale,
     unknownEdgeLf: sane ? traced.unknownEdgeLf : 0,

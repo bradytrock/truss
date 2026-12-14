@@ -441,53 +441,56 @@ async function fetchSolarRoof(lat: number, lng: number, key: string): Promise<So
   let componentKey = "";
   let image: SolarImage | null = null;
   let roofFound = Boolean(roof);
-  const layersUrl = new URL("https://solar.googleapis.com/v1/dataLayers:get");
-  layersUrl.searchParams.set("location.latitude", String(seed.lat));
-  layersUrl.searchParams.set("location.longitude", String(seed.lng));
-  layersUrl.searchParams.set("radiusMeters", String(segments.length ? Math.max(coverageRadius(segments, seed), 40) : 50));
-  layersUrl.searchParams.set("view", "IMAGERY_LAYERS");
-  layersUrl.searchParams.set("requiredQuality", "LOW");
-  layersUrl.searchParams.set("pixelSizeMeters", "0.25");
-  layersUrl.searchParams.set("key", key);
+  const layerAttempts = [
+    { quality: "HIGH", pixelSize: "0.1" },
+    { quality: "LOW", pixelSize: "0.25" },
+  ];
   try {
-    const layersResponse = await fetch(layersUrl, { cache: "no-store", signal: AbortSignal.timeout(20000) });
-    if (layersResponse.ok) {
+    for (const attempt of layerAttempts) {
+      if (image) break;
+      const layersUrl = new URL("https://solar.googleapis.com/v1/dataLayers:get");
+      layersUrl.searchParams.set("location.latitude", String(seed.lat));
+      layersUrl.searchParams.set("location.longitude", String(seed.lng));
+      layersUrl.searchParams.set("radiusMeters", String(segments.length ? Math.max(coverageRadius(segments, seed), 40) : 50));
+      layersUrl.searchParams.set("view", "IMAGERY_LAYERS");
+      layersUrl.searchParams.set("requiredQuality", attempt.quality);
+      layersUrl.searchParams.set("pixelSizeMeters", attempt.pixelSize);
+      layersUrl.searchParams.set("key", key);
+      const layersResponse = await fetch(layersUrl, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+      if (!layersResponse.ok) continue;
       const layers = asRecord(await layersResponse.json());
       const rgbUrl = typeof layers.rgbUrl === "string" ? layers.rgbUrl : "";
       const maskUrl = typeof layers.maskUrl === "string" ? layers.maskUrl : "";
       const dsmUrl = typeof layers.dsmUrl === "string" ? layers.dsmUrl : "";
-      if (rgbUrl && maskUrl && dsmUrl) {
-        const [rgb, mask, dsm] = await Promise.all([
-          fetchBuffer(rgbUrl, key),
-          fetchBuffer(maskUrl, key),
-          fetchBuffer(dsmUrl, key),
-        ]);
-        if (rgb && mask && dsm) {
-          // The layers are cut around the pin, so frame them on the pin, not the building center.
-          const grid = await gridFromSolarLayers({ rgb, mask, dsm, center: seed });
-          if (grid) {
-            image = { bytes: grid.png, contentType: "image/png", width: grid.bounds.width, height: grid.bounds.height };
-            const pinned = derivePinnedRoof({
-              segments,
-              seed,
-              grid: grid.grid,
-              bounds: grid.bounds,
-              imageryDate: parsed?.imageryDate ?? null,
-              imageryQuality: parsed?.imageryQuality ?? "",
-              buildingId,
-              ...coverage,
-            });
-            if (pinned.roof) {
-              roof = pinned.roof;
-              componentKey = pinned.componentKey;
-              roofFound = pinned.roofFound;
-            } else if (!pinned.roofFound && !pinNearSegments(seed, segments, 18)) {
-              roof = null;
-              componentKey = "";
-              roofFound = false;
-            }
-          }
-        }
+      if (!rgbUrl || !maskUrl || !dsmUrl) continue;
+      const [rgb, mask, dsm] = await Promise.all([
+        fetchBuffer(rgbUrl, key),
+        fetchBuffer(maskUrl, key),
+        fetchBuffer(dsmUrl, key),
+      ]);
+      if (!rgb || !mask || !dsm) continue;
+      // The layers are cut around the pin, so frame them on the pin, not the building center.
+      const grid = await gridFromSolarLayers({ rgb, mask, dsm, center: seed });
+      if (!grid) continue;
+      image = { bytes: grid.png, contentType: "image/png", width: grid.bounds.width, height: grid.bounds.height };
+      const pinned = derivePinnedRoof({
+        segments,
+        seed,
+        grid: grid.grid,
+        bounds: grid.bounds,
+        imageryDate: parsed?.imageryDate ?? null,
+        imageryQuality: parsed?.imageryQuality ?? "",
+        buildingId,
+        ...coverage,
+      });
+      if (pinned.roof) {
+        roof = pinned.roof;
+        componentKey = pinned.componentKey;
+        roofFound = pinned.roofFound;
+      } else if (!pinned.roofFound && !pinNearSegments(seed, segments, 18)) {
+        roof = null;
+        componentKey = "";
+        roofFound = false;
       }
     }
   } catch {
