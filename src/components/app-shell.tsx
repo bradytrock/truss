@@ -3,8 +3,39 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BookOpen, LayoutGrid, Menu, Search, Settings } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import {
+  BookOpen,
+  Briefcase,
+  Calendar,
+  ChartColumn,
+  ClipboardList,
+  DollarSign,
+  File,
+  FileText,
+  House,
+  ImageIcon,
+  Inbox,
+  LayoutGrid,
+  Map as MapIcon,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Settings,
+  SquareCheck,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { useCrm } from "@/lib/crm-store";
 import { PermitCloseoutHost } from "@/components/permit-closeout-host";
 import { onboardingStep } from "@/lib/invite-onboarding";
@@ -55,7 +86,7 @@ import {
   canViewTraining,
   canCreateEstimates,
 } from "@/lib/visibility";
-import { appNavFooterItems, appNavSections } from "@/lib/app-nav";
+import { appNavFooterItems, appNavSections, type AppNavIcon } from "@/lib/app-nav";
 import { groupLoginAsTargets, readLoginAsRecent, recentLoginAsTargets, rememberLoginAsRecent } from "@/lib/login-as";
 import { isInboxPath } from "@/lib/inbox";
 import { messageThreads } from "@/lib/job-messages";
@@ -69,6 +100,7 @@ import { COURSE } from "@/lib/training/engine";
 import { SEAT_ROLE_LABELS } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProductWordmark } from "@/components/brand";
+import { PRODUCT_NAME } from "@/lib/product";
 import { CreateMenu } from "@/components/create-menu";
 import { NotificationsMenu } from "@/components/notifications-menu";
 import { isAutomationBuilderPath, SettingsMobileBar, settingsSectionLabel } from "@/components/settings-nav";
@@ -192,6 +224,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const jobsBoardLayout = pathname === "/jobs";
   const fillLayout = inboxLayout || mapLayout || measureLayout || contactsLayout || jobsBoardLayout;
   const marketingSuite = pathname === "/marketing" || pathname.startsWith("/marketing/");
+  const sidebar = useSidebarCollapse();
+  const sidebarRevealed = !sidebar.collapsed || sidebar.peek;
 
   if (marketingSuite) {
     return <div className="flex h-dvh min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#f4f3f1]">{children}</div>;
@@ -200,36 +234,65 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div
       className={cn(
-        "grid w-full flex-1 bg-sidebar md:grid-cols-[13.5rem_minmax(0,1fr)]",
+        "app-shell-grid grid w-full flex-1 bg-[#0c0c0e]",
+        sidebar.ready && "is-sidebar-ready",
         fillLayout ? "h-dvh max-h-dvh min-h-0 overflow-hidden" : "min-h-dvh",
       )}
+      style={{ ["--app-sidebar" as string]: sidebar.collapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED }}
     >
       <aside
         className={cn(
-          "hidden flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex",
+          "relative hidden md:block",
           fillLayout ? "h-full min-h-0" : "sticky top-0 h-dvh self-start",
+          sidebar.peek && "z-40",
         )}
+        onPointerEnter={sidebar.onPointerEnter}
+        onMouseEnter={sidebar.onMouseEnter}
+        onPointerLeave={sidebar.onPointerLeave}
+        onMouseLeave={sidebar.onPointerLeave}
+        onFocusCapture={sidebar.onFocusCapture}
+        onBlurCapture={sidebar.onBlurCapture}
       >
-        <SidebarBrand apps={launcherApps} pathname={pathname} company={user.company} />
-        <div className="min-h-0 flex-1 overflow-y-auto py-1">
-          <Nav pathname={pathname} />
+        <div
+          className={cn(
+            "absolute inset-y-0 left-0 overflow-hidden border-r border-white/10 bg-[#0c0c0e]",
+            sidebar.peek && "shadow-[16px_0_40px_rgba(0,0,0,0.45)]",
+            sidebar.ready &&
+              "transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          )}
+          style={{ width: sidebarRevealed ? SIDEBAR_EXPANDED : SIDEBAR_COLLAPSED }}
+        >
+          <SidebarChrome
+            apps={launcherApps}
+            pathname={pathname}
+            company={user.company}
+            revealed={sidebarRevealed}
+            pinnedOpen={!sidebar.collapsed}
+            onToggle={sidebar.toggle}
+            onPeekLock={sidebar.setPeekLock}
+            showCollapse
+          />
         </div>
-        <SidebarFooter pathname={pathname} />
       </aside>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side="left"
-          className="flex h-full w-72 flex-col bg-sidebar p-0 text-sidebar-foreground sm:max-w-72"
+          showCloseButton
+          className="flex h-full w-64 flex-col gap-0 bg-[#0c0c0e] p-0 text-white sm:max-w-64"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Navigation</SheetTitle>
           </SheetHeader>
-          <SidebarBrand apps={launcherApps} pathname={pathname} company={user.company} />
-          <div className="min-h-0 flex-1 overflow-y-auto py-1">
-            <Nav pathname={pathname} onNavigate={() => setMobileOpen(false)} />
-          </div>
-          <SidebarFooter pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+          <SidebarChrome
+            apps={launcherApps}
+            pathname={pathname}
+            company={user.company}
+            revealed
+            pinnedOpen
+            onNavigate={() => setMobileOpen(false)}
+            showCollapse={false}
+          />
         </SheetContent>
       </Sheet>
 
@@ -251,7 +314,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu />
             </Button>
             <SettingsCrumb />
-            <SearchTrigger />
+            <SearchTrigger hideOnDesktop />
             <div className="ml-auto flex items-center gap-1.5">
               <CompanyAdminPill />
               <NotificationsMenu />
@@ -330,22 +393,266 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 
-function SidebarBrand({
+const SIDEBAR_EXPANDED = "16rem";
+const SIDEBAR_COLLAPSED = "4.125rem";
+const SIDEBAR_STORAGE_KEY = "truss.sidebarCollapsed";
+const OPEN_SEARCH_EVENT = "truss-open-search";
+
+const NAV_ICONS: Record<AppNavIcon, LucideIcon> = {
+  home: House,
+  inbox: Inbox,
+  tasks: SquareCheck,
+  jobs: Briefcase,
+  calendar: Calendar,
+  map: MapIcon,
+  permits: FileText,
+  photos: ImageIcon,
+  contacts: Users,
+  estimates: ClipboardList,
+  invoices: File,
+  accounting: DollarSign,
+  reports: ChartColumn,
+  training: BookOpen,
+  settings: Settings,
+};
+
+export function openAppSearch() {
+  window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
+}
+
+function useSidebarCollapse() {
+  const [collapsed, setCollapsed] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [peek, setPeek] = useState(false);
+  const collapsedRef = useRef(false);
+  const hoveringRef = useRef(false);
+  const peekLockRef = useRef(false);
+  const suppressPeekRef = useRef(false);
+  const openTimer = useRef<number | null>(null);
+  const closeTimer = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+    collapsedRef.current = stored;
+    setCollapsed(stored);
+    const frame = requestAnimationFrame(() => {
+      requestAnimationFrame(() => setReady(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (openTimer.current) window.clearTimeout(openTimer.current);
+      if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    };
+  }, []);
+
+  function clearTimers() {
+    if (openTimer.current) window.clearTimeout(openTimer.current);
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    openTimer.current = null;
+    closeTimer.current = null;
+  }
+
+  function toggle() {
+    const next = !collapsedRef.current;
+    collapsedRef.current = next;
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+    if (next) suppressPeekRef.current = true;
+    clearTimers();
+    setPeek(false);
+    setCollapsed(next);
+  }
+
+  function setPeekLock(locked: boolean) {
+    peekLockRef.current = locked;
+    if (!locked && !hoveringRef.current) {
+      clearTimers();
+      setPeek(false);
+    }
+  }
+
+  const touchRef = useRef(false);
+
+  function beginPeek() {
+    hoveringRef.current = true;
+    if (!collapsedRef.current || suppressPeekRef.current || touchRef.current) return;
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    openTimer.current = window.setTimeout(() => setPeek(true), 70);
+  }
+
+  function onPointerEnter(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType === "touch") {
+      touchRef.current = true;
+      return;
+    }
+    beginPeek();
+  }
+
+  function onMouseEnter() {
+    beginPeek();
+  }
+
+  function onPointerLeave(event: ReactPointerEvent<HTMLElement>) {
+    const next = event.relatedTarget;
+    if (next instanceof Element && next.closest("[data-slot='popover-content']")) return;
+    hoveringRef.current = false;
+    suppressPeekRef.current = false;
+    if (openTimer.current) window.clearTimeout(openTimer.current);
+    if (peekLockRef.current) return;
+    closeTimer.current = window.setTimeout(() => setPeek(false), 120);
+  }
+
+  function onFocusCapture() {
+    if (!collapsedRef.current || suppressPeekRef.current) return;
+    clearTimers();
+    setPeek(true);
+  }
+
+  function onBlurCapture(event: ReactFocusEvent<HTMLElement>) {
+    const next = event.relatedTarget;
+    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    if (!hoveringRef.current && !peekLockRef.current) setPeek(false);
+  }
+
+  return {
+    collapsed,
+    ready,
+    peek,
+    toggle,
+    setPeekLock,
+    onPointerEnter,
+    onMouseEnter,
+    onPointerLeave,
+    onFocusCapture,
+    onBlurCapture,
+  };
+}
+
+function SidebarChrome({
   apps,
   pathname,
   company,
+  revealed,
+  pinnedOpen,
+  onToggle,
+  onNavigate,
+  onPeekLock,
+  showCollapse,
 }: {
   apps: Array<{ href: string; label: string }>;
   pathname: string;
   company: string;
+  revealed: boolean;
+  pinnedOpen: boolean;
+  onToggle?: () => void;
+  onNavigate?: () => void;
+  onPeekLock?: (locked: boolean) => void;
+  showCollapse: boolean;
+}) {
+  const expandedChrome = useExpandedChrome(revealed);
+  return (
+    <div className="flex h-full w-[16rem] shrink-0 flex-col bg-[#0c0c0e] text-white">
+      <SidebarBrand
+        apps={apps}
+        pathname={pathname}
+        company={company}
+        onPeekLock={onPeekLock}
+        onNavigate={onNavigate}
+        reserveClose={!showCollapse}
+      />
+      <div className="px-4 pb-2">
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate?.();
+            openAppSearch();
+          }}
+          aria-label="Search"
+          aria-keyshortcuts="Meta+K Control+K"
+          className={cn(
+            "flex h-9 items-center overflow-hidden rounded-lg border border-white/10 bg-white/[0.05] text-[13px] text-white/50 transition-[width,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white/[0.08] hover:text-white/80 motion-reduce:transition-none",
+            revealed ? "w-full gap-2 pr-2.5 pl-2.5" : "w-9 justify-center",
+          )}
+        >
+          <Search className="size-4 shrink-0" />
+          <span className={cn("truncate text-left", revealed ? "min-w-0 flex-1" : "sr-only")}>Search</span>
+          <span className={cn("shrink-0 text-[11px] tracking-wide text-white/35", revealed ? "inline" : "hidden")}>
+            ⌘K
+          </span>
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <Nav pathname={pathname} revealed={revealed} expandedChrome={expandedChrome} onNavigate={onNavigate} />
+      </div>
+      <SidebarFooter
+        pathname={pathname}
+        revealed={revealed}
+        pinnedOpen={pinnedOpen}
+        onToggle={onToggle}
+        onNavigate={onNavigate}
+        showCollapse={showCollapse}
+        expandedChrome={expandedChrome}
+      />
+    </div>
+  );
+}
+
+function useExpandedChrome(revealed: boolean) {
+  const [expandedChrome, setExpandedChrome] = useState(revealed);
+  const seen = useRef(false);
+  useEffect(() => {
+    if (revealed) {
+      seen.current = true;
+      setExpandedChrome(true);
+      return;
+    }
+    if (!seen.current) {
+      setExpandedChrome(false);
+      return;
+    }
+    const id = window.setTimeout(() => setExpandedChrome(false), 280);
+    return () => window.clearTimeout(id);
+  }, [revealed]);
+  return expandedChrome;
+}
+
+function SidebarBrand({
+  apps,
+  pathname,
+  company,
+  onPeekLock,
+  onNavigate,
+  reserveClose,
+}: {
+  apps: Array<{ href: string; label: string }>;
+  pathname: string;
+  company: string;
+  onPeekLock?: (locked: boolean) => void;
+  onNavigate?: () => void;
+  reserveClose?: boolean;
 }) {
   return (
-    <div className="flex items-start gap-1 border-b border-sidebar-border px-3 py-3.5">
-      <Link href="/" prefetch className="min-w-0 flex-1 rounded-sm px-1.5 py-0.5 hover:bg-white/6">
-        <ProductWordmark className="font-heading block truncate text-[0.95rem] font-medium tracking-tight" />
-        <span className="mt-0.5 block truncate text-[10px] text-sidebar-foreground/50">{company}</span>
+    <div className={cn("flex items-center gap-2 px-4 pt-4 pb-3", reserveClose && "pr-12")}>
+      <Link
+        href="/"
+        prefetch
+        onClick={onNavigate}
+        aria-label={PRODUCT_NAME}
+        className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#e11d2e] text-[12px] font-bold tracking-tight text-white"
+      >
+        TR
       </Link>
-      <AppLauncher apps={apps} pathname={pathname} />
+      <span className="w-5 shrink-0" aria-hidden />
+      <Link href="/" prefetch onClick={onNavigate} className="min-w-0 flex-1 overflow-hidden rounded-md py-0.5">
+        <ProductWordmark
+          leadClassName="text-white"
+          className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-white"
+        />
+        <span className="mt-0.5 block truncate text-[11px] leading-tight text-white/45">{company}</span>
+      </Link>
+      <AppLauncher apps={apps} pathname={pathname} onPeekLock={onPeekLock} />
     </div>
   );
 }
@@ -353,9 +660,11 @@ function SidebarBrand({
 function AppLauncher({
   apps,
   pathname,
+  onPeekLock,
 }: {
   apps: Array<{ href: string; label: string }>;
   pathname: string;
+  onPeekLock?: (locked: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -364,12 +673,18 @@ function AppLauncher({
   }, [pathname]);
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        onPeekLock?.(next);
+      }}
+    >
       <PopoverTrigger
         nativeButton
         aria-label="App launcher"
         className={cn(
-          "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground transition-colors",
+          "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white/70 transition-colors",
           "hover:bg-white/8 hover:text-white outline-none",
         )}
       >
@@ -407,16 +722,86 @@ function AppLauncher({
 }
 
 
-function navLinkClass(active: boolean) {
-  return cn(
-    "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] tracking-tight transition-colors",
-    active
-      ? "bg-sidebar-accent font-medium text-white"
-      : "text-sidebar-foreground/80 hover:bg-white/6 hover:text-white",
+function SidebarLink({
+  href,
+  label,
+  icon,
+  active,
+  badge,
+  revealed,
+  expandedChrome,
+  onNavigate,
+}: {
+  href: string;
+  label: string;
+  icon: AppNavIcon;
+  active: boolean;
+  badge?: string;
+  revealed: boolean;
+  expandedChrome: boolean;
+  onNavigate?: () => void;
+}) {
+  const Icon = NAV_ICONS[icon];
+  return (
+    <Link
+      href={href}
+      prefetch
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex h-9 items-center rounded-lg text-[13px] tracking-tight transition-colors",
+        expandedChrome && active && "bg-[#4a1d24] font-medium text-white",
+        expandedChrome && !active && "text-white/75 hover:bg-white/[0.06] hover:text-white",
+        !expandedChrome && "text-white/75",
+      )}
+    >
+      <span
+        className={cn(
+          "relative grid size-9 shrink-0 place-items-center rounded-lg",
+          !expandedChrome && active && "bg-[#4a1d24] text-white",
+          !expandedChrome && !active && "hover:bg-white/[0.06] hover:text-white",
+        )}
+      >
+        <Icon className="size-[18px]" strokeWidth={1.75} aria-hidden />
+        {badge && !expandedChrome ? (
+          <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[#e11d2e]" />
+        ) : null}
+      </span>
+      <span className="w-5 shrink-0" aria-hidden />
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate pr-1 whitespace-nowrap transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          revealed ? "translate-x-0" : "-translate-x-1",
+        )}
+      >
+        {label}
+      </span>
+      {badge && expandedChrome ? (
+        <span className="mr-2 grid h-5 min-w-5 place-items-center rounded-full bg-[#e11d2e] px-1.5 text-[10px] font-semibold text-white">
+          {badge}
+        </span>
+      ) : null}
+    </Link>
   );
 }
 
-function SidebarFooter({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function SidebarFooter({
+  pathname,
+  revealed,
+  pinnedOpen,
+  onToggle,
+  onNavigate,
+  showCollapse,
+  expandedChrome,
+}: {
+  pathname: string;
+  revealed: boolean;
+  pinnedOpen: boolean;
+  onToggle?: () => void;
+  onNavigate?: () => void;
+  showCollapse: boolean;
+  expandedChrome: boolean;
+}) {
   const { effectiveStaff } = useCrm();
   const showTraining = Boolean(effectiveStaff && canViewTraining(effectiveStaff.role));
   const showSettings = Boolean(
@@ -429,25 +814,69 @@ function SidebarFooter({ pathname, onNavigate }: { pathname: string; onNavigate?
       ? { ...item, href: "/settings/automations" }
       : item,
   );
-  if (items.length === 0) return null;
+  const toggleLabel = pinnedOpen ? "Collapse" : "Expand";
+  if (items.length === 0 && !showCollapse) return null;
 
   return (
-    <div className="mt-auto flex flex-col gap-0.5 border-t border-sidebar-border px-2 py-2">
-      {items.map((item) => {
-        const Icon = item.label === "Settings" ? Settings : BookOpen;
-        const active = item.label === "Settings" ? pathname.startsWith("/settings") : itemIsActive(pathname, item.href);
-        return (
-          <Link key={item.label} href={item.href} prefetch onClick={onNavigate} className={navLinkClass(active)}>
-            <Icon className="size-3.5 shrink-0" aria-hidden />
-            {item.label}
-          </Link>
-        );
-      })}
+    <div className="mt-auto border-t border-white/10 px-4 py-2">
+      {items.length > 0 ? (
+        <div className="flex flex-col gap-0.5 pb-1">
+          {items.map((item) => (
+            <SidebarLink
+              key={item.label}
+              href={item.href}
+              label={item.label}
+              icon={item.icon}
+              active={item.icon === "settings" ? pathname.startsWith("/settings") : itemIsActive(pathname, item.href)}
+              revealed={revealed}
+              expandedChrome={expandedChrome}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
+      ) : null}
+      {showCollapse ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={pinnedOpen}
+          aria-label={toggleLabel}
+          title={pinnedOpen ? "Collapse sidebar" : "Expand sidebar"}
+          className="flex h-9 w-full items-center rounded-lg text-[13px] text-white/70 transition-colors hover:bg-white/[0.06] hover:text-white"
+        >
+          <span className="grid size-9 shrink-0 place-items-center">
+            {pinnedOpen ? (
+              <PanelLeftClose className="size-[18px]" strokeWidth={1.75} />
+            ) : (
+              <PanelLeftOpen className="size-[18px]" strokeWidth={1.75} />
+            )}
+          </span>
+          <span className="w-5 shrink-0" aria-hidden />
+          <span
+            className={cn(
+              "truncate whitespace-nowrap transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              revealed ? "translate-x-0" : "-translate-x-1",
+            )}
+          >
+            {toggleLabel}
+          </span>
+        </button>
+      ) : null}
     </div>
   );
 }
 
-function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function Nav({
+  pathname,
+  revealed,
+  expandedChrome,
+  onNavigate,
+}: {
+  pathname: string;
+  revealed: boolean;
+  expandedChrome: boolean;
+  onNavigate?: () => void;
+}) {
   const { effectiveStaff, returningClientLeads, tasks, jobs, book, user } = useCrm();
   const notificationPrefs = useSavedNotificationPrefs(effectiveStaff?.id);
   const inboxUnread = useMemo(() => {
@@ -476,36 +905,32 @@ function Nav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => vo
   });
 
   return (
-    <nav className="flex flex-col gap-4 px-2 py-2">
+    <nav className="flex flex-col gap-0.5 px-4 pb-3">
       {sections.map((section) => (
         <div key={section.id} className="flex flex-col gap-0.5">
           {section.label ? (
-            <p className="px-2.5 pt-1 pb-1 text-[10px] tracking-[0.14em] text-sidebar-foreground/40 uppercase">
-              {section.label}
-            </p>
+            expandedChrome ? (
+              <p className="pt-3 pr-2 pb-1 pl-14 text-[10px] font-medium tracking-[0.16em] text-white/35 uppercase">
+                {section.label}
+              </p>
+            ) : (
+              <div className="mx-1 my-2 h-px bg-white/10" />
+            )
           ) : null}
           {section.items.map((item) => {
-            const active = itemIsActive(pathname, item.href);
+            const count = item.href === "/" ? homeBadge : item.href === "/messages" ? inboxUnread : 0;
             return (
-              <Link
+              <SidebarLink
                 key={item.href}
                 href={item.href}
-                prefetch
-                onClick={onNavigate}
-                className={navLinkClass(active)}
-              >
-                {item.label}
-                {item.href === "/" && homeBadge > 0 ? (
-                  <span className="ml-auto min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-medium text-primary-foreground">
-                    {homeBadge}
-                  </span>
-                ) : null}
-                {item.href === "/messages" && inboxUnread > 0 ? (
-                  <span className="ml-auto min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-medium text-primary-foreground">
-                    {inboxUnread > 99 ? "99+" : inboxUnread}
-                  </span>
-                ) : null}
-              </Link>
+                label={item.label}
+                icon={item.icon}
+                active={itemIsActive(pathname, item.href)}
+                badge={count > 0 ? (count > 99 ? "99+" : String(count)) : undefined}
+                revealed={revealed}
+                expandedChrome={expandedChrome}
+                onNavigate={onNavigate}
+              />
             );
           })}
         </div>
@@ -542,7 +967,7 @@ function CompanyAdminPill() {
   );
 }
 
-export function SearchTrigger() {
+export function SearchTrigger({ hideOnDesktop = false }: { hideOnDesktop?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const onSettings = pathname.startsWith("/settings") && !isAutomationBuilderPath(pathname);
@@ -563,8 +988,15 @@ export function SearchTrigger() {
         setOpen((current) => !current);
       }
     }
+    function onOpenSearch() {
+      setOpen(true);
+    }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_SEARCH_EVENT, onOpenSearch);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_SEARCH_EVENT, onOpenSearch);
+    };
   }, []);
 
   return (
@@ -576,6 +1008,7 @@ export function SearchTrigger() {
           "text-muted-foreground hover:text-foreground",
           onSettings &&
             "h-9 min-w-0 flex-1 justify-start gap-2 rounded-full border border-[#e6e1db] bg-[#f6f5f3] px-3 font-normal hover:bg-[#f3f1ee] sm:max-w-md",
+          hideOnDesktop && !onSettings && "md:hidden",
         )}
         onClick={() => setOpen(true)}
         aria-label="Search"

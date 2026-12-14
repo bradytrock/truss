@@ -735,4 +735,23 @@
   .confetti-piece {
     animation: none !important;
   }
+  .app-shell-grid.is-sidebar-ready {
+    transition: none;
+  }
+}
+
+/* Desktop sidebar column. The rail width is a variable so collapse can slide. */
+@media (min-width: 768px) {
+  .app-shell-grid {
+    grid-template-columns: var(--app-sidebar, 16rem) minmax(0, 1fr);
+  }
+  .app-shell-grid.is-sidebar-ready {
+    transition: grid-template-columns 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: reduce) {
+  .app-shell-grid.is-sidebar-ready {
+    transition: none;
+  }
 }
