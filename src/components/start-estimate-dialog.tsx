@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
+import { EstimateMeasurementPrompt } from "@/components/estimate-measurement-prompt";
 import { EstimateJobStep, createEstimateSeed } from "@/components/estimate-job-step";
 import { quickDialogClass } from "@/components/quick-action-form";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,12 @@ import {
 import { useCrm } from "@/lib/crm-store";
 import type { EagleviewOrder } from "@/lib/eagleview";
 import {
+  NEW_ESTIMATE_MEASUREMENT_TARGET,
+  eagleviewReportSummary,
+  estimateMeasurementLabel,
+  jobEstimatesForMeasurements,
+} from "@/lib/estimate-measurement-prompt";
+import {
   estimateJobChoices,
   resolveEstimateJobId,
   validateEstimateSeed,
@@ -29,7 +36,7 @@ import { formatMoney } from "@/lib/format";
 import { jobAddress } from "@/lib/job-record";
 import type { StartEstimateChoices } from "@/lib/start-estimate";
 import { contractTypesFromCompany, defaultContractType } from "@/lib/contract-types";
-import { JOB_MARKET_LABELS, type Job } from "@/lib/types";
+import { ESTIMATE_STATUS_LABELS, JOB_MARKET_LABELS, type Job } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const NONE = "__none__";
@@ -104,7 +111,7 @@ export function StartEstimateDialog({
   onConfirm: (choices: StartEstimateChoices) => void | Promise<void>;
 }) {
   const crm = useCrm();
-  const [step, setStep] = useState<"job" | "template">("job");
+  const [step, setStep] = useState<"job" | "template" | "measurements">("job");
   const [lockedJob, setLockedJob] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [attached, setAttached] = useState<EstimateJobChoice | null>(null);
@@ -115,6 +122,8 @@ export function StartEstimateDialog({
     reportId: string | null;
     checked: boolean;
   } | null>(null);
+  const [populateAnswer, setPopulateAnswer] = useState<"yes" | "no" | null>(null);
+  const [measurementEstimateId, setMeasurementEstimateId] = useState(NEW_ESTIMATE_MEASUREMENT_TARGET);
   const [seedSaving, setSeedSaving] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
   const seedLock = useRef(false);
@@ -156,6 +165,8 @@ export function StartEstimateDialog({
       setTemplateId(preferred && templates.some((template) => template.id === preferred) ? preferred : NONE);
       setContractTypeId(defaultContractType(contracts).id);
       setMeasurementOverride(null);
+      setPopulateAnswer(null);
+      setMeasurementEstimateId(NEW_ESTIMATE_MEASUREMENT_TARGET);
       setSession((value) => value + 1);
     }
   }
@@ -172,6 +183,43 @@ export function StartEstimateDialog({
     measurementOverride && measurementOverride.reportId === readyReportId
       ? measurementOverride.checked
       : Boolean(readyReportId);
+  const eagleviewReady = Boolean(attached && measurementOrder && measurementOrder.jobId === attached.id);
+  if (step === "measurements" && !eagleviewReady && open === wasOpen) {
+    setStep("template");
+  }
+  const eagleviewSummary = eagleviewReady && measurementOrder ? eagleviewReportSummary(measurementOrder) : "";
+  const measurementTargets = useMemo(() => {
+    const template = templates.find((item) => item.id === templateId);
+    const createdDetail =
+      templateId === NONE
+        ? "Blank proposal you're creating now"
+        : `${template?.name ?? "Selected template"} — the proposal you're creating now`;
+    const existing = attached
+      ? jobEstimatesForMeasurements(crm.estimates ?? [], attached.id, attached.opportunityId)
+      : [];
+    return [
+      {
+        id: NEW_ESTIMATE_MEASUREMENT_TARGET,
+        label: "This new estimate",
+        detail: createdDetail,
+      },
+      ...existing.map((estimate) => ({
+        id: estimate.id,
+        label: estimateMeasurementLabel(estimate),
+        detail: ESTIMATE_STATUS_LABELS[estimate.status],
+      })),
+    ];
+  }, [attached, crm.estimates, templateId, templates]);
+  const flowSteps = eagleviewReady
+    ? [
+        { id: "job" as const, label: "Job" },
+        { id: "template" as const, label: "Template" },
+        { id: "measurements" as const, label: "Measurements" },
+      ]
+    : [
+        { id: "job" as const, label: "Job" },
+        { id: "template" as const, label: "Template & measurements" },
+      ];
 
   const pendingAttachId =
     open && lockedJob && attached && attached.id !== (initialJobId?.trim() || "") ? attached.id : null;
@@ -200,6 +248,8 @@ export function StartEstimateDialog({
     setAttached(choice);
     setSelectedJobId(choice.id);
     onAttachJob(attachmentFrom(choice));
+    setPopulateAnswer(null);
+    setMeasurementEstimateId(NEW_ESTIMATE_MEASUREMENT_TARGET);
     setStep("template");
   }
 
@@ -243,6 +293,8 @@ export function StartEstimateDialog({
       setSelectedJobId(choice.id);
       setAttached(choice);
       onAttachJob(attachmentFrom(choice));
+      setPopulateAnswer(null);
+      setMeasurementEstimateId(NEW_ESTIMATE_MEASUREMENT_TARGET);
       setStep("template");
       toast.success(
         [
@@ -261,21 +313,47 @@ export function StartEstimateDialog({
     }
   }
 
-  function confirm() {
+  function submit(fillEagleview: boolean) {
     if (!attached) {
       toast.error("Pick a job or create a seed before writing an estimate.");
       setStep("job");
       return;
     }
+    const fillRoof = !fillEagleview && !eagleviewReady && Boolean(useMeasurements && hasMeasurements);
+    const selectedTarget = measurementTargets.some((item) => item.id === measurementEstimateId)
+      ? measurementEstimateId
+      : NEW_ESTIMATE_MEASUREMENT_TARGET;
     void onConfirm({
       templateId: templateId === NONE ? null : templateId,
       contractTypeId: contractTypeId || null,
-      useMeasurements: Boolean(useMeasurements && hasMeasurements && attached),
+      useMeasurements: fillEagleview || fillRoof,
+      measurementEstimateId: fillEagleview ? selectedTarget : null,
       jobId: attached.id,
       opportunityId: attached.opportunityId,
       contactId: attached.contactId,
       clientId: attached.clientId,
     });
+  }
+
+  function submitTemplate() {
+    if (!attached) {
+      toast.error("Pick a job or create a seed before writing an estimate.");
+      setStep("job");
+      return;
+    }
+    if (eagleviewReady) {
+      setStep("measurements");
+      return;
+    }
+    submit(false);
+  }
+
+  function submitMeasurements() {
+    if (populateAnswer == null) {
+      toast.error("Choose whether to populate the EagleView measurements.");
+      return;
+    }
+    submit(populateAnswer === "yes");
   }
 
   return (
@@ -290,20 +368,23 @@ export function StartEstimateDialog({
         <DialogHeader className="shrink-0 px-5 pt-5 pr-12">
           <DialogTitle>New estimate</DialogTitle>
           <DialogDescription>
-            Every estimate belongs to a job. Pick an existing job or start a new seed, then choose a template.
+            {step === "measurements"
+              ? "This job has an EagleView report. Choose whether those measurements fill an estimate, and which estimate they go into."
+              : "Every estimate belongs to a job. Pick an existing job or start a new seed, then choose a template."}
           </DialogDescription>
-          <ol className="mt-3 flex items-center gap-3 text-sm">
-            <li className="flex items-center gap-2">
-              <StepMark state={step === "job" ? "current" : "done"} index={1} />
-              <span className={step === "job" ? "font-medium" : "text-muted-foreground"}>Job</span>
-            </li>
-            <span className="h-px w-6 bg-border" aria-hidden />
-            <li className="flex items-center gap-2">
-              <StepMark state={step === "template" ? "current" : "upcoming"} index={2} />
-              <span className={cn(step === "template" ? "font-medium" : "text-muted-foreground")}>
-                Template & measurements
-              </span>
-            </li>
+          <ol className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+            {flowSteps.map((item, index) => {
+              const state = stepMarkState(flowSteps.map((entry) => entry.id), step, item.id);
+              return (
+                <li key={item.id} className="flex items-center gap-3">
+                  {index > 0 ? <span className="h-px w-6 bg-border" aria-hidden /> : null}
+                  <span className="flex items-center gap-2">
+                    <StepMark state={state} index={index + 1} />
+                    <span className={state === "current" ? "font-medium" : "text-muted-foreground"}>{item.label}</span>
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         </DialogHeader>
 
@@ -445,30 +526,38 @@ export function StartEstimateDialog({
                 </div>
               ) : null}
 
-              <div className="rounded-md border px-3 py-3">
-                <label className="flex items-start gap-3">
-                  <Checkbox
-                    checked={useMeasurements}
-                    disabled={!hasMeasurements || busy || !attached}
-                    onCheckedChange={(value) =>
-                      setMeasurementOverride({ reportId: readyReportId, checked: Boolean(value) })
-                    }
-                    className="mt-0.5"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium">Use roof measurements</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">
-                      {measurementOrder && measurementOrder.jobId === attached?.id
-                        ? "EagleView is ready. Squares, ridge, hip, valley, eave and rake lines fill from it."
-                        : measurementSource === "roof_report" && attached
+              {eagleviewReady ? (
+                <div className="rounded-md border px-3 py-3">
+                  <p className="text-sm font-medium">EagleView report is ready</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {eagleviewSummary ? `${eagleviewSummary}. ` : null}
+                    The next step asks whether those measurements fill an estimate.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-md border px-3 py-3">
+                  <label className="flex items-start gap-3">
+                    <Checkbox
+                      checked={useMeasurements}
+                      disabled={!hasMeasurements || busy || !attached}
+                      onCheckedChange={(value) =>
+                        setMeasurementOverride({ reportId: readyReportId, checked: Boolean(value) })
+                      }
+                      className="mt-0.5"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">Use roof measurements</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                        {measurementSource === "roof_report" && attached
                           ? "The in-house roof trace is ready. Squares and lengths fill matching estimate lines."
                           : reportPending
                             ? "An EagleView report is ordered. Quantities fill once it is ready."
                             : "Available once this job has a ready EagleView report or marked-ready roof trace."}
+                      </span>
                     </span>
-                  </span>
-                </label>
-              </div>
+                  </label>
+                </div>
+              )}
             </div>
             <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/40 px-5 py-3">
               {lockedJob ? (
@@ -486,7 +575,43 @@ export function StartEstimateDialog({
                   Back
                 </Button>
               )}
-              <Button type="button" className="h-9 rounded-lg px-4" disabled={busy || !attached} onClick={confirm}>
+              <Button type="button" className="h-9 rounded-lg px-4" disabled={busy || !attached} onClick={submitTemplate}>
+                {pending ? "Creating…" : eagleviewReady ? "Continue" : "Create estimate"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {step === "measurements" && attached ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+              <EstimateMeasurementPrompt
+                jobTitle={attached.title}
+                summary={eagleviewSummary}
+                answer={populateAnswer}
+                onAnswer={setPopulateAnswer}
+                targets={measurementTargets}
+                selectedId={measurementEstimateId}
+                onSelect={setMeasurementEstimateId}
+                disabled={busy}
+              />
+            </div>
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/40 px-5 py-3">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 rounded-lg bg-white px-4"
+                disabled={busy}
+                onClick={() => setStep("template")}
+              >
+                Back
+              </Button>
+              <Button
+                type="button"
+                className="h-9 rounded-lg px-4"
+                disabled={busy || populateAnswer == null}
+                onClick={submitMeasurements}
+              >
                 {pending ? "Creating…" : "Create estimate"}
               </Button>
             </div>
@@ -495,6 +620,19 @@ export function StartEstimateDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function stepMarkState(
+  order: Array<"job" | "template" | "measurements">,
+  current: "job" | "template" | "measurements",
+  id: "job" | "template" | "measurements",
+) {
+  const currentIndex = order.indexOf(current);
+  const index = order.indexOf(id);
+  if (currentIndex < 0 || index < 0) return "upcoming" as const;
+  if (index < currentIndex) return "done" as const;
+  if (index === currentIndex) return "current" as const;
+  return "upcoming" as const;
 }
 
 function StepMark({ state, index }: { state: "current" | "done" | "upcoming"; index: number }) {

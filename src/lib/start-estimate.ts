@@ -7,6 +7,7 @@ import { useCrm } from "@/lib/crm-store";
 import type { EagleviewOrder } from "@/lib/eagleview";
 import { formatJobSite } from "@/lib/leads";
 import { workMarket } from "@/lib/market";
+import { appliedMeasurementEstimateId } from "@/lib/estimate-measurement-prompt";
 import { estimateNeedsJob } from "@/lib/estimate-job-gate";
 import {
   loadRemoteRoofReport,
@@ -29,6 +30,11 @@ export type StartEstimateChoices = {
   templateId: string | null;
   contractTypeId: string | null;
   useMeasurements: boolean;
+  /**
+   * Estimate that should receive measurements when `useMeasurements` is set.
+   * Null, blank, or the new-estimate sentinel applies them to the estimate just created.
+   */
+  measurementEstimateId?: string | null;
   /** The job this estimate belongs to. Required. */
   jobId: string | null;
   opportunityId?: string | null;
@@ -219,22 +225,37 @@ export function useStartEstimate() {
           notes: template?.notes ?? "",
         });
 
+        let destination = estimate.id;
         if (choices.useMeasurements) {
           const order = readyMeasurementOrder(crm.eagleviewOrders, nextJobId ?? estimate.jobId);
           const trace = readyRoofReport(roofReport);
+          const targetId = appliedMeasurementEstimateId({
+            createdEstimateId: estimate.id,
+            selectedId: choices.measurementEstimateId,
+          });
           try {
             const applied = order
-              ? await applyEagleviewToEstimate(order.id, estimate.id)
+              ? await applyEagleviewToEstimate(order.id, targetId)
               : trace && nextJobId
-                ? await applyRoofReportToEstimate(nextJobId, estimate.id)
+                ? await applyRoofReportToEstimate(nextJobId, targetId)
                 : null;
             if (applied) {
+              destination = targetId;
               const lineCount = applied.updatedLineIds?.length ?? 0;
+              const elsewhere = targetId !== estimate.id;
+              const targetNumber =
+                crm.estimates.find((item) => item.id === targetId)?.number || "the selected estimate";
               toast.success(
-                lineCount > 1
-                  ? `Created ${estimate.number} and applied measurements to ${lineCount} lines.`
-                  : `Created ${estimate.number} and applied ${applied.quantity ?? "—"} squares.`,
+                elsewhere
+                  ? lineCount > 1
+                    ? `Created ${estimate.number}. Applied measurements to ${lineCount} lines on ${targetNumber}.`
+                    : `Created ${estimate.number}. Applied ${applied.quantity ?? "—"} squares to ${targetNumber}.`
+                  : lineCount > 1
+                    ? `Created ${estimate.number} and applied measurements to ${lineCount} lines.`
+                    : `Created ${estimate.number} and applied ${applied.quantity ?? "—"} squares.`,
               );
+            } else {
+              toast.message(`${estimate.number} created. Measurements were not applied.`);
             }
           } catch (error) {
             toast.message(
@@ -246,7 +267,7 @@ export function useStartEstimate() {
         }
 
         setOpen(false);
-        openEstimatePage(estimate.id);
+        openEstimatePage(destination);
       } catch {
         // Store already toasted.
         inflight.current = false;
