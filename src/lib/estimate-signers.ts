@@ -151,6 +151,25 @@ export function estimateReadyToInvoice(estimate: InvoiceReadyEstimate) {
   return estimateFullySigned(estimate);
 }
 
+/** The project manager (or whoever prepares the proposal) has drawn their signature. */
+export function contractorHasSigned(
+  estimate: Pick<Estimate, "ownerSignedAt" | "ownerSignedImage">,
+) {
+  return Boolean(estimate.ownerSignedAt) && isSignaturePng(estimate.ownerSignedImage);
+}
+
+/**
+ * Share link fills the proposal total button while the contractor has signed
+ * and the homeowners have not. Drafts still use Send for signature.
+ */
+export function shareLinkWhileWaitingOnHomeowners(
+  estimate: InvoiceReadyEstimate & Pick<Estimate, "ownerSignedAt" | "ownerSignedImage">,
+) {
+  if (estimate.status !== "sent" && estimate.status !== "viewed") return false;
+  if (!contractorHasSigned(estimate)) return false;
+  return !estimateReadyToInvoice(estimate);
+}
+
 export function homeownersAwaitingSignature(
   estimate: Pick<
     Estimate,

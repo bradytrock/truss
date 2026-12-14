@@ -87,6 +87,7 @@ import {
   estimateAssigneeNames,
   estimateReadyToInvoice,
   mintEstimateSignerTokens,
+  shareLinkWhileWaitingOnHomeowners,
   staffCanSignEstimate,
 } from "@/lib/estimate-signers";
 import {
@@ -246,8 +247,10 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
       ? null
       : coOwnerContact(job, crm.contacts, estimate.contactId);
   const secondSignerName = secondContact?.name || inferredCoOwner?.name || null;
-  const readyToInvoice = estimateReadyToInvoice(withCoOwnerSigner(estimate, job, crm.contacts));
+  const signingEstimate = withCoOwnerSigner(estimate, job, crm.contacts);
+  const readyToInvoice = estimateReadyToInvoice(signingEstimate);
   const canConvert = canWriteEstimate && !relatedInvoice && readyToInvoice;
+  const showShareLink = !canConvert && !relatedInvoice && shareLinkWhileWaitingOnHomeowners(signingEstimate);
   const jobPhotos = useMemo(
     () => (job ? crm.photos.filter((photo) => photo.jobId === job.id && !photo.deletedAt) : []),
     [crm.photos, job],
@@ -649,7 +652,11 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
     <Button size="lg" variant="secondary" onClick={() => router.push(`/invoices/${relatedInvoice.id}`)}>
       Open {relatedInvoice.number}
     </Button>
-  ) : estimate.status === "draft" ? (
+  ) : showShareLink ? (
+    <Button size="lg" disabled={pending} onClick={() => void openShare(false)}>
+      Share link
+    </Button>
+  ) : estimate.status === "draft" || estimate.status === "sent" || estimate.status === "viewed" ? (
     <Button size="lg" disabled={pending || totals.includedCount === 0} onClick={() => void openShare(true)}>
       <Send data-icon="inline-start" />
       Send for signature
