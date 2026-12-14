@@ -60,6 +60,15 @@ function EstimatesList() {
     prompt({ templateId: fromTemplate });
   }, [crm.hydrated, fromTemplate, prompt]);
 
+  useEffect(() => {
+    if (searchParams.get("new") !== "1" || !crm.hydrated) return;
+    if (canCreateEstimates(crm.effectiveStaff?.role ?? crm.viewer?.role)) prompt();
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("new");
+    const query = next.toString();
+    router.replace(query ? `/estimates?${query}` : "/estimates", { scroll: false });
+  }, [crm.effectiveStaff?.role, crm.hydrated, crm.viewer?.role, prompt, router, searchParams]);
+
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return crm.estimates.filter((estimate) => {
