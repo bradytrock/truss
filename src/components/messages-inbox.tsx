@@ -8,9 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
-  CheckSquare,
   ChevronsUpDown,
-  Eye,
   FileText,
   MapPin,
   Paperclip,
@@ -18,8 +16,6 @@ import {
   Phone,
   Search,
   SlidersHorizontal,
-  Square,
-  UserPlus,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -70,7 +66,7 @@ import {
   viewerFromStaff,
   visibleInboxThreads,
 } from "@/lib/message-threads";
-import { formatInboxTime, formatPhone, formatTime, initials } from "@/lib/format";
+import { formatInboxTime, formatPhone, formatTime, initials, localYmd, startOfWeek } from "@/lib/format";
 import { firstName, formatPhoneInput, looksLikePhone } from "@/lib/phone";
 import { mailHref } from "@/lib/job-emails";
 import { jobRecordHref } from "@/lib/job-record";
@@ -83,13 +79,12 @@ import { readNextStepFacts } from "@/lib/next-steps";
 import { fallbackChatReplies, type WebsiteChatThread } from "@/lib/website-chat";
 import { IMESSAGE_EFFECTS, IMESSAGE_TAPBACKS } from "@/lib/imessage";
 import {
+  appointmentLabel,
   buildInboxTimeline,
   firstHttpUrl,
   formatCallDuration,
-  formatInboxDay,
   hostOf,
   inboxAddress,
-  inboxChips,
   inboxMoney,
   inboxNextAction,
   inboxQueue,
@@ -113,32 +108,211 @@ import {
   threadOwnerId,
   type InboxCall,
   type InboxChannel,
-  type InboxChip,
   type InboxQueue,
   type InboxScope,
   type InboxTimelineEntry,
 } from "@/lib/inbox-desk";
-import type { Estimate, Job, Opportunity, TextMessage } from "@/lib/types";
+import { emptyJobInsurance } from "@/lib/insurance";
+import type { Estimate, EstimateStatus, Job, Opportunity, TextMessage } from "@/lib/types";
 const CLOSED_KEY = "truss.inbox.closed";
 
 function textOf(value: unknown) {
   return typeof value === "string" ? value : "";
 }
 
-function estimateNumberFor(
+function estimatesFor(
   estimates: Estimate[],
   jobId: string | null | undefined,
   opportunityId: string | null | undefined,
 ) {
-  const match = estimates.find(
+  return estimates.filter(
     (estimate) =>
       estimate &&
       !estimate.archivedAt &&
-      (estimate.status === "sent" || estimate.status === "viewed" || estimate.status === "accepted") &&
       ((jobId && estimate.jobId === jobId) || (opportunityId && estimate.opportunityId === opportunityId)),
   );
-  return match?.number || "";
 }
+
+type DeskMark = "Sold" | "Proposal" | "Lead" | "Production" | "Done" | "";
+
+function deskMark(input: {
+  jobStatus?: string | null;
+  stage?: string | null;
+  signed: boolean;
+  proposal: boolean;
+}): DeskMark {
+  if (input.jobStatus === "complete") return "Done";
+  if (input.jobStatus === "in_progress" || input.jobStatus === "punch") return "Production";
+  if (input.signed || input.stage === "awarded") return "Sold";
+  if (
+    input.proposal ||
+    input.stage === "bid_submitted" ||
+    input.stage === "interview" ||
+    input.stage === "supplementing" ||
+    input.stage === "estimating"
+  ) {
+    return "Proposal";
+  }
+  if (input.jobStatus || input.stage) return "Lead";
+  return "";
+}
+
+const MARK_CLASS: Record<Exclude<DeskMark, "">, string> = {
+  Sold: "bg-[#e7f6ec] text-[#1c7a42]",
+  Proposal: "bg-[#e7eefc] text-[#2f4fa8]",
+  Lead: "bg-[#efefef] text-[#5e5e5e]",
+  Production: "bg-[#f6efe4] text-[#8a5a24]",
+  Done: "bg-[#ececec] text-[#3a3a3a]",
+};
+
+const HEADER_MARK: Record<Exclude<DeskMark, "">, string> = {
+  Sold: "Job sold",
+  Proposal: "Proposal out",
+  Lead: "New lead",
+  Production: "In production",
+  Done: "Job done",
+};
+
+const AVATAR_TONES = [
+  "bg-[#f6e4dc] text-[#8a4b3a]",
+  "bg-[#dce8f8] text-[#2f4f86]",
+  "bg-[#e3f0e4] text-[#2f6b45]",
+  "bg-[#efe6f6] text-[#5c3d86]",
+  "bg-[#f8efd8] text-[#8a6a2f]",
+];
+
+function avatarTone(name: string) {
+  let hash = 0;
+  for (const char of name) hash = (hash + char.charCodeAt(0)) % AVATAR_TONES.length;
+  return AVATAR_TONES[hash] ?? AVATAR_TONES[0];
+}
+
+function looksLikeTestContact(name: string) {
+  return /\btests?\b/i.test(name);
+}
+
+function threadDesk(
+  estimates: Estimate[],
+  job: { status?: string; street?: string; code?: string } | null | undefined,
+  opportunity: { stage?: string; street?: string; code?: string } | null | undefined,
+  jobId: string | null | undefined,
+  opportunityId: string | null | undefined,
+) {
+  const related = estimatesFor(estimates, jobId, opportunityId);
+  const signed = related.some((estimate) => estimate.status === "accepted");
+  const proposal = related.some(
+    (estimate) => estimate.status === "sent" || estimate.status === "viewed" || estimate.status === "accepted",
+  );
+  const mark = deskMark({
+    jobStatus: job?.status,
+    stage: opportunity?.stage,
+    signed,
+    proposal,
+  });
+  const place = (job?.street || opportunity?.street || "").trim();
+  return { mark, signed, place };
+}
+
+function entryMatchesChannel(entry: InboxTimelineEntry, channel: InboxChannel) {
+  if (channel === "all") return true;
+  if (channel === "messages") return entry.kind === "text" || entry.kind === "email";
+  if (channel === "texts") return entry.kind === "text";
+  if (channel === "email") return entry.kind === "email";
+  if (channel === "calls") return entry.kind === "call";
+  if (channel === "activity") return entry.kind === "call" || entry.kind === "event";
+  return entry.kind === "note";
+}
+
+function inboxWeekBucket(iso: string, now = new Date()) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "earlier" as const;
+  const start = startOfWeek(now);
+  start.setHours(0, 0, 0, 0);
+  return date.getTime() >= start.getTime() ? ("week" as const) : ("earlier" as const);
+}
+
+function inboxDayHeading(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  if (localYmd(date) === localYmd(new Date())) return "Today";
+  return date.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+}
+
+type EstimateCard = {
+  number: string;
+  total: number;
+  href: string;
+  status: EstimateStatus;
+  name: string;
+};
+
+function cardForText(text: string, cards: EstimateCard[]) {
+  const match = text.match(/EST-\d+/i);
+  if (!match) return undefined;
+  const number = match[0].toLowerCase();
+  return cards.find((card) => card.number.toLowerCase() === number);
+}
+
+function cassioChips(name: string, mark: DeskMark) {
+  const who = firstName(name || "") || "there";
+  if (mark === "Sold" || mark === "Production" || mark === "Done") {
+    return [
+      {
+        label: `Thank ${who} + next steps`,
+        body: `Hi ${who}, thanks for signing. I'll send the next steps and a time for the preconstruction walkthrough.`,
+      },
+      {
+        label: "Book precon walkthrough",
+        body: `Hi ${who}, I'd like to book the preconstruction walkthrough. What day works this week?`,
+      },
+      {
+        label: "Request deposit",
+        body: `Hi ${who}, the signed proposal is in. I'll send the deposit so we can order materials.`,
+      },
+    ];
+  }
+  if (mark === "Proposal") {
+    return [
+      {
+        label: "Follow up on the proposal",
+        body: `Hi ${who}, your proposal is ready whenever you are. Reply here with any questions.`,
+      },
+      {
+        label: "Book a walkthrough",
+        body: `Hi ${who}, want to walk the roof together before you decide?`,
+      },
+      {
+        label: "Offer to explain the price",
+        body: `Hi ${who}, happy to walk through the proposal line by line.`,
+      },
+    ];
+  }
+  return [
+    {
+      label: "Set up the visit",
+      body: `Hi ${who}, this is the office. We can come take a look — what day works?`,
+    },
+    {
+      label: "Confirm the address",
+      body: `Hi ${who}, confirming the address before we head out.`,
+    },
+    {
+      label: "Ask for photos",
+      body: `Hi ${who}, a couple photos of the roof help us come prepared.`,
+    },
+  ];
+}
+
+type ListFilter = "all" | "unread" | "needs_reply" | "signed";
+
+const LIST_FILTERS: { id: ListFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "unread", label: "Unread" },
+  { id: "needs_reply", label: "Needs reply" },
+  { id: "signed", label: "Signed" },
+];
+
+const PIPELINE_STEPS = ["Lead", "Proposal", "Sold", "Production", "Done"] as const;
 
 const EMPTY_CLOSED: Record<string, string> = {};
 const closedListeners = new Set<() => void>();
@@ -201,8 +375,10 @@ type InboxListRow = {
   unread: boolean;
   unreadCount: number;
   code: string;
-  chips: InboxChip[];
-  estimateNumber: string;
+  mark: DeskMark;
+  place: string;
+  signed: boolean;
+  test: boolean;
   owner: string;
   unassigned: boolean;
 };
@@ -214,12 +390,6 @@ const FILTERS: { id: InboxChannel; label: string }[] = [
   { id: "activity", label: "Activity" },
 ];
 
-const SCOPES: { id: InboxScope; label: string }[] = [
-  { id: "mine", label: "My conversations" },
-  { id: "all", label: "All conversations" },
-  { id: "unread", label: "Unread" },
-  { id: "unassigned", label: "Unassigned" },
-];
 
 type ComposerMode = "text" | "email" | "note";
 
@@ -349,6 +519,8 @@ export function MessagesInbox() {
   const [peopleQuery, setPeopleQuery] = useState("");
   const [scopeChoice, setScopeChoice] = useState<InboxScope>("mine");
   const [scopeTouched, setScopeTouched] = useState(false);
+  const [listFilter, setListFilter] = useState<ListFilter>("all");
+  const [showTests, setShowTests] = useState(false);
   const [automatedOnly, setAutomatedOnly] = useState(false);
   const closed = useSyncExternalStore(subscribeClosed, getClosedSnapshot, () => EMPTY_CLOSED);
   const [calls, setCalls] = useState<InboxCall[]>([]);
@@ -493,25 +665,22 @@ export function MessagesInbox() {
       const ownerId = threadOwnerId(thread);
       const owner = staff.find((member) => member.id === ownerId);
       const unreadCount = threadUnreadCount(thread, openedAtFor(opens, crm.user.id, thread.key));
-      const automated = threadIsAutomated(thread.messages);
-      const chips = inboxChips({
-        contact: thread.contact,
-        job: thread.job,
-        opportunity: thread.opportunity,
-        automated,
-      });
+      const desk = threadDesk(estimates, thread.job, thread.opportunity, thread.jobId, thread.opportunityId);
+      const title = textOf(thread.title) || "Unknown number";
       return {
         key: thread.key,
         kind: "text" as const,
-        title: textOf(thread.title) || "Unknown number",
+        title,
         preview: textOf(thread.preview),
         at: thread.lastAt,
         queue: inboxQueue(thread, closed[thread.key]),
         unread: unreadCount > 0,
         unreadCount,
         code: textOf(thread.job?.code) || textOf(thread.opportunity?.code),
-        chips,
-        estimateNumber: estimateNumberFor(estimates, thread.jobId, thread.opportunityId),
+        mark: desk.mark,
+        place: desk.place,
+        signed: desk.signed,
+        test: looksLikeTestContact(title),
         owner:
           shortStaffName(owner?.name) ||
           shortStaffName(thread.job?.salesRep) ||
@@ -523,24 +692,29 @@ export function MessagesInbox() {
       const last = [...(chat.messages ?? [])].sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || "")).at(-1);
       const queue = inboxQueue({ messages: chat.messages }, closed[`web:${chat.id}`]);
       const job = chat.jobId ? jobs.find((row) => row.id === chat.jobId) : undefined;
+      const opportunity = job?.opportunityId ? opportunities.find((row) => row.id === job.opportunityId) : undefined;
+      const desk = threadDesk(estimates, job, opportunity, job?.id, opportunity?.id);
+      const title = textOf(chat.label) || "Website chat";
       return {
         key: `web:${chat.id}`,
         kind: "web" as const,
-        title: textOf(chat.label) || "Website chat",
+        title,
         preview: textOf(chat.preview) || "New website chat",
         at: chat.updatedAt || last?.createdAt || "",
         queue,
         unread: queue === "needs_reply",
         unreadCount: queue === "needs_reply" ? 1 : 0,
         code: textOf(job?.code),
-        chips: inboxChips({ web: true, job, opportunity: null }),
-        estimateNumber: "",
+        mark: desk.mark || "Lead",
+        place: desk.place,
+        signed: desk.signed,
+        test: looksLikeTestContact(title),
         owner: "",
         unassigned: true,
       };
     });
     return [...textRows, ...webRows];
-  }, [closed, crm.user.id, estimates, jobs, opens, staff, visibleThreads, visibleWebChats]);
+  }, [closed, crm.user.id, estimates, jobs, opens, opportunities, staff, visibleThreads, visibleWebChats]);
 
   const decorated = useMemo(() => {
     const viewerPick = { staffId: viewerStaffId, name: viewerName };
@@ -553,12 +727,14 @@ export function MessagesInbox() {
     }));
   }, [crm.user.id, opens, viewerName, viewerStaffId, visibleThreads]);
 
-  const listRows = useMemo(() => {
+  const scopedRows = useMemo(() => {
     const flags = new Map(decorated.map((row) => [row.thread.key, row]));
+    const scopeForMatch: InboxScope = scope === "unread" ? "all" : scope;
     return rows.filter((row) => {
+      if (row.test && !showTests) return false;
       if (row.kind === "web") {
         return threadMatchesScope({
-          scope,
+          scope: scopeForMatch,
           mine: false,
           unread: row.unread,
           unassigned: true,
@@ -569,7 +745,7 @@ export function MessagesInbox() {
       const flag = flags.get(row.key);
       if (!flag) return false;
       return threadMatchesScope({
-        scope,
+        scope: scopeForMatch,
         mine: flag.mine,
         unread: flag.unread,
         unassigned: flag.unassigned,
@@ -577,21 +753,57 @@ export function MessagesInbox() {
         automated: flag.automated,
       });
     });
-  }, [automatedOnly, decorated, rows, scope]);
+  }, [automatedOnly, decorated, rows, scope, showTests]);
+
+  const hiddenTestCount = useMemo(() => {
+    if (showTests) return 0;
+    const flags = new Map(decorated.map((row) => [row.thread.key, row]));
+    const scopeForMatch: InboxScope = scope === "unread" ? "all" : scope;
+    return rows.filter((row) => {
+      if (!row.test) return false;
+      if (row.kind === "web") {
+        return threadMatchesScope({
+          scope: scopeForMatch,
+          mine: false,
+          unread: row.unread,
+          unassigned: true,
+          automatedOnly,
+          automated: false,
+        });
+      }
+      const flag = flags.get(row.key);
+      if (!flag) return false;
+      return threadMatchesScope({
+        scope: scopeForMatch,
+        mine: flag.mine,
+        unread: flag.unread,
+        unassigned: flag.unassigned,
+        automatedOnly,
+        automated: flag.automated,
+      });
+    }).length;
+  }, [automatedOnly, decorated, rows, scope, showTests]);
+
+  const listRows = useMemo(() => {
+    return scopedRows.filter((row) => {
+      if (listFilter === "unread") return row.unread;
+      if (listFilter === "needs_reply") return row.queue === "needs_reply";
+      if (listFilter === "signed") return row.signed;
+      return true;
+    });
+  }, [listFilter, scopedRows]);
 
   const ordered = useMemo(() => {
     const all = [...listRows].sort((a, b) => b.at.localeCompare(a.at) || a.title.localeCompare(b.title));
-    return { all };
+    const week = all.filter((row) => inboxWeekBucket(row.at) === "week");
+    const earlier = all.filter((row) => inboxWeekBucket(row.at) !== "week");
+    return { all, week, earlier };
   }, [listRows]);
 
-  const unreadTotal = decorated.filter((row) => row.unread).length + visibleWebChats.filter((chat) => {
-    const queue = inboxQueue({ messages: chat.messages }, closed[`web:${chat.id}`]);
-    return queue === "needs_reply";
-  }).length;
-  const unassignedTotal =
-    decorated.filter((row) => row.unassigned).length + visibleWebChats.length;
+  const unreadTotal = scopedRows.filter((row) => row.unread).length;
+  const needsReplyTotal = scopedRows.filter((row) => row.queue === "needs_reply").length;
 
-  const timeline = selected
+  const fullTimeline = selected
     ? buildInboxTimeline({
         messages: selected.messages,
         emails,
@@ -610,13 +822,62 @@ export function MessagesInbox() {
           ),
         ],
         clientIds: activeContact?.clientId ? [activeContact.clientId] : [],
-        channel,
+        channel: "all",
         signatureEvents: Array.isArray(book?.estimateSignatureEvents) ? book.estimateSignatureEvents : [],
         estimates,
         payments: Array.isArray(book?.payments) ? book.payments : [],
         invoices: Array.isArray(book?.invoices) ? book.invoices : [],
       })
     : [];
+  const timeline = fullTimeline.filter((entry) => entryMatchesChannel(entry, channel));
+  const messageCount = fullTimeline.filter((entry) => entry.kind === "text" || entry.kind === "email").length;
+  const noteCount = fullTimeline.filter((entry) => entry.kind === "note").length;
+  const activityCount = fullTimeline.filter((entry) => entry.kind === "call" || entry.kind === "event").length;
+  const estimateCards: EstimateCard[] = (() => {
+    const lines = Array.isArray(book?.estimateLines) ? book.estimateLines : [];
+    const jobIds = new Set(relatedJobs.map((job) => job.id));
+    if (panelJob) jobIds.add(panelJob.id);
+    const opportunityIds = new Set(
+      [panelOpportunity?.id, selected?.opportunityId, ...relatedJobs.map((job) => job.opportunityId)].filter(
+        (id): id is string => Boolean(id),
+      ),
+    );
+    return estimates
+      .filter(
+        (estimate) =>
+          estimate &&
+          !estimate.archivedAt &&
+          ((estimate.jobId && jobIds.has(estimate.jobId)) ||
+            (estimate.opportunityId && opportunityIds.has(estimate.opportunityId))),
+      )
+      .map((estimate) => {
+        let total = 0;
+        try {
+          total = estimateTotals(
+            estimate,
+            lines.filter((line) => line.estimateId === estimate.id),
+          ).total;
+        } catch {
+          total = 0;
+        }
+        return {
+          number: estimate.number,
+          total,
+          href: `/estimates/${estimate.id}`,
+          status: estimate.status,
+          name: estimate.name || "",
+        };
+      });
+  })();
+  const headerDesk = deskMark({
+    jobStatus: panelJob?.status,
+    stage: panelOpportunity?.stage,
+    signed: estimateCards.some((card) => card.status === "accepted"),
+    proposal: estimateCards.some(
+      (card) => card.status === "sent" || card.status === "viewed" || card.status === "accepted",
+    ),
+  });
+  const suggestionsForDesk = cassioChips(textOf(selected?.title || activeContact?.name), headerDesk || "Lead");
 
   const openThread = useCallback(
     (key: string) => {
@@ -915,14 +1176,6 @@ export function MessagesInbox() {
     clientType: activeClient?.type,
     market: panelJob?.market || panelOpportunity?.market,
   });
-  const jobCountLabel =
-    relatedJobs.length === 0
-      ? panelOpportunity
-        ? "New lead"
-        : "No jobs"
-      : relatedJobs.length === 1
-        ? "1 job"
-        : `${relatedJobs.length} jobs`;
   const noteTarget = Boolean(panelJob || selected?.opportunityId || activeContact?.clientId);
   const mailboxHref = mailHref({
     contact: contactHint,
@@ -956,7 +1209,6 @@ export function MessagesInbox() {
     people: threadPeople,
     threadKey: selected?.key ?? "",
   });
-  const scopeLabel = SCOPES.find((item) => item.id === scope)?.label ?? "My conversations";
   const viewerLabel = viewing[0] ? shortStaffName(viewing[0].name) : "";
   const sendingAs = shortStaffName(crm.effectiveStaff?.name || crm.user.name) || "you";
   const recipientName = textOf(selected?.title || activeContact?.name).trim();
@@ -1048,59 +1300,59 @@ export function MessagesInbox() {
           <ErrorBanner message={crm.messagesError} onRetry={() => void crm.reload()} />
         </div>
       ) : null}
-      <div className="grid h-full min-h-0 flex-1 lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)_20rem]">
+      <div className="grid h-full min-h-0 flex-1 lg:grid-cols-[minmax(17.5rem,21rem)_minmax(0,1fr)] xl:grid-cols-[minmax(17.5rem,21rem)_minmax(0,1fr)_22rem]">
         <aside
           className={cn(
             "flex min-h-0 flex-col overflow-hidden border-b bg-background lg:border-r lg:border-b-0",
             conversationOpen && "hidden lg:flex",
           )}
         >
-          <div className="border-b px-3 py-3">
+          <div className="px-3 pt-3 pb-2">
             <div className="flex items-center gap-2">
-              <h1 className="font-heading text-lg font-medium">Inbox</h1>
-              <DropdownMenu>
-                <DropdownMenuTrigger className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-                  {scopeLabel}
-                  <ChevronDown className="size-3.5" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="min-w-44">
-                  {SCOPES.map((item) => (
-                    <DropdownMenuItem key={item.id} onClick={() => chooseScope(item.id)}>
-                      {item.label}
-                      {item.id === "unread" ? ` · ${unreadTotal}` : ""}
-                      {item.id === "unassigned" ? ` · ${unassignedTotal}` : ""}
-                      {scope === item.id ? <Check className="ml-auto size-3.5" /> : null}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Button
+              <h1 className="font-heading text-[1.65rem] leading-none font-medium tracking-tight">Inbox</h1>
+              <button
                 type="button"
-                size="icon"
-                className="ml-auto bg-[#9a6244] text-white hover:bg-[#855438]"
-                aria-label="New message"
-                onClick={openCompose}
+                aria-pressed={scope === "mine"}
+                onClick={() => chooseScope(scope === "mine" ? "all" : "mine")}
+                className={cn(
+                  "ml-auto rounded-full border px-2.5 py-1 text-xs font-medium",
+                  scope === "mine"
+                    ? "border-neutral-200 bg-background text-foreground shadow-sm"
+                    : "border-transparent text-muted-foreground hover:bg-muted",
+                )}
               >
-                <Pencil />
-              </Button>
-            </div>
-            <div className="relative mt-3">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search"
-                aria-label="Search conversations"
-                className="bg-muted/40 pr-8 pl-8"
-              />
+                Mine
+              </button>
               <Popover open={filterOpen} onOpenChange={setFilterOpen}>
                 <PopoverTrigger
-                  className="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground"
-                  aria-label="Filter conversations"
+                  className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="More inbox filters"
                 >
                   <SlidersHorizontal className="size-3.5" />
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-52 p-2">
+                <PopoverContent align="end" className="w-64 p-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search conversations"
+                      aria-label="Search conversations"
+                      className="h-8 pl-8"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={scope === "unassigned"}
+                    className={cn(
+                      "mt-1 flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm",
+                      scope === "unassigned" ? "bg-muted" : "hover:bg-muted",
+                    )}
+                    onClick={() => chooseScope(scope === "unassigned" ? "all" : "unassigned")}
+                  >
+                    Unassigned
+                    {scope === "unassigned" ? <Check className="size-3.5" /> : null}
+                  </button>
                   <button
                     type="button"
                     aria-pressed={automatedOnly}
@@ -1121,6 +1373,39 @@ export function MessagesInbox() {
                   </Link>
                 </PopoverContent>
               </Popover>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label="New message"
+                onClick={openCompose}
+              >
+                <Pencil />
+              </Button>
+            </div>
+            <div className="mt-3 flex gap-1.5 overflow-x-auto" role="tablist" aria-label="Inbox filters">
+              {LIST_FILTERS.map((item) => {
+                const count = item.id === "unread" ? unreadTotal : item.id === "needs_reply" ? needsReplyTotal : 0;
+                const showCount = item.id === "unread" && count > 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={listFilter === item.id}
+                    onClick={() => setListFilter(item.id)}
+                    className={cn(
+                      "inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-medium",
+                      listFilter === item.id
+                        ? "bg-neutral-950 text-white"
+                        : "text-foreground hover:bg-muted",
+                    )}
+                  >
+                    {item.label}
+                    {showCount ? <span className="ml-1 tabular-nums opacity-80">· {count}</span> : null}
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -1133,7 +1418,7 @@ export function MessagesInbox() {
                       ? "No conversations yet. Text a homeowner — replies land here and on the job."
                       : "Loading texts…"
                     : scope === "mine"
-                    ? "Nothing assigned to you. Switch to All conversations for the rest of the inbox."
+                    ? "Nothing assigned to you. Turn off Mine to see the rest of the inbox."
                     : "No conversations match."}
               </p>
             ) : (
@@ -1141,15 +1426,43 @@ export function MessagesInbox() {
                 fallbackTitle="The thread list could not open"
                 fallbackDescription="The conversation is still on the right."
               >
-                {ordered.all.map((row) => (
+                {ordered.week.length > 0 ? (
+                  <p className="px-3 pt-2 pb-1 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                    This week
+                  </p>
+                ) : null}
+                {ordered.week.map((row) => (
+                  <ThreadRow key={row.key} row={row} active={row.key === activeKey} onOpen={openRow} />
+                ))}
+                {ordered.earlier.length > 0 ? (
+                  <p className="px-3 pt-3 pb-1 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                    Earlier
+                  </p>
+                ) : null}
+                {ordered.earlier.map((row) => (
                   <ThreadRow key={row.key} row={row} active={row.key === activeKey} onOpen={openRow} />
                 ))}
               </RecordErrorBoundary>
             )}
           </div>
-          <p className="border-t px-4 py-2 text-[11px] text-muted-foreground">
-            J / K to move · R to reply · N for note · E to close
-          </p>
+          <div className="border-t px-3 py-2 text-[11px] text-muted-foreground">
+            {hiddenTestCount > 0 ? (
+              <p>
+                {hiddenTestCount} test {hiddenTestCount === 1 ? "contact" : "contacts"} hidden ·{" "}
+                <button type="button" className="font-medium text-primary" onClick={() => setShowTests(true)}>
+                  Show
+                </button>
+              </p>
+            ) : showTests ? (
+              <p>
+                Test contacts are in the list ·{" "}
+                <button type="button" className="font-medium text-primary" onClick={() => setShowTests(false)}>
+                  Hide
+                </button>
+              </p>
+            ) : null}
+            <p className={hiddenTestCount > 0 || showTests ? "mt-0.5" : undefined}>J/K move · R reply · N note</p>
+          </div>
         </aside>
 
         <section
@@ -1194,16 +1507,31 @@ export function MessagesInbox() {
               </div>
             ) : selected ? (
               <>
-                <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2">
-                  <Avatar>
-                    <AvatarFallback className="bg-[#eceae6] text-foreground">
+                <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2.5">
+                  <Avatar className="size-10">
+                    <AvatarFallback className={cn("text-xs font-semibold", avatarTone(textOf(selected.title)))}>
                       {initials(textOf(selected.title)) || "#"}
                     </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{textOf(selected.title) || "Unknown number"}</p>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <p className="truncate text-[15px] font-semibold">{textOf(selected.title) || "Unknown number"}</p>
+                      {headerDesk ? (
+                        <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium", MARK_CLASS[headerDesk])}>
+                          {HEADER_MARK[headerDesk]}
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="truncate text-xs text-muted-foreground">
-                      {formatPhone(selected.phone)} · {roleLabel} · {jobCountLabel}
+                      {[
+                        roleLabel,
+                        selected.phone ? formatPhone(selected.phone) : "",
+                        inboxAddress(panelJob, panelOpportunity).street !== "No address yet"
+                          ? inboxAddress(panelJob, panelOpportunity).street
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                   </div>
                 </div>
@@ -1244,17 +1572,10 @@ export function MessagesInbox() {
                             {member.name}
                           </DropdownMenuItem>
                         ))}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={() => setPeopleOpen(true)}>People on this conversation</DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label="People on this conversation"
-                    onClick={() => setPeopleOpen(true)}
-                  >
-                    <UserPlus />
-                  </Button>
                   <Button
                     type="button"
                     size="sm"
@@ -1298,12 +1619,29 @@ export function MessagesInbox() {
             </div>
           ) : null}
           {selected && !selectedWeb ? (
-            <div className="flex gap-1.5 overflow-x-auto border-b px-3 py-2" role="tablist" aria-label="Conversation channel">
-              {FILTERS.map((item) => (
-                <Pill key={item.id} active={channel === item.id} onClick={() => setChannel(item.id)}>
-                  {item.label}
-                </Pill>
-              ))}
+            <div className="flex gap-5 overflow-x-auto border-b px-4" role="tablist" aria-label="Conversation channel">
+              {FILTERS.map((item) => {
+                const count =
+                  item.id === "messages" ? messageCount : item.id === "notes" ? noteCount : item.id === "activity" ? activityCount : 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={channel === item.id}
+                    onClick={() => setChannel(item.id)}
+                    className={cn(
+                      "-mb-px border-b-2 py-2.5 text-sm",
+                      channel === item.id
+                        ? "border-neutral-950 font-medium text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {item.label}
+                    {count > 0 ? <span className="ml-1 tabular-nums text-muted-foreground">· {count}</span> : null}
+                  </button>
+                );
+              })}
             </div>
           ) : null}
 
@@ -1350,6 +1688,7 @@ export function MessagesInbox() {
                   entries={timeline}
                   channel={channel}
                   contactName={textOf(selected.title)}
+                  cards={estimateCards}
                   seen={seen.seen}
                   unseen={seen.unseen}
                   onReact={(message, emoji) => void react(message, emoji)}
@@ -1414,13 +1753,34 @@ export function MessagesInbox() {
             </form>
           ) : (
             <form
-              className="bg-[#f7f6f4] px-3 pt-1 pb-3"
+              className="bg-[#f6f5f3] px-3 pt-2 pb-3"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (composer === "note") void saveNote();
                 else if (delivery === "text") void send();
               }}
             >
+              {selected && !selectedWeb && composer !== "note" && delivery !== "email" ? (
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-xs text-muted-foreground">Cassio suggests</span>
+                  {suggestionsForDesk.map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      className="rounded-full border bg-background px-2.5 py-1 text-xs hover:bg-muted"
+                      onClick={() => {
+                        setComposer("text");
+                        setDelivery("text");
+                        setBody(chip.body);
+                        setSlash(null);
+                        window.setTimeout(() => composerRef.current?.focus(), 0);
+                      }}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               {showCompose || !selected ? (
                 <div className="mb-2 space-y-2">
                   <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
@@ -1469,55 +1829,53 @@ export function MessagesInbox() {
                   />
                 </div>
               ) : null}
-              <div className="rounded-lg border bg-background">
-                <div className="flex items-center px-2.5 pt-2">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger className="inline-flex items-center gap-1 text-xs text-muted-foreground outline-none hover:text-foreground">
-                      {composer === "note"
-                        ? "Internal note"
-                        : delivery === "email"
-                          ? activeContact?.email
-                            ? `Email · ${activeContact.email}`
-                            : "Email"
-                          : looksLikePhone(sendTo)
-                            ? `Text · ${formatPhone(sendTo)}`
-                            : "Text"}
-                      <ChevronDown className="size-3.5" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
-                      <DropdownMenuItem
+              <div className="rounded-xl border bg-background shadow-sm">
+                <div className="flex items-center gap-1 px-2.5 pt-2">
+                  {(
+                    [
+                      { id: "text", label: "Text" },
+                      { id: "email", label: "Email" },
+                      { id: "note", label: "Internal note" },
+                    ] as const
+                  ).map((item) => {
+                    const active =
+                      item.id === "note"
+                        ? composer === "note"
+                        : composer !== "note" && delivery === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={active}
                         onClick={() => {
-                          setDelivery("text");
-                          setComposer("text");
+                          if (item.id === "note") {
+                            setComposer("note");
+                            setSlash(null);
+                          } else {
+                            setDelivery(item.id);
+                            setComposer(item.id);
+                            if (item.id === "email") setSlash(null);
+                          }
+                          composerRef.current?.focus();
                         }}
+                        className={cn(
+                          "rounded-md px-2 py-1 text-xs font-medium",
+                          active ? "bg-neutral-950 text-white" : "text-muted-foreground hover:text-foreground",
+                        )}
                       >
-                        Text
-                        {composer !== "note" && delivery === "text" ? <Check className="ml-auto size-3.5" /> : null}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => {
-                          setDelivery("email");
-                          setComposer("email");
-                          setSlash(null);
-                        }}
-                      >
-                        Email
-                        {delivery === "email" && composer !== "note" ? <Check className="ml-auto size-3.5" /> : null}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuLabel>iMessage effect</DropdownMenuLabel>
-                      <DropdownMenuItem onClick={() => setEffect("")}>
-                        None
-                        {effect ? null : <Check className="ml-auto size-3.5" />}
-                      </DropdownMenuItem>
-                      {IMESSAGE_EFFECTS.map((item) => (
-                        <DropdownMenuItem key={item.id} onClick={() => setEffect(item.id)}>
-                          {item.label}
-                          {effect === item.id ? <Check className="ml-auto size-3.5" /> : null}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                  <span className="ml-auto truncate pl-2 text-xs text-muted-foreground">
+                    {composer === "note"
+                      ? "Only the office"
+                      : delivery === "email"
+                        ? activeContact?.email || "No email on file"
+                        : looksLikePhone(sendTo)
+                          ? `to ${formatPhone(sendTo)}`
+                          : "No mobile number"}
+                  </span>
                 </div>
                 {replyTo && composer !== "note" && delivery === "text" ? (
                   <div className="mx-2.5 mt-2 flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1 text-xs">
@@ -1578,51 +1936,19 @@ export function MessagesInbox() {
                   placeholder={
                     composer === "note"
                       ? greetingName
-                        ? `Internal note about ${greetingName} — they will not see this`
-                        : "Internal note — the customer will not see this"
+                        ? `Note about ${greetingName}... the customer will not see this`
+                        : "Internal note... the customer will not see this"
                       : delivery === "email"
                         ? "Mail goes out from the mailbox"
                         : greetingName
-                          ? `Write a text to ${greetingName}... (type / for templates)`
-                          : "Write a text... (type / for templates)"
+                          ? `Write a text to ${greetingName}... type / for templates`
+                          : "Write a text... type / for templates"
                   }
                   rows={2}
                   disabled={delivery === "email" && composer !== "note"}
                   className="min-h-16 resize-none border-0 bg-transparent px-2.5 shadow-none focus-visible:ring-0 disabled:opacity-60"
                 />
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 pb-2">
-                  <button
-                    type="button"
-                    aria-pressed={composer === "note"}
-                    onClick={() => {
-                      setComposer((mode) => (mode === "note" ? delivery : "note"));
-                      setSlash(null);
-                      composerRef.current?.focus();
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    {composer === "note" ? <CheckSquare className="size-3.5" /> : <Square className="size-3.5" />}
-                    Note
-                  </button>
-                  <Popover open={templatesOpen} onOpenChange={setTemplatesOpen}>
-                    <PopoverTrigger className="inline-flex items-center gap-1.5 text-xs text-muted-foreground outline-none hover:text-foreground">
-                      <FileText className="size-3.5" />
-                      Templates
-                    </PopoverTrigger>
-                    <PopoverContent align="start" className="w-56 p-1">
-                      {textTemplates.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className="block w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted"
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => applyTemplate(item.body)}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                    </PopoverContent>
-                  </Popover>
                   <button
                     type="button"
                     disabled={attaching}
@@ -1642,6 +1968,25 @@ export function MessagesInbox() {
                       if (file) void attachFile(file);
                     }}
                   />
+                  <Popover open={templatesOpen} onOpenChange={setTemplatesOpen}>
+                    <PopoverTrigger className="inline-flex items-center gap-1.5 text-xs text-muted-foreground outline-none hover:text-foreground">
+                      <FileText className="size-3.5" />
+                      Templates
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-56 p-1">
+                      {textTemplates.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="block w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => applyTemplate(item.body)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </PopoverContent>
+                  </Popover>
                   <Popover open={mentionOpen} onOpenChange={setMentionOpen}>
                     <PopoverTrigger className="inline-flex items-center gap-1.5 text-xs text-muted-foreground outline-none hover:text-foreground">
                       <AtSign className="size-3.5" />
@@ -1668,13 +2013,32 @@ export function MessagesInbox() {
                       )}
                     </PopoverContent>
                   </Popover>
+                  {composer !== "note" && delivery === "text" ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger className="inline-flex items-center gap-1 text-xs text-muted-foreground outline-none hover:text-foreground">
+                        {effect ? IMESSAGE_EFFECTS.find((item) => item.id === effect)?.label || "Effect" : "Effect"}
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+                        <DropdownMenuLabel>iMessage effect</DropdownMenuLabel>
+                        <DropdownMenuItem onClick={() => setEffect("")}>
+                          None
+                          {effect ? null : <Check className="ml-auto size-3.5" />}
+                        </DropdownMenuItem>
+                        {IMESSAGE_EFFECTS.map((item) => (
+                          <DropdownMenuItem key={item.id} onClick={() => setEffect(item.id)}>
+                            {item.label}
+                            {effect === item.id ? <Check className="ml-auto size-3.5" /> : null}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
                   <span className="ml-auto flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">Sending as {sendingAs}</span>
                     {composer !== "note" && delivery === "email" ? (
                       <Button
                         nativeButton={false}
                         size="sm"
-                        className="bg-[#9a6244] text-white hover:bg-[#855438]"
+                        className="bg-primary text-primary-foreground hover:bg-primary/90"
                         render={<Link href={mailboxHref} />}
                       >
                         Open mail
@@ -1683,8 +2047,12 @@ export function MessagesInbox() {
                       <Button
                         type="submit"
                         size="sm"
-                        title={composer === "note" && !noteTarget ? "Open a job before saving a note" : undefined}
-                        className="bg-[#9a6244] text-white hover:bg-[#855438]"
+                        title={
+                          composer === "note" && !noteTarget
+                            ? "Open a job before saving a note"
+                            : `Sending as ${sendingAs}`
+                        }
+                        className="bg-primary px-4 text-primary-foreground hover:bg-primary/90"
                         disabled={
                           sending ||
                           attaching ||
@@ -1698,8 +2066,8 @@ export function MessagesInbox() {
                               ? "Saving…"
                               : "Sending…"
                             : composer === "note"
-                              ? "Save note"
-                              : "Send text"}
+                              ? "Save"
+                              : "Send"}
                       </Button>
                     )}
                   </span>
@@ -1777,32 +2145,40 @@ function ThreadRow({
   active: boolean;
   onOpen: (row: InboxListRow) => void;
 }) {
-  const owner = row.owner ? `Owner: ${row.owner}` : row.unassigned ? "Unassigned" : "";
+  const place = row.place || row.code;
   return (
     <button
       type="button"
       onClick={() => onOpen(row)}
       className={cn(
-        "flex w-full items-start gap-2.5 border-l-[3px] px-3 py-3 text-left",
-        active ? "border-[#9a6244] bg-[#faf7f4]" : "border-transparent hover:bg-muted/40",
+        "flex w-full items-start gap-2.5 border-l-[3px] px-3 py-2.5 text-left",
+        active ? "border-primary bg-[#fff4f4]" : "border-transparent hover:bg-muted/40",
       )}
     >
-      <Avatar className="mt-0.5">
-        <AvatarFallback className="bg-[#eceae6] text-[11px] text-foreground">
+      <Avatar className="mt-0.5 size-9">
+        <AvatarFallback className={cn("text-[11px] font-semibold", avatarTone(row.title))}>
           {initials(row.title) || "#"}
         </AvatarFallback>
       </Avatar>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-baseline gap-2">
           <span className={cn("min-w-0 truncate text-sm", row.unread ? "font-semibold" : "font-medium")}>{row.title}</span>
-          {row.unread ? <span className="size-1.5 shrink-0 rounded-full bg-rose-500" aria-label="Unread" /> : null}
           <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{formatInboxTime(row.at)}</span>
         </span>
-        <span className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{row.preview}</span>
-        <span className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-          {row.code ? <span className="truncate">{row.code}</span> : null}
-          {owner ? <span className="truncate">{owner}</span> : null}
+        <span className="mt-0.5 flex items-center gap-2">
+          <span className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">{row.preview || "No message yet"}</span>
+          {row.unread ? <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="Unread" /> : null}
         </span>
+        {row.mark || place ? (
+          <span className="mt-1 flex items-center gap-1.5 text-[11px]">
+            {row.mark ? (
+              <span className={cn("shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium", MARK_CLASS[row.mark])}>
+                {row.mark}
+              </span>
+            ) : null}
+            {place ? <span className="truncate text-muted-foreground">{place}</span> : null}
+          </span>
+        ) : null}
       </span>
     </button>
   );
@@ -1826,6 +2202,7 @@ function DeskTimeline({
   entries,
   channel,
   contactName,
+  cards,
   seen,
   unseen,
   onReact,
@@ -1835,6 +2212,7 @@ function DeskTimeline({
   entries: InboxTimelineEntry[];
   channel: InboxChannel;
   contactName: string;
+  cards: EstimateCard[];
   seen: Array<{ id: string; name: string }>;
   unseen: Array<{ id: string; name: string }>;
   onReact: (message: TextMessage, emoji: string) => void;
@@ -1860,18 +2238,15 @@ function DeskTimeline({
       <div className="space-y-3 px-4 py-4">
         {entries.map((entry, index) => {
           const prior = entries[index - 1];
-          const day = formatInboxDay(entry.at);
-          const showDay = !prior || formatInboxDay(prior.at) !== day;
+          const day = inboxDayHeading(entry.at);
+          const showDay = Boolean(day) && (!prior || inboxDayHeading(prior.at) !== day);
           return (
             <div key={entry.id}>
-              {showDay ? (
-                <p className="py-2 text-center text-[11px] font-medium tracking-[0.16em] text-muted-foreground uppercase">
-                  {day}
-                </p>
-              ) : null}
+              {showDay ? <p className="py-3 text-center text-xs text-muted-foreground">{day}</p> : null}
               <TimelineEntry
                 entry={entry}
                 contactName={contactName}
+                cards={cards}
                 onReact={onReact}
                 onReply={onReply}
                 onUnsend={onUnsend}
@@ -1892,22 +2267,18 @@ function SeenBy({
   seen: Array<{ id: string; name: string }>;
   unseen: Array<{ id: string; name: string }>;
 }) {
+  const names = seen
+    .slice(0, 3)
+    .map((person) => shortStaffName(person.name))
+    .filter(Boolean);
   const missing = unseen.slice(0, 3).map((person) => shortStaffName(person.name)).filter(Boolean);
+  if (names.length === 0) return null;
   return (
-    <p className="flex items-center gap-1.5 pt-2 text-[11px] text-muted-foreground">
-      <span>Seen by</span>
-      <span className="flex -space-x-1">
-        {seen.slice(0, 4).map((person) => (
-          <span
-            key={person.id}
-            title={person.name}
-            className="inline-flex size-5 items-center justify-center rounded-full border border-[#f7f6f4] bg-[#eceae6] text-[9px] font-semibold text-foreground"
-          >
-            {initials(person.name)}
-          </span>
-        ))}
-      </span>
-      {missing.length > 0 ? <span>· not {missing.join(", ")}</span> : null}
+    <p
+      className="pt-1 text-right text-[11px] text-muted-foreground"
+      title={missing.length > 0 ? `Not yet: ${missing.join(", ")}` : undefined}
+    >
+      Seen by {names.join(", ")}
     </p>
   );
 }
@@ -1915,12 +2286,14 @@ function SeenBy({
 function TimelineEntry({
   entry,
   contactName,
+  cards,
   onReact,
   onReply,
   onUnsend,
 }: {
   entry: InboxTimelineEntry;
   contactName: string;
+  cards: EstimateCard[];
   onReact: (message: TextMessage, emoji: string) => void;
   onReply: (message: TextMessage) => void;
   onUnsend: (message: TextMessage) => void;
@@ -1935,33 +2308,30 @@ function TimelineEntry({
           : entry.direction === "outbound"
             ? "Outbound call"
             : "Inbound call";
-    return (
-      <div className="flex justify-center">
-        <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Phone className="size-3.5" />
-          {[label, duration, formatTime(entry.at)].filter(Boolean).join(" · ")}
-        </p>
-      </div>
-    );
+    return <QuietRow label={[label, duration].filter(Boolean).join(" · ")} at={entry.at} />;
   }
   if (entry.kind === "event") {
-    return (
-      <div className="flex justify-center">
-        <p className="inline-flex items-center gap-1.5 text-center text-xs text-muted-foreground">
-          {entry.icon === "payment" ? (
-            <Check className="size-3.5 shrink-0" />
-          ) : entry.icon === "open" ? (
-            <Eye className="size-3.5 shrink-0" />
-          ) : (
-            <span className="size-1.5 shrink-0 rounded-full bg-current" />
-          )}
-          <span>
-            {entry.label}
-            {entry.at ? ` · ${formatTime(entry.at)}` : ""}
+    const card = cardForText(entry.label, cards);
+    if (/signed proposal/i.test(entry.label)) {
+      return (
+        <div className="flex items-start gap-3 rounded-xl border border-[#cfe8d6] bg-[#e7f6ec] px-3 py-3">
+          <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[#1f7a45] text-white">
+            <Check className="size-3.5" />
           </span>
-        </p>
-      </div>
-    );
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-[#174b2e]">
+              {entry.label}
+              {card && card.total > 0 ? ` · ${inboxMoney(card.total)}` : ""}
+            </p>
+            {card?.status === "accepted" ? (
+              <p className="text-xs text-[#3d6b4a]">Job moved to Sold automatically</p>
+            ) : null}
+          </div>
+          {entry.at ? <span className="shrink-0 text-xs text-[#3d6b4a]">{formatTime(entry.at)}</span> : null}
+        </div>
+      );
+    }
+    return <QuietRow label={entry.label} at={entry.at} />;
   }
   if (entry.kind === "note") {
     return (
@@ -1976,43 +2346,78 @@ function TimelineEntry({
   if (entry.kind === "email") {
     const outbound = entry.message.direction !== "inbound";
     const who = shortStaffName(entry.message.fromName) || (outbound ? "Office" : contactName || "Homeowner");
+    const card = cardForText(`${entry.message.subject} ${entry.message.snippet} ${entry.message.bodyText}`, cards);
     return (
-      <div className={cn("max-w-[28rem]", outbound ? "ml-auto" : "mr-auto")}>
-        <div className="rounded-xl border bg-background px-3 py-2.5 shadow-sm">
-          <p className="text-sm font-medium">{entry.message.subject || "Email"}</p>
-          <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">
-            {entry.message.snippet || entry.message.bodyText}
-          </p>
-        </div>
-        <p className={cn("mt-1 text-[11px] text-muted-foreground", outbound ? "text-right" : "text-left")}>
-          {[who, "Email", formatTime(entry.at), outbound ? "Delivered" : ""].filter(Boolean).join(" · ")}
+      <div className="mx-auto max-w-md rounded-xl border bg-background px-4 py-3 shadow-sm">
+        <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Email</p>
+        <p className="mt-1 text-sm font-semibold">{entry.message.subject || "Email"}</p>
+        {card ? (
+          <div className="mt-3 flex items-center gap-3 rounded-lg border px-3 py-2">
+            <FileText className="size-5 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">Proposal {card.number}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {[card.total > 0 ? inboxMoney(card.total) : "", card.name].filter(Boolean).join(" · ")}
+              </span>
+            </span>
+            <Link href={card.href} className="shrink-0 text-sm font-medium text-primary">
+              Open
+            </Link>
+          </div>
+        ) : (
+          <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{entry.message.snippet || entry.message.bodyText}</p>
+        )}
+        <p className="mt-2 text-right text-[11px] text-muted-foreground">
+          {[who, formatTime(entry.at), outbound ? "Delivered" : ""].filter(Boolean).join(" · ")}
         </p>
       </div>
     );
   }
   return (
-    <TextBubble message={entry.message} contactName={contactName} onReact={onReact} onReply={onReply} onUnsend={onUnsend} />
+    <TextBubble
+      message={entry.message}
+      contactName={contactName}
+      cards={cards}
+      onReact={onReact}
+      onReply={onReply}
+      onUnsend={onUnsend}
+    />
+  );
+}
+
+function QuietRow({ label, at }: { label: string; at?: string }) {
+  return (
+    <div className="flex items-start gap-3 py-0.5 text-sm text-neutral-700">
+      <span className="mt-2 size-1.5 shrink-0 rounded-full bg-neutral-400" />
+      <p className="min-w-0 flex-1">{label}</p>
+      {at ? <span className="shrink-0 text-xs text-muted-foreground">{formatTime(at)}</span> : null}
+    </div>
   );
 }
 
 function TextBubble({
   message,
   contactName,
+  cards,
   onReact,
   onReply,
   onUnsend,
 }: {
   message: TextMessage;
   contactName: string;
+  cards: EstimateCard[];
   onReact: (message: TextMessage, emoji: string) => void;
   onReply: (message: TextMessage) => void;
   onUnsend: (message: TextMessage) => void;
 }) {
   const outbound = message.direction === "outbound";
   const automated = isAutomatedText(message);
-  const tracker = firstHttpUrl(message.body);
-  const showTracker = Boolean(tracker) && (onMyWayText(message) || /arrival|track/i.test(`${message.body} ${message.detail}`));
-  const body = showTracker ? message.body.replace(tracker, "").replace(/\s{2,}/g, " ").trim() : message.body;
+  const link = firstHttpUrl(message.body);
+  const showTracker = Boolean(link) && (onMyWayText(message) || /arrival|track/i.test(`${message.body} ${message.detail}`));
+  const proposalCard = cardForText(message.body, cards);
+  const showProposal = Boolean(link) && !showTracker && (/proposal|estimate|\bsign\b/i.test(message.body) || Boolean(proposalCard));
+  const body =
+    showTracker || showProposal ? message.body.replace(link, "").replace(/\s{2,}/g, " ").trim() : message.body;
   const tone = textStatusTone(message.status);
   return (
     <div className={cn("group max-w-[36rem]", outbound ? "ml-auto" : "mr-auto")}>
@@ -2023,8 +2428,8 @@ function TextBubble({
       ) : null}
       <div
         className={cn(
-          "rounded-2xl px-3 py-2.5 text-sm",
-          automated ? "bg-[#ece8f6]" : outbound ? "bg-[#f6e4e0]" : "border bg-background shadow-sm",
+          "rounded-2xl px-3.5 py-2.5 text-sm",
+          outbound ? "bg-primary text-primary-foreground" : "border bg-background shadow-sm",
         )}
       >
         {message.mediaUrl ? (
@@ -2032,20 +2437,33 @@ function TextBubble({
           <img src={message.mediaUrl} alt="" className="mb-2 max-h-56 w-full rounded-md object-cover" />
         ) : null}
         {addonNote(message) ? (
-          <p className="mb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{addonNote(message)}</p>
+          <p className={cn("mb-1 text-[10px] font-medium tracking-wide uppercase", outbound ? "text-white/70" : "text-muted-foreground")}>
+            {addonNote(message)}
+          </p>
         ) : null}
-        {body ? <MessageBody body={body} unsent={message.status === "unsent"} /> : null}
-        {showTracker ? (
+        {body ? <MessageBody body={body} unsent={message.status === "unsent"} light={outbound} /> : null}
+        {showProposal && link ? (
           <a
-            href={tracker}
+            href={link}
             target="_blank"
             rel="noreferrer"
-            className="mt-2 flex items-start gap-2 rounded-xl bg-background px-3 py-2 shadow-sm"
+            className="mt-2 flex items-center justify-between gap-3 rounded-md bg-white/15 px-3 py-2 text-white"
           >
-            <MapPin className="mt-0.5 size-4 text-rose-600" />
+            <span className="font-medium">Review & sign{proposalCard?.number ? ` ${proposalCard.number}` : ""}</span>
+            <span className="shrink-0 text-xs text-white/80">{hostOf(link)}</span>
+          </a>
+        ) : null}
+        {showTracker ? (
+          <a
+            href={link}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 flex items-start gap-2 rounded-xl bg-background px-3 py-2 text-foreground shadow-sm"
+          >
+            <MapPin className="mt-0.5 size-4 text-primary" />
             <span>
               <span className="block text-sm font-medium">Live arrival tracker</span>
-              <span className="block text-xs text-muted-foreground">{hostOf(tracker)}</span>
+              <span className="block text-xs text-muted-foreground">{hostOf(link)}</span>
             </span>
           </a>
         ) : null}
@@ -2063,11 +2481,18 @@ function TextBubble({
                 {tap.emoji}
               </button>
             ))}
-            <button type="button" className="rounded px-1 text-[10px] tracking-wide text-muted-foreground uppercase" onClick={() => onReply(message)}>
+            <button
+              type="button"
+              className={cn(
+                "rounded px-1 text-[10px] tracking-wide uppercase",
+                outbound ? "text-white/80" : "text-muted-foreground",
+              )}
+              onClick={() => onReply(message)}
+            >
               Reply
             </button>
             {outbound ? (
-              <button type="button" className="rounded px-1 text-[10px] tracking-wide text-muted-foreground uppercase" onClick={() => onUnsend(message)}>
+              <button type="button" className="rounded px-1 text-[10px] tracking-wide text-white/80 uppercase" onClick={() => onUnsend(message)}>
                 Unsend
               </button>
             ) : null}
@@ -2109,17 +2534,13 @@ function WebsiteConversation({ messages }: { messages: WebsiteChatThread["messag
       <div className="space-y-3 px-4 py-4">
         {rows.map((message, index) => {
           const prior = rows[index - 1];
-          const day = formatInboxDay(message.createdAt);
-          const showDay = !prior || formatInboxDay(prior.createdAt) !== day;
+          const day = inboxDayHeading(message.createdAt);
+          const showDay = Boolean(day) && (!prior || inboxDayHeading(prior.createdAt) !== day);
           const outbound = message.direction === "outbound";
           return (
             <div key={message.id || index}>
-              {showDay ? (
-                <p className="py-2 text-center text-[10px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
-                  {day}
-                </p>
-              ) : null}
-              <div className={cn("max-w-[36rem] rounded-2xl px-3 py-2.5 text-sm", outbound ? "ml-auto bg-rose-50" : "mr-auto border bg-background shadow-sm")}>
+              {showDay ? <p className="py-2 text-center text-xs text-muted-foreground">{day}</p> : null}
+              <div className={cn("max-w-[36rem] rounded-2xl px-3 py-2.5 text-sm", outbound ? "ml-auto bg-primary text-primary-foreground" : "mr-auto border bg-background shadow-sm")}>
                 <p className="whitespace-pre-wrap">{messageText(message.body)}</p>
                 <p className="mt-1 text-[10px] text-muted-foreground">
                   {outbound ? "Reply" : "Visitor"} · {formatTime(message.createdAt)}
@@ -2153,7 +2574,7 @@ function JobContext({
   const events = Array.isArray(book?.events) ? book.events : [];
   const photos = Array.isArray(book?.photos) ? book.photos : [];
   const insurance = Array.isArray(book?.jobInsurance) ? book.jobInsurance : [];
-  const signatureEvents = Array.isArray(book?.estimateSignatureEvents) ? book.estimateSignatureEvents : [];
+  const staff = Array.isArray(book?.staff) ? book.staff : [];
   const address = inboxAddress(job, opportunity);
   const claim = job ? insurance.find((row) => row.jobId === job.id) : undefined;
   const jobEstimates = estimates
@@ -2188,9 +2609,6 @@ function JobContext({
     }
     return job?.contractValue ?? 0;
   })();
-  const views = sent ? signatureEvents.filter((event) => event.estimateId === sent.id && event.kind === "opened").length : 0;
-  const estimateLabel =
-    estimateValue > 0 ? `${inboxMoney(estimateValue)}${views > 0 ? " · viewed" : ""}` : "—";
   const invoices = Array.isArray(book?.invoices) ? book.invoices : [];
   const payments = Array.isArray(book?.payments) ? book.payments : [];
   const invoiceIds = new Set(invoices.filter((invoice) => job && invoice.jobId === job.id).map((invoice) => invoice.id));
@@ -2200,13 +2618,13 @@ function JobContext({
     if (!onJob || !Number.isFinite(payment.amount)) return sum;
     return sum + payment.amount;
   }, 0);
-  const blanks = [
-    claim?.claimNumber?.trim() ? "" : "claim #",
+  const missingCount = [
+    claim?.claimNumber?.trim() ? "" : "claim",
     claim?.carrier?.trim() ? "" : "carrier",
-    rep.trim() ? "" : "rep",
+    claim?.adjusterName?.trim() ? "" : "adjuster",
     upcoming ? "" : "appointment",
-  ].filter(Boolean);
-  const firstName = (contactName || "").trim().split(/\s+/)[0] || "";
+  ].filter(Boolean).length;
+  const givenName = (contactName || "").trim().split(/\s+/)[0] || "";
   const next = inboxNextAction({
     job,
     opportunity,
@@ -2219,12 +2637,72 @@ function JobContext({
       activities: book?.activities ?? [],
       claimStatus: claim?.status ?? null,
       photoCount: jobPhotos.length,
-      firstName,
+      firstName: givenName,
       address: address.street,
     }),
   });
   const [moving, setMoving] = useState(false);
+  const [claimField, setClaimField] = useState<"claimNumber" | "carrier" | "adjusterName" | null>(null);
+  const [claimDraft, setClaimDraft] = useState("");
+  const [savingClaim, setSavingClaim] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoRef = useRef<HTMLInputElement>(null);
   const recordHref = job ? jobRecordHref(job.id) : opportunity ? `/opportunities/${opportunity.id}` : "/jobs";
+  const ownerPerson = staff.find((member) => member.id === (job?.ownerStaffId || opportunity?.ownerStaffId));
+  const ownerName = shortStaffName(ownerPerson?.name) || shortStaffName(rep) || "Unassigned";
+  const contract = (job?.contractValue || 0) > 0 ? job?.contractValue || 0 : estimateValue;
+  const balance = contract - paid;
+  const railMark = deskMark({
+    jobStatus: job?.status,
+    stage: opportunity?.stage,
+    signed: sent?.status === "accepted" || opportunity?.stage === "awarded",
+    proposal: Boolean(sent),
+  });
+  const stepIndex = railMark === "Done" ? 4 : railMark === "Production" ? 3 : railMark === "Sold" ? 2 : railMark === "Proposal" ? 1 : 0;
+  const proposalLabel = sent
+    ? `${sent.number}${sent.status === "accepted" ? " · Signed" : sent.status === "viewed" ? " · Viewed" : sent.status === "sent" ? " · Sent" : ""}`
+    : "";
+
+  async function saveClaimField() {
+    if (!job || !claimField) return;
+    setSavingClaim(true);
+    try {
+      const saved = await crm.saveJobInsurance({
+        ...(claim ?? emptyJobInsurance(job.id)),
+        [claimField]: claimDraft.trim(),
+      });
+      if (saved) {
+        setClaimField(null);
+        setClaimDraft("");
+      }
+    } finally {
+      setSavingClaim(false);
+    }
+  }
+
+  async function uploadPhotos(files: File[]) {
+    if (!job || files.length === 0) return;
+    setUploadingPhoto(true);
+    try {
+      for (const file of files) {
+        if (!file.type.startsWith("image/")) continue;
+        await crm.addJobPhoto({
+          jobId: job.id,
+          caption: file.name.replace(/\.[^.]+$/, ""),
+          category: "progress",
+          takenAt: new Date().toISOString(),
+          file,
+        });
+      }
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
+  function beginClaim(field: "claimNumber" | "carrier" | "adjusterName", current: string) {
+    setClaimField(field);
+    setClaimDraft(current);
+  }
 
   if (!job && !opportunity) {
     return (
@@ -2237,115 +2715,162 @@ function JobContext({
   return (
     <div className="px-4 py-4">
       <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
-        {job ? "Job" : "Lead"}
-        {job?.code || opportunity?.code ? ` · ${job?.code || opportunity?.code}` : ""}
+        {job ? "Job" : "Lead"} {job?.code || opportunity?.code || ""}
       </p>
-      <h2 className="mt-1 font-heading text-xl leading-tight font-medium">{address.street}</h2>
+      <h2 className="mt-1 font-heading text-[1.65rem] leading-tight font-medium tracking-tight">{address.street}</h2>
       {address.line2 ? <p className="mt-0.5 text-sm text-muted-foreground">{address.line2}</p> : null}
-      {next ? (
-        <div className="mt-4 rounded-xl border border-[#d7eadc] bg-[#e8f4ec] px-3 py-3">
-          <p className="text-[10px] font-semibold tracking-[0.16em] text-[#3d6b4a] uppercase">Next step</p>
-          <p className="mt-1 text-sm font-medium">{next.title}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">Stage: {next.stage}</p>
-          {next.action && next.column && job ? (
-            <Button
-              type="button"
-              size="sm"
-              className="mt-3 bg-[#1f6b45] text-white hover:bg-[#185838]"
-              disabled={moving}
-              onClick={() => {
-                const column = next.column;
-                if (!column) return;
-                setMoving(true);
-                void (async () => {
-                  const proceed = await confirmWorkColumnMove({
-                    jobId: job.id,
-                    column,
-                    companyId: crm.user.companyId,
-                    trades: job.trades,
-                    livePhotoIds: new Set(livePhotos(crm.photos, job.id).map((photo) => photo.id)),
-                  });
-                  if (!proceed) return;
-                  await crm.moveWork(job.id, column);
-                })().finally(() => setMoving(false));
-              }}
+      <div className="mt-4">
+        <div className="grid grid-cols-5 text-center text-[11px]">
+          {PIPELINE_STEPS.map((label, index) => (
+            <span
+              key={label}
+              className={cn(
+                index === stepIndex ? "font-semibold text-foreground" : index < stepIndex ? "text-foreground" : "text-muted-foreground",
+              )}
             >
-              {next.action}
-            </Button>
-          ) : next.action && next.stageMove && opportunity ? (
-            <Button
-              type="button"
-              size="sm"
-              className="mt-3 bg-[#1f6b45] text-white hover:bg-[#185838]"
-              disabled={moving}
-              onClick={() => {
-                const stage = next.stageMove;
-                if (!stage) return;
-                setMoving(true);
-                void crm.moveOpportunity(opportunity.id, stage).finally(() => setMoving(false));
-              }}
-            >
-              {next.action}
-            </Button>
-          ) : next.action ? (
-            <Button
-              nativeButton={false}
-              size="sm"
-              className="mt-3 bg-[#1f6b45] text-white hover:bg-[#185838]"
-              render={<Link href={recordHref} />}
-            >
-              {next.action}
-            </Button>
-          ) : null}
+              {label}
+            </span>
+          ))}
         </div>
-      ) : null}
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <div>
-          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Estimate</p>
+        <div className="relative mt-2 h-1 rounded-full bg-neutral-200">
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-neutral-900"
+            style={{ width: `${(stepIndex / (PIPELINE_STEPS.length - 1)) * 100}%` }}
+          />
+          <span
+            className="absolute top-1/2 size-2.5 rounded-full bg-neutral-900"
+            style={{
+              left: `${(stepIndex / (PIPELINE_STEPS.length - 1)) * 100}%`,
+              transform: `translate(${stepIndex === 0 ? "0" : stepIndex === PIPELINE_STEPS.length - 1 ? "-100%" : "-50%"}, -50%)`,
+            }}
+          />
+        </div>
+        {next?.action ? (
+          next.column || next.stageMove ? (
+            <button
+              type="button"
+              className="mt-2 text-xs font-medium text-primary disabled:opacity-60"
+              disabled={moving}
+              onClick={() => {
+                if (next.column && job) {
+                  const column = next.column;
+                  setMoving(true);
+                  void (async () => {
+                    const proceed = await confirmWorkColumnMove({
+                      jobId: job.id,
+                      column,
+                      companyId: crm.user.companyId,
+                      trades: job.trades,
+                      livePhotoIds: new Set(livePhotos(crm.photos, job.id).map((photo) => photo.id)),
+                    });
+                    if (!proceed) return;
+                    await crm.moveWork(job.id, column);
+                  })().finally(() => setMoving(false));
+                  return;
+                }
+                if (next.stageMove && opportunity) {
+                  const stage = next.stageMove;
+                  setMoving(true);
+                  void crm.moveOpportunity(opportunity.id, stage).finally(() => setMoving(false));
+                }
+              }}
+            >
+              {moving ? "Moving…" : next.action}
+            </button>
+          ) : (
+            <Link href={recordHref} className="mt-2 inline-block text-xs font-medium text-primary">
+              {next.action}
+            </Link>
+          )
+        ) : null}
+      </div>
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="rounded-lg border px-2 py-2">
+          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Contract</p>
+          <p className="mt-0.5 text-sm font-semibold tabular-nums">{inboxMoney(contract)}</p>
+        </div>
+        <div className="rounded-lg border px-2 py-2">
+          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Paid</p>
+          <p className="mt-0.5 text-sm font-semibold tabular-nums">{inboxMoney(paid)}</p>
+        </div>
+        <div className={cn("rounded-lg px-2 py-2", balance > 0 ? "bg-[#fde8ea]" : "border")}>
+          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Balance</p>
+          <p className={cn("mt-0.5 text-sm font-semibold tabular-nums", balance > 0 && "text-primary")}>{inboxMoney(balance)}</p>
+        </div>
+      </div>
+      <div className="mt-5 flex items-center justify-between">
+        <p className="text-sm font-semibold">Job details</p>
+        {missingCount > 0 ? (
+          <span className="rounded-full bg-[#f8e7c0] px-2 py-0.5 text-[11px] font-medium text-[#8a6230]">
+            {missingCount} missing
+          </span>
+        ) : null}
+      </div>
+      <div className="mt-1">
+        <DeskDetail label="Owner">{ownerName}</DeskDetail>
+        <DeskDetail label="Proposal">
           {sent ? (
-            <Link href={`/estimates/${sent.id}`} className="mt-0.5 block text-sm hover:underline">
-              {estimateLabel}
+            <Link href={`/estimates/${sent.id}`} className="hover:underline">
+              {proposalLabel}
             </Link>
           ) : (
-            <p className="mt-0.5 text-sm">{estimateLabel}</p>
+            <span className="text-muted-foreground">—</span>
           )}
-        </div>
-        <div>
-          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Owner</p>
-          <p className="mt-0.5 text-sm">{shortStaffName(rep) || "—"}</p>
-        </div>
+        </DeskDetail>
+        <ClaimDetail
+          label="Claim #"
+          value={claim?.claimNumber || ""}
+          editing={claimField === "claimNumber"}
+          draft={claimDraft}
+          saving={savingClaim}
+          onEdit={() => beginClaim("claimNumber", claim?.claimNumber || "")}
+          onDraft={setClaimDraft}
+          onSave={() => void saveClaimField()}
+          onCancel={() => setClaimField(null)}
+        />
+        <ClaimDetail
+          label="Carrier"
+          value={claim?.carrier || ""}
+          editing={claimField === "carrier"}
+          draft={claimDraft}
+          saving={savingClaim}
+          onEdit={() => beginClaim("carrier", claim?.carrier || "")}
+          onDraft={setClaimDraft}
+          onSave={() => void saveClaimField()}
+          onCancel={() => setClaimField(null)}
+        />
+        <ClaimDetail
+          label="Adjuster / rep"
+          value={claim?.adjusterName || ""}
+          editing={claimField === "adjusterName"}
+          draft={claimDraft}
+          saving={savingClaim}
+          onEdit={() => beginClaim("adjusterName", claim?.adjusterName || "")}
+          onDraft={setClaimDraft}
+          onSave={() => void saveClaimField()}
+          onCancel={() => setClaimField(null)}
+        />
+        <DeskDetail label="Appointment">
+          {upcoming ? (
+            <span>{appointmentLabel(upcoming)}</span>
+          ) : (
+            <Link href="/calendar" className="font-medium text-primary">
+              + Schedule
+            </Link>
+          )}
+        </DeskDetail>
       </div>
-      <div className="mt-3">
-        <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Paid</p>
-        <p className="mt-0.5 text-sm">{inboxMoney(paid)}</p>
-      </div>
-      {blanks.length > 0 ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          + {blanks.length} empty {blanks.length === 1 ? "field" : "fields"} ({blanks.join(", ")})
-        </p>
-      ) : null}
       <div className="mt-5 flex items-center justify-between">
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Photos</p>
+        <p className="text-sm font-semibold">Photos</p>
         {job ? (
           <Link href={jobRecordHref(job.id, { tab: "photos" })} className="text-xs text-muted-foreground hover:text-foreground">
             View all
           </Link>
         ) : null}
       </div>
-      <div className="mt-2 grid grid-cols-3 gap-2">
-        {Array.from({ length: 3 }, (_, index) => {
-          const photo = recentPhotos[index];
-          if (!photo) {
-            return (
-              <div
-                key={`empty-photo-${index}`}
-                className="flex aspect-square items-center justify-center rounded-md bg-[#f3f1ee] text-[11px] text-muted-foreground"
-              >
-                Photo
-              </div>
-            );
-          }
-          return (
+      {recentPhotos.length > 0 ? (
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {recentPhotos.map((photo) => (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               key={photo.id}
@@ -2353,35 +2878,127 @@ function JobContext({
               alt={photo.caption || ""}
               className="aspect-square w-full rounded-md bg-muted object-cover"
             />
-          );
-        })}
-      </div>
-      <div className="mt-5">
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Quick actions</p>
-        <div className="mt-2 flex flex-col gap-2">
-          <Button nativeButton={false} variant="outline" className="w-full" render={<Link href="/calendar" />}>
-            Book appointment
-          </Button>
-          <Button type="button" variant="outline" className="w-full" disabled={!canReview} onClick={onReview}>
-            Request review
-          </Button>
-          <Button nativeButton={false} variant="outline" className="w-full" render={<Link href={recordHref} />}>
-            {job ? "Open job" : "Open lead"}
-          </Button>
+          ))}
         </div>
-        {contactName ? <p className="sr-only">Conversation with {contactName}</p> : null}
+      ) : null}
+      {job ? (
+        <button
+          type="button"
+          disabled={uploadingPhoto}
+          onClick={() => photoRef.current?.click()}
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault();
+            void uploadPhotos([...event.dataTransfer.files]);
+          }}
+          className="mt-2 flex w-full flex-col items-center justify-center rounded-xl border border-dashed px-3 py-8 text-center text-sm text-muted-foreground hover:bg-muted/40 disabled:opacity-60"
+        >
+          {uploadingPhoto ? "Uploading…" : "Drop photos or tap to upload"}
+        </button>
+      ) : null}
+      <input
+        ref={photoRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(event) => {
+          const files = [...(event.target.files ?? [])];
+          event.target.value = "";
+          void uploadPhotos(files);
+        }}
+      />
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <Button type="button" variant="outline" disabled={!canReview} onClick={onReview}>
+          Request review
+        </Button>
+        <Button nativeButton={false} variant="outline" render={<Link href={recordHref} />}>
+          {job ? "Open job" : "Open lead"}
+        </Button>
       </div>
+      {contactName ? <p className="sr-only">Conversation with {contactName}</p> : null}
     </div>
   );
 }
 
-function MessageBody({ body, unsent }: { body: string; unsent?: boolean }) {
+function DeskDetail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-1.5 text-sm">
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <div className="min-w-0 truncate text-right">{children}</div>
+    </div>
+  );
+}
+
+function ClaimDetail({
+  label,
+  value,
+  editing,
+  draft,
+  saving,
+  onEdit,
+  onDraft,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  value: string;
+  editing: boolean;
+  draft: string;
+  saving: boolean;
+  onEdit: () => void;
+  onDraft: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <DeskDetail label={label}>
+      {editing ? (
+        <span className="inline-flex items-center gap-1">
+          <Input
+            value={draft}
+            onChange={(event) => onDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                onSave();
+              }
+              if (event.key === "Escape") onCancel();
+            }}
+            className="h-7 w-28"
+            autoFocus
+          />
+          <button type="button" className="text-xs font-medium text-primary" disabled={saving} onClick={onSave}>
+            {saving ? "…" : "Save"}
+          </button>
+        </span>
+      ) : value ? (
+        <button type="button" className="truncate hover:underline" onClick={onEdit}>
+          {value}
+        </button>
+      ) : (
+        <button type="button" className="font-medium text-primary" onClick={onEdit}>
+          + Add
+        </button>
+      )}
+    </DeskDetail>
+  );
+}
+
+
+function MessageBody({ body, unsent, light }: { body: string; unsent?: boolean; light?: boolean }) {
   const parts = body.split(/(https?:\/\/[^\s<>"')\]]+)/g);
   return (
     <p className={cn("whitespace-pre-wrap", unsent && "italic opacity-70")}>
       {parts.map((part, index) =>
         part.startsWith("http") ? (
-          <a key={index} href={part} target="_blank" rel="noreferrer" className="break-all text-[#9a6244] underline">
+          <a
+            key={index}
+            href={part}
+            target="_blank"
+            rel="noreferrer"
+            className={cn("break-all underline", light ? "text-white" : "text-primary")}
+          >
             {part}
           </a>
         ) : (
