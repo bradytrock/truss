@@ -115,6 +115,24 @@ assert(boardCardName("Shawn Gonzales", "Gonzales — 5400 Ragan Dr") === "Gonzal
 assert(boardCardName("Northline Roofing LLC", "Northline — site") === "Northline Roofing LLC", "company names stay whole");
 assert(boardCardName("", "Roof replacement — 1 Main") === "Roof replacement", "blank customer falls back to the title");
 assert(
+  boardCardName("Goldthwaith — 2010 Thomas Pl, Fort Worth, TX 76107", "Goldthwaith — 2010 Thomas Pl") === "Goldthwaith",
+  "a deal title used as the customer keeps the last name",
+);
+assert(
+  boardCardName("Linda Goldthwaith — 2010 Thomas Pl, Fort Worth, TX", "Goldthwaith — 2010 Thomas Pl") === "Goldthwaith",
+  "a person plus street still uses the last name",
+);
+assert(
+  boardCardName("Collins — 5907 Dog", "Collins — 5907 Dog Leg Ct") === "Collins",
+  "a short deal title does not use the street word as the name",
+);
+assert(
+  boardCardName("Northline Roofing LLC — 100 Main St, Dallas, TX", "Northline — 100 Main") === "Northline Roofing LLC",
+  "a company deal title stays the company name",
+);
+assert(boardCardName("Davilia", "Davilia — 5301 Pine Valley Drive") === "Davilia", "a one-word customer stays as written");
+assert(boardCardName("", "") === "Untitled job", "a blank card is untitled");
+assert(
   boardCardAddress({ street: "5400 Ragan Dr", city: "The Colony", state: "TX" }) === "5400 Ragan Dr, The Colony",
   "address is street and city",
 );

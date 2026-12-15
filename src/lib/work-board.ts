@@ -240,17 +240,26 @@ export function boardLensMatches(lens: BoardLens, cue: BoardCue, value: number) 
 }
 
 const COMPANY_NAME = /\b(llc|l\.l\.c|inc|corp|co|company|ltd|roofing|construction)\b/i;
+const SITE_TAIL = /\s[—–-]\s/;
 
-/** Last name when the customer is a person. Companies and blank names fall back to the job title. */
+/** Drop a trailing " — street…" so a deal title is not treated as the person's name. */
+function nameBeforeSite(value: string) {
+  const head = value.split(SITE_TAIL)[0]?.trim() ?? "";
+  return head || value.trim();
+}
+
+/**
+ * Last name when the customer is a person. A name stored as "Last — street" keeps the
+ * last name only. Companies stay whole. A blank customer falls back to the job title.
+ */
 export function boardCardName(customerName: string, title: string) {
-  const customer = customerName.trim();
+  const customer = nameBeforeSite(customerName);
   const parts = customer.split(/\s+/).filter(Boolean);
   if (customer && parts.length > 1 && parts.length <= 4 && !COMPANY_NAME.test(customer)) {
     return parts[parts.length - 1] ?? customer;
   }
   if (customer) return customer;
-  const head = title.split(/\s[—–-]\s/)[0]?.trim() ?? "";
-  return head || title.trim() || "Untitled job";
+  return nameBeforeSite(title) || "Untitled job";
 }
 
 /** One address line: street and city, without state or zip. */
