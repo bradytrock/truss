@@ -3,15 +3,16 @@
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { PermitRequestForm } from "@/components/permit-request-form";
+import { PermitRequestForm, type PermitContactDraft } from "@/components/permit-request-form";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { useCrm } from "@/lib/crm-store";
 import { localYmd } from "@/lib/format";
 import { jobAddress } from "@/lib/job-record";
+import { permitGroupAssignees } from "@/lib/notification-groups";
 import {
   activePermitNeededByPreset,
-  defaultPermitAssigneeId,
   defaultPermitNeededBy,
+  emptyPermitRequestDetails,
   isPermitOfficeStaff,
   openPermitCount,
   permitAssigneeCaption,
@@ -20,6 +21,7 @@ import {
   permitPacketFiles,
   permitRequestSummary,
   type PermitNeededByPreset,
+  type PermitRequestDetails,
   type PermitStaff,
   type PermitType,
 } from "@/lib/permits";
@@ -38,6 +40,8 @@ export type PermitRequestJob = {
   startDate?: string | null;
   clientId?: string | null;
   primaryContactId?: string | null;
+  projectManager?: string;
+  contractValue?: number;
 };
 
 const NEEDED_BY_PRESETS: Array<{ id: PermitNeededByPreset; label: string }> = [
@@ -64,14 +68,19 @@ function roleLabel(role: string) {
   return role in SEAT_ROLE_LABELS ? SEAT_ROLE_LABELS[role as SeatRole] : "";
 }
 
+function scopeSeed(job: PermitRequestJob): PermitRequestDetails {
+  const value = job.contractValue;
+  return {
+    ...emptyPermitRequestDetails(),
+    roofInstallOn: defaultPermitNeededBy(job.startDate),
+    valueOfWork: value != null && Number.isFinite(value) && value > 0 ? value.toFixed(2) : "",
+  };
+}
+
 function orderedAssignees(people: PermitStaff[]) {
-  const rank: Record<string, number> = { accountant: 0, team_admin: 1, company_admin: 2 };
-  const office = people.filter((member) => isPermitOfficeStaff(member));
-  const field = people.filter((member) => !isPermitOfficeStaff(member));
+  const rank: Record<string, number> = { accountant: 0, director: 1, team_admin: 2, company_admin: 3 };
   const byName = (left: PermitStaff, right: PermitStaff) => left.name.localeCompare(right.name);
-  office.sort((left, right) => (rank[left.role] ?? 9) - (rank[right.role] ?? 9) || byName(left, right));
-  field.sort(byName);
-  return [...office, ...field];
+  return [...people].sort((left, right) => (rank[left.role] ?? 9) - (rank[right.role] ?? 9) || byName(left, right));
 }
 
 export function RequestPermitDialog({
@@ -87,8 +96,9 @@ export function RequestPermitDialog({
 }) {
   const crm = useCrm();
   const companyPermits = usePermits();
-  const people = useMemo(() => asPermitStaff(crm.staff), [crm.staff]);
+  const people = useMemo(() => asPermitStaff(permitGroupAssignees(crm.staff)), [crm.staff]);
   const assignees = useMemo(() => orderedAssignees(people), [people]);
+  const defaultAssigneeId = assignees[0]?.id ?? "";
   const today = localYmd(new Date());
   const suggestion = permitJurisdictionSuggestion(job);
   const buildDay = defaultPermitNeededBy(job.startDate);
@@ -119,11 +129,26 @@ export function RequestPermitDialog({
   const [neededBy, setNeededBy] = useState(() => (open ? buildDay : ""));
   const [preset, setPreset] = useState<PermitNeededByPreset | null>(() => (open && buildDay ? "before_build" : null));
   const [notes, setNotes] = useState("");
-  const [assigneeStaffId, setAssigneeStaffId] = useState(() => (open ? defaultPermitAssigneeId(people) || "" : ""));
+  const [scope, setScope] = useState<PermitRequestDetails>(() => scopeSeed(job));
+  const [editingContact, setEditingContact] = useState(false);
+  const [contactDraft, setContactDraft] = useState<PermitContactDraft>({ name: "", phone: "", email: "" });
+  const [contactBusy, setContactBusy] = useState(false);
+  const [requestKey, setRequestKey] = useState(0);
+  const [assigneeStaffId, setAssigneeStaffId] = useState(() => (open ? defaultAssigneeId : ""));
   const [chosenIds, setChosenIds] = useState<string[] | null>(null);
   const [uploads, setUploads] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
+  const contact = job.primaryContactId ? (crm.getContact(job.primaryContactId) ?? null) : null;
+  const clientRecord = job.clientId ? (crm.getClient(job.clientId) ?? null) : null;
+  const managerName = job.projectManager?.trim() ?? "";
+  const manager =
+    crm.staff.find((member) => managerName && member.name.trim().toLowerCase() === managerName.toLowerCase()) ?? null;
+  const signedIn = crm.staff.find((member) => member.id === crm.user.staffId) ?? null;
+  const requestorPerson = manager ?? (managerName ? null : signedIn);
+  const requestorName = manager?.name || managerName || signedIn?.name || crm.user.name;
+  const requestorRole = requestorPerson?.role === "project_manager" ? "PM" : roleLabel(requestorPerson?.role ?? "");
+  const requestor = [requestorName, requestorRole].filter(Boolean).join(" · ");
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
@@ -132,22 +157,29 @@ export function RequestPermitDialog({
       setNeededBy(buildDay);
       setPreset(buildDay ? "before_build" : null);
       setNotes("");
+      setScope(scopeSeed(job));
+      setEditingContact(false);
+      setContactDraft({
+        name: contact?.name?.trim() || clientRecord?.name?.trim() || "",
+        phone: contact?.phone ?? "",
+        email: contact?.email ?? "",
+      });
+      setRequestKey((key) => key + 1);
       setUploads([]);
       setChosenIds(null);
-      setAssigneeStaffId(defaultPermitAssigneeId(people) || "");
+      setAssigneeStaffId(defaultAssigneeId);
     }
   }
-  if (open && !assigneeStaffId) {
-    const nextAssignee = defaultPermitAssigneeId(people);
-    if (nextAssignee) setAssigneeStaffId(nextAssignee);
+  if (open && !assignees.some((member) => member.id === assigneeStaffId)) {
+    if (assigneeStaffId !== defaultAssigneeId) setAssigneeStaffId(defaultAssigneeId);
   }
 
   const selectedIds = chosenIds ?? picks.filter((pick) => pick.checked).map((pick) => pick.id);
   const selectedSet = new Set(selectedIds);
   const fileCount = picks.filter((pick) => selectedSet.has(pick.id)).length + uploads.length;
   const assignee = people.find((member) => member.id === assigneeStaffId);
-  const contactName = job.primaryContactId ? (crm.getContact(job.primaryContactId)?.name.trim() ?? "") : "";
-  const clientName = job.clientId ? (crm.getClient(job.clientId)?.name.trim() ?? "") : "";
+  const contactName = contact?.name.trim() ?? "";
+  const clientName = clientRecord?.name.trim() ?? "";
   const party = contactName || clientName || job.name.trim();
   const address = jobAddress({
     street: job.street ?? "",
@@ -173,6 +205,20 @@ export function RequestPermitDialog({
     });
   }
 
+  async function saveContact() {
+    if (!job.primaryContactId) return;
+    setContactBusy(true);
+    const saved = await crm.updateContact(job.primaryContactId, {
+      name: contactDraft.name.trim(),
+      phone: contactDraft.phone.trim(),
+      email: contactDraft.email.trim(),
+    });
+    setContactBusy(false);
+    if (!saved) return;
+    setEditingContact(false);
+    toast.success("Contact updated.");
+  }
+
   function addUploads(list: FileList | File[] | null) {
     const incoming = Array.from(list ?? []);
     if (!incoming.length) return;
@@ -184,8 +230,8 @@ export function RequestPermitDialog({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!assigneeStaffId) {
-      toast.error("Choose who will handle this permit.");
+    if (!assignees.some((member) => member.id === assigneeStaffId)) {
+      toast.error("Assign this permit to someone in the Permits group.");
       return;
     }
     setBusy(true);
@@ -204,6 +250,7 @@ export function RequestPermitDialog({
         jurisdiction,
         neededBy: neededBy || null,
         notes,
+        details: scope,
         assigneeStaffId,
         attachments,
       });
@@ -234,6 +281,7 @@ export function RequestPermitDialog({
           jurisdiction={jurisdiction}
           onJurisdiction={setJurisdiction}
           showJobAddressHint={Boolean(suggestion) && jurisdiction.trim() === suggestion}
+          changedFromJobAddress={suggestion && jurisdiction.trim() !== suggestion ? suggestion : ""}
           neededBy={neededBy}
           onNeededBy={(day) => {
             setNeededBy(day);
@@ -245,6 +293,31 @@ export function RequestPermitDialog({
             disabled: item.id === "before_build" && !buildDay,
           }))}
           onPreset={choosePreset}
+          jobSource={{
+            requestor,
+            requestorEmailOnFile: Boolean(requestorPerson?.email.trim().includes("@")),
+            clientName: contactName || clientName,
+            phoneOnFile: Boolean(contact?.phone.trim()),
+            emailOnFile: Boolean(contact?.email.trim()),
+            address,
+          }}
+          editingContact={editingContact}
+          canEditContact={Boolean(job.primaryContactId)}
+          onEditContact={() => {
+            setContactDraft({
+              name: contact?.name?.trim() || clientRecord?.name?.trim() || "",
+              phone: contact?.phone ?? "",
+              email: contact?.email ?? "",
+            });
+            setEditingContact((current) => !current);
+          }}
+          contactDraft={contactDraft}
+          onContactDraft={(patch) => setContactDraft((current) => ({ ...current, ...patch }))}
+          onSaveContact={() => void saveContact()}
+          contactBusy={contactBusy}
+          scope={scope}
+          onScope={(patch) => setScope((current) => ({ ...current, ...patch }))}
+          requestKey={requestKey}
           assignees={assignees.map((member) => ({
             id: member.id,
             name: member.name,

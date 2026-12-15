@@ -13,8 +13,12 @@ import {
   PERMIT_TYPE_LABELS,
   activePermitNeededByPreset,
   defaultPermitNeededBy,
+  emptyPermitRequestDetails,
+  filterPermitAssignees,
   formatPermitNeededBy,
   jurisdictionFromAddress,
+  normalizePermitRequestDetails,
+  permitCityRequirements,
   nextExpirationReminder,
   openPermitCount,
   permitAssigneeCaption,
@@ -77,6 +81,7 @@ assert.equal(jurisdictionFromAddress({ city: "Plano", state: "TX", location: "1 
 assert.equal(jurisdictionFromAddress({ city: "", state: "", location: "100 Main St, Frisco, TX 75034" }), "Frisco, TX");
 assert.equal(defaultPermitAssigneeId(people), "acct");
 assert.equal(defaultPermitAssigneeId([pm, office]), "office");
+assert.equal(defaultPermitAssigneeId([staff({ id: "dir", name: "Dana Director", role: "director" })]), "dir");
 assert.equal(isInternalPermitMailbox("blair@roofing.test"), true);
 assert.equal(isInternalPermitMailbox("555-0100"), false);
 assert.equal(isInternalPermitMailbox(""), false);
@@ -516,6 +521,45 @@ assert.equal(
 );
 assert.equal(permitRequestSummary("Hailey Overby", 1), "Goes to the permits queue as Requested, assigned to Hailey Overby. 1 file attached.");
 assert.equal(permitRequestSummary("", 0), "Goes to the permits queue as Requested, unassigned. No files attached.");
+assert.equal(permitCityRequirements(""), null);
+assert.equal(permitCityRequirements("City of Trinidad, TX")?.heading, "City of Trinidad requirements");
+assert.equal(permitCityRequirements("City of Trinidad, TX")?.notice, null);
+assert.match(permitCityRequirements("City of Dallas, TX")?.notice ?? "", /Dump receipt required/);
+assert.equal(permitCityRequirements("Dallas")?.heading, "Dallas requirements");
+const details = normalizePermitRequestDetails({
+  roofInstallOn: "2026-09-04",
+  totalSqFt: "32 sq",
+  valueOfWork: "$18500.00",
+  shingles: "Owens Corning Duration, Onyx Black",
+  layers: "add_layer",
+  hasGas: true,
+  hasTankless: false,
+  buildingCount: "2",
+  storyCount: "0",
+  homestead: false,
+});
+assert.equal(details.roofInstallOn, "2026-09-04");
+assert.equal(details.totalSqFt, "32");
+assert.equal(details.valueOfWork, "18500.00");
+assert.equal(details.layers, "add_layer");
+assert.equal(details.hasGas, true);
+assert.equal(details.buildingCount, "2");
+assert.equal(details.storyCount, "1");
+assert.equal(details.homestead, false);
+assert.equal(normalizePermitRequestDetails(null).layers, "tear_off");
+assert.deepEqual(
+  filterPermitAssignees(
+    [
+      { name: "Hailey Overby" },
+      { name: "Lacey Overby" },
+      { name: "Aaron Sadler" },
+    ],
+    "overby",
+  ).map((person) => person.name),
+  ["Hailey Overby", "Lacey Overby"],
+);
+assert.equal(filterPermitAssignees([{ name: "Hailey Overby" }], "  ").length, 1);
+assert.equal(emptyPermitRequestDetails().homestead, true);
 assert.equal(permitAssigneeCaption({ office: true, title: "Controller", openCount: 2, roleLabel: "Accounting" }), "Office · 2 open");
 assert.equal(permitAssigneeCaption({ office: false, title: "Production", openCount: 4, roleLabel: "Project manager" }), "Production");
 assert.equal(openPermitCount([{ assigneeStaffId: "hailey", status: "requested" }, { assigneeStaffId: "hailey", status: "closed" }, { assigneeStaffId: "kyle", status: "issued" }], "hailey"), 1);

@@ -10,7 +10,7 @@ import {
 import { clearRecentSearches, rememberRecentRecord, rememberRecentSearch, readRecentRecords, readRecentSearches } from "./app-search-history.ts";
 import type { Estimate, EstimateLine, Invoice, InvoiceLine, Job, Payment } from "./types.ts";
 import type { JobInsurance } from "./insurance.ts";
-import type { Permit } from "./permits.ts";
+import { emptyPermitRequestDetails, type Permit } from "./permits.ts";
 
 const NOW = new Date("2026-12-14T18:00:00Z");
 
@@ -171,6 +171,7 @@ function permit(partial: Partial<Permit> & Pick<Permit, "id" | "jobId" | "status
     jurisdiction: "",
     neededBy: null,
     notes: "",
+    requestDetails: emptyPermitRequestDetails(),
     assigneeStaffId: null,
     requestedByName: "",
     permitNumber: "",

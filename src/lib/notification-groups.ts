@@ -75,6 +75,16 @@ export function membersInNotificationGroup<T extends NotificationGroupMember>(st
   );
 }
 
+/** Seats the permit request form can assign. Email is not required; the work stays in the app. */
+export function permitGroupAssignees<T extends NotificationGroupMember>(staff: readonly T[]) {
+  return staff.filter(
+    (member) =>
+      !member.locked &&
+      notificationGroupEligible(member.role) &&
+      (member.notificationGroups ?? []).includes("permits"),
+  );
+}
+
 /** Match job assignee names to seats. Comparison ignores surrounding space and case. */
 export function staffNamed<T extends NotificationGroupMember>(staff: readonly T[], names: readonly string[]) {
   const wanted = names.map((name) => name.trim().toLowerCase()).filter(Boolean);
