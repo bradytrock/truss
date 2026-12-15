@@ -83,6 +83,14 @@ assert.equal(nextStepFor({ status: "on_hold" })?.id, "resume");
 assert.equal(nextStepFor({ stage: "lost", status: "on_hold" }), null);
 assert.equal(nextStepFor({ stage: "unqualified" }), null);
 assert.equal(nextStepFor({ status: "precon", stage: "pursuing" })?.id, "schedule");
+assert.equal(nextStepFor({ ...fresh, stage: "inspection" })?.id, "estimate");
+assert.equal(
+  readNextStepFacts({
+    job: { id: "job-insp", status: "precon", opportunityId: "opp-insp" },
+    opportunity: { id: "opp-insp", stage: "inspection" },
+  }).inspected,
+  true,
+);
 
 const fromBook = readNextStepFacts({
   job: { id: "job-1", status: "precon", contractValue: 0, opportunityId: "opp-1", code: "BJ1" },

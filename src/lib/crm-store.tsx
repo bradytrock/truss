@@ -3978,7 +3978,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           isInvalidEnumValue(error)
             ? stage === "unqualified"
               ? "Cannot mark this unqualified yet. Run supabase/migrations/20261010170000_pipeline_unqualified.sql in the SQL editor."
-              : `Cannot move to ${STAGE_LABELS[stage]}. Run the pipeline supplementing migration in the SQL editor.`
+              : stage === "inspection"
+                ? "Cannot move to Inspection yet. Run supabase/migrations/20261215180000_pipeline_inspection_stage.sql in the SQL editor."
+                : `Cannot move to ${STAGE_LABELS[stage]}. Run the pipeline supplementing migration in the SQL editor.`
             : error.message,
         );
         return null;
@@ -6848,7 +6850,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         const opportunity = bookRef.current.opportunities.find((item) => item.id === opportunityId);
         if (
           opportunity &&
-          (opportunity.stage === "pursuing" || opportunity.stage === "estimating")
+          (opportunity.stage === "pursuing" ||
+            opportunity.stage === "estimating" ||
+            opportunity.stage === "inspection")
         ) {
           await moveOpportunity(opportunityId, "bid_submitted");
         }

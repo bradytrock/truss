@@ -5967,6 +5967,7 @@ export type Database = {
       pipeline_stage:
         | "pursuing"
         | "estimating"
+        | "inspection"
         | "bid_submitted"
         | "interview"
         | "supplementing"

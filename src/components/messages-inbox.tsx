@@ -133,7 +133,7 @@ function estimatesFor(
   );
 }
 
-type DeskMark = "Sold" | "Proposal" | "Lead" | "Production" | "Done" | "";
+type DeskMark = "Sold" | "Proposal" | "Inspection" | "Lead" | "Production" | "Done" | "";
 
 function deskMark(input: {
   jobStatus?: string | null;
@@ -153,6 +153,7 @@ function deskMark(input: {
   ) {
     return "Proposal";
   }
+  if (input.stage === "inspection") return "Inspection";
   if (input.jobStatus || input.stage) return "Lead";
   return "";
 }
@@ -160,6 +161,7 @@ function deskMark(input: {
 const MARK_CLASS: Record<Exclude<DeskMark, "">, string> = {
   Sold: "bg-[#e7f6ec] text-[#1c7a42]",
   Proposal: "bg-[#e7eefc] text-[#2f4fa8]",
+  Inspection: "bg-[#e0f5f8] text-[#0e7490]",
   Lead: "bg-[#efefef] text-[#5e5e5e]",
   Production: "bg-[#f6efe4] text-[#8a5a24]",
   Done: "bg-[#ececec] text-[#3a3a3a]",
@@ -168,6 +170,7 @@ const MARK_CLASS: Record<Exclude<DeskMark, "">, string> = {
 const HEADER_MARK: Record<Exclude<DeskMark, "">, string> = {
   Sold: "Job sold",
   Proposal: "Proposal out",
+  Inspection: "Inspection",
   Lead: "New lead",
   Production: "In production",
   Done: "Job done",
@@ -271,6 +274,22 @@ function cassioChips(name: string, mark: DeskMark) {
       },
     ];
   }
+  if (mark === "Inspection") {
+    return [
+      {
+        label: "Send the findings",
+        body: `Hi ${who}, we finished the inspection. I'll send what we found and the next step.`,
+      },
+      {
+        label: "Draft the proposal",
+        body: `Hi ${who}, the inspection is done. I'm putting the proposal together now.`,
+      },
+      {
+        label: "Ask a follow-up",
+        body: `Hi ${who}, one question from the inspection before I write the proposal.`,
+      },
+    ];
+  }
   if (mark === "Proposal") {
     return [
       {
@@ -312,7 +331,7 @@ const LIST_FILTERS: { id: ListFilter; label: string }[] = [
   { id: "signed", label: "Signed" },
 ];
 
-const PIPELINE_STEPS = ["Lead", "Proposal", "Sold", "Production", "Done"] as const;
+const PIPELINE_STEPS = ["Lead", "Inspection", "Proposal", "Sold", "Production", "Done"] as const;
 
 const EMPTY_CLOSED: Record<string, string> = {};
 const closedListeners = new Set<() => void>();
@@ -2658,7 +2677,18 @@ function JobContext({
     signed: sent?.status === "accepted" || opportunity?.stage === "awarded",
     proposal: Boolean(sent),
   });
-  const stepIndex = railMark === "Done" ? 4 : railMark === "Production" ? 3 : railMark === "Sold" ? 2 : railMark === "Proposal" ? 1 : 0;
+  const stepIndex =
+    railMark === "Done"
+      ? 5
+      : railMark === "Production"
+        ? 4
+        : railMark === "Sold"
+          ? 3
+          : railMark === "Proposal"
+            ? 2
+            : railMark === "Inspection"
+              ? 1
+              : 0;
   const proposalLabel = sent
     ? `${sent.number}${sent.status === "accepted" ? " · Signed" : sent.status === "viewed" ? " · Viewed" : sent.status === "sent" ? " · Sent" : ""}`
     : "";
@@ -2720,7 +2750,7 @@ function JobContext({
       <h2 className="mt-1 font-heading text-[1.65rem] leading-tight font-medium tracking-tight">{address.street}</h2>
       {address.line2 ? <p className="mt-0.5 text-sm text-muted-foreground">{address.line2}</p> : null}
       <div className="mt-4">
-        <div className="grid grid-cols-5 text-center text-[11px]">
+        <div className="grid grid-cols-6 text-center text-[11px]">
           {PIPELINE_STEPS.map((label, index) => (
             <span
               key={label}

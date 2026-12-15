@@ -127,6 +127,7 @@ function line(estimateId: string, unitCost: number, id = `${estimateId}-line`): 
 }
 
 const lead = opportunity({ id: "lead", stage: "pursuing", value: 0, winProbability: 15 });
+const inspected = opportunity({ id: "insp", stage: "inspection", value: 0, winProbability: 30 });
 const proposal = opportunity({ id: "proposal", stage: "bid_submitted", value: 0, winProbability: 45 });
 const followUp = opportunity({ id: "follow", stage: "interview", value: 4000 });
 const supplement = opportunity({ id: "supp", stage: "supplementing", value: 0 });
@@ -137,6 +138,8 @@ const sold = opportunity({ id: "sold", stage: "awarded", value: 50000 });
 const rows = pipelinePathTotals({
   jobs: [
     job({ id: "job-lead", opportunityId: "lead", status: "precon" }),
+    job({ id: "job-insp", opportunityId: "insp", status: "precon" }),
+    job({ id: "job-insp-live", opportunityId: "insp-live", status: "in_progress", contractValue: 4200 }),
     job({ id: "job_lead_dup", opportunityId: "lead", status: "precon", contractValue: 1 }),
     job({ id: "job-proposal", opportunityId: "proposal", status: "precon" }),
     job({ id: "job-follow", opportunityId: "follow", status: "precon" }),
@@ -154,7 +157,9 @@ const rows = pipelinePathTotals({
   ],
   opportunities: [
     lead,
+    inspected,
     proposal,
+    opportunity({ id: "insp-live", stage: "inspection", value: 4200 }),
     followUp,
     supplement,
     estimating,
@@ -164,6 +169,7 @@ const rows = pipelinePathTotals({
     opportunity({ id: "gone", stage: "pursuing", value: 8000 }),
   ],
   estimates: [
+    estimate({ id: "insp-draft", opportunityId: "insp", status: "draft", createdAt: "2026-10-02T00:00:00.000Z", subtotalOverride: 2500 }),
     estimate({ id: "lead-draft", opportunityId: "lead", status: "draft", createdAt: "2026-10-02T00:00:00.000Z" }),
     estimate({
       id: "lead-empty",
@@ -209,12 +215,14 @@ const valueOf = (column: string) => rows.find((row) => row.column === column)?.v
 
 assert.deepEqual(
   rows.map((row) => row.column),
-  ["lead", "proposal_sent", "supplementing", "in_progress", "punch"],
+  ["lead", "inspection", "proposal_sent", "supplementing", "in_progress", "punch"],
 );
+assert.equal(rows.find((row) => row.column === "inspection")?.label, "Inspection");
 assert.equal(valueOf("lead"), 12664.29, "lead uses the priced draft, not win probability or a zero opportunity value");
+assert.equal(valueOf("inspection"), 2500, "inspection uses the draft on that column");
 assert.equal(valueOf("proposal_sent"), 7380, "proposal sent uses the viewed proposal and folds follow-up into that column");
 assert.equal(valueOf("supplementing"), 4660.28, "estimating sits with supplementing, and a later draft does not replace a sent proposal");
-assert.equal(valueOf("in_progress"), 34894.94, "in-progress work stays in progress even when the lead stage is still supplementing");
+assert.equal(valueOf("in_progress"), 39094.94, "in-progress work stays in progress even when the stage is still supplementing or inspection");
 assert.equal(valueOf("lead"), 12664.29, "a deleted card is not added back from its lead");
 assert.equal(valueOf("punch"), 0);
 assert.equal(valueOf("on_hold"), -1, "on hold is off the working path");

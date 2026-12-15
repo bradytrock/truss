@@ -4,6 +4,7 @@ import type { LeadSource } from "@/lib/lead-sources";
 export const PIPELINE_STAGES = [
   "pursuing",
   "estimating",
+  "inspection",
   "bid_submitted",
   "interview",
   "supplementing",
@@ -1695,6 +1696,7 @@ export interface CrmState {
 export const STAGE_LABELS: Record<PipelineStage, string> = {
   pursuing: "Lead",
   estimating: "Supplementing",
+  inspection: "Inspection",
   bid_submitted: "Proposal sent",
   interview: "Follow-up",
   supplementing: "Supplementing",
@@ -1711,6 +1713,7 @@ export const SELECTABLE_PIPELINE_STAGES = PIPELINE_STAGES.filter(
 export const STAGE_PROBABILITY: Record<PipelineStage, number> = {
   pursuing: 15,
   estimating: 30,
+  inspection: 30,
   bid_submitted: 45,
   interview: 65,
   supplementing: 80,

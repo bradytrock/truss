@@ -158,6 +158,7 @@ const OPEN_CLAIM = new Set(["intake", "inspected", "estimate_sent", "supplementi
 
 const COLUMN_BADGE: Record<WorkColumn, SearchBadge> = {
   lead: { label: "LEAD", tone: "gray" },
+  inspection: { label: "INSPECTION", tone: "amber" },
   proposal_sent: { label: "PROPOSAL", tone: "blue" },
   supplementing: { label: "SUPPLEMENT", tone: "amber" },
   in_progress: { label: "IN PROGRESS", tone: "blue" },
@@ -721,7 +722,13 @@ function jobBadge(input: {
 }): SearchBadge {
   if (input.overdue) return { label: "OVERDUE", tone: "red" };
   if (input.accepted) return { label: "SIGNED", tone: "green" };
-  if (input.inspection && (input.column === "lead" || input.column === "proposal_sent" || input.column === "supplementing")) {
+  if (
+    input.inspection &&
+    (input.column === "lead" ||
+      input.column === "inspection" ||
+      input.column === "proposal_sent" ||
+      input.column === "supplementing")
+  ) {
     return { label: "INSPECTION", tone: "amber" };
   }
   if (input.openEstimate) return { label: "UNSIGNED", tone: "gray" };
@@ -731,7 +738,8 @@ function jobBadge(input: {
 function opportunityBadge(stage: Opportunity["stage"]): SearchBadge {
   if (stage === "awarded") return { label: "SIGNED", tone: "green" };
   if (stage === "bid_submitted" || stage === "interview") return { label: "PROPOSAL", tone: "blue" };
-  if (stage === "estimating" || stage === "supplementing") return { label: "INSPECTION", tone: "amber" };
+  if (stage === "inspection") return { label: "INSPECTION", tone: "amber" };
+  if (stage === "estimating" || stage === "supplementing") return { label: "SUPPLEMENT", tone: "amber" };
   if (stage === "lost") return { label: "LOST", tone: "red" };
   if (stage === "unqualified") return { label: "UNQUALIFIED", tone: "gray" };
   return { label: "LEAD", tone: "gray" };

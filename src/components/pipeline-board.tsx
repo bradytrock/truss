@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 const columnAccent: Record<PipelineStage, string> = {
   pursuing: "bg-foreground/25",
   estimating: "bg-foreground/40",
+  inspection: "bg-cyan-700",
   bid_submitted: "bg-primary",
   interview: "bg-primary",
   supplementing: "bg-primary",

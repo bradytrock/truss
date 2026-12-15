@@ -262,6 +262,7 @@ function formatJobRange(start?: string | null, end?: string | null) {
 
 const COLUMN_PILL: Record<WorkColumn, string> = {
   lead: "border-amber-200 bg-amber-50 text-amber-950",
+  inspection: "border-cyan-200 bg-cyan-50 text-cyan-950",
   proposal_sent: "border-sky-200 bg-sky-50 text-sky-950",
   supplementing: "border-blue-200 bg-blue-50 text-blue-950",
   in_progress: "border-emerald-200 bg-emerald-50 text-emerald-950",
@@ -275,6 +276,7 @@ const COLUMN_PILL: Record<WorkColumn, string> = {
 
 const COLUMN_DOT: Record<WorkColumn, string> = {
   lead: "bg-amber-500",
+  inspection: "bg-cyan-600",
   proposal_sent: "bg-sky-500",
   supplementing: "bg-blue-500",
   in_progress: "bg-emerald-500",

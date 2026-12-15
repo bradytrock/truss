@@ -68,6 +68,16 @@ assert(workColumnFor(precon, { stage: "supplementing" }) === "supplementing", "s
 assert(workColumnFor(precon, { stage: "estimating" }) === "supplementing", "estimating folds into supplementing");
 assert(workColumnFor(precon, { stage: "interview" }) === "proposal_sent", "follow-up still maps to proposal sent");
 assert(workColumnFor(precon, { stage: "bid_submitted" }) === "proposal_sent", "proposal sent stays proposal sent");
+assert(workColumnFor(precon, { stage: "inspection" }) === "inspection", "inspection is its own column");
+assert(workColumnFor(precon, { stage: "pursuing" }) === "lead", "a lead stays a lead");
+assert(
+  workColumnFor({ ...precon, status: "in_progress" }, { stage: "inspection" }) === "in_progress",
+  "in progress still wins over an inspection stage",
+);
+assert(
+  workColumnFor({ ...precon, status: "complete" }, { stage: "inspection" }) === "complete",
+  "a finished job stays complete",
+);
 assert(workColumnFor(precon, { stage: "awarded" }) === "in_progress", "awarded maps to in progress");
 assert(workColumnFor(precon, { stage: "unqualified" }) === "unqualified", "unqualified is its own column");
 assert(workColumnFor({ ...precon, deletedAt: "2026-01-01" }, { stage: "unqualified" }) === "deleted", "delete still wins over unqualified");
@@ -89,6 +99,28 @@ assert(
   WORK_COLUMNS.indexOf("in_progress") === WORK_COLUMNS.indexOf("supplementing") + 1,
   "in progress sits immediately after supplementing",
 );
+assert(
+  WORK_COLUMNS.indexOf("inspection") === WORK_COLUMNS.indexOf("lead") + 1,
+  "inspection sits immediately after lead",
+);
+assert(
+  WORK_COLUMNS.indexOf("proposal_sent") === WORK_COLUMNS.indexOf("inspection") + 1,
+  "proposal sent sits immediately after inspection",
+);
+assert(
+  JSON.stringify(patchForWorkColumn("inspection")) ===
+    JSON.stringify({ status: "precon", stage: "inspection" }),
+  "dragging to inspection writes precon + inspection",
+);
+assert(
+  JSON.stringify(patchForWorkColumn("lead")) === JSON.stringify({ status: "precon", stage: "pursuing" }),
+  "dragging to lead still writes pursuing",
+);
+assert(
+  JSON.stringify(patchForWorkColumn("proposal_sent")) ===
+    JSON.stringify({ status: "precon", stage: "bid_submitted" }),
+  "dragging to proposal sent still writes bid submitted",
+);
 assert(!(WORK_COLUMNS as readonly string[]).includes("estimating"), "estimating is no longer its own column");
 assert(canonicalizeWorkColumn("estimating") === "supplementing", "old estimating column name maps to supplementing");
 
@@ -97,6 +129,14 @@ const yesterday = boardCardCue({ column: "lead", openedAt: "2026-10-27", now });
 assert(yesterday.label === "New · yesterday" && yesterday.tone === "fresh", "a lead from yesterday stays new");
 assert(boardCardCue({ column: "lead", openedAt: "2026-10-26", now }).label === "New · 2d", "a two-day lead stays new");
 assert(boardCardCue({ column: "lead", openedAt: "2026-10-22", now }).label === "On track · 6d", "a lead past a couple of days is on track");
+assert(
+  boardCardCue({ column: "inspection", openedAt: "2026-10-21", now }).label === "Inspection · 7d",
+  "a fresh inspection names the stage",
+);
+assert(
+  boardCardCue({ column: "inspection", openedAt: "2026-09-04", now }).label === "Stale · 54d",
+  "an old inspection still goes stale",
+);
 assert(boardCardCue({ column: "lead", openedAt: "2026-10-01", now }).label === "Aging · 27d", "a lead past two weeks is aging");
 assert(boardCardCue({ column: "lead", openedAt: "2026-09-04", now }).label === "Stale · 54d", "a lead past a month and a half is stale");
 const viewed = boardCardCue({ column: "proposal_sent", openedAt: "2026-10-20", estimate: "viewed", now });

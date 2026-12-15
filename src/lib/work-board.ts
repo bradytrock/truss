@@ -4,6 +4,7 @@ import type { Job, JobStatus, Opportunity, PipelineStage } from "./types";
 
 export const WORK_COLUMNS = [
   "lead",
+  "inspection",
   "proposal_sent",
   "supplementing",
   "in_progress",
@@ -19,6 +20,7 @@ export type WorkColumn = (typeof WORK_COLUMNS)[number];
 
 export const WORK_COLUMN_LABELS: Record<WorkColumn, string> = {
   lead: "Lead",
+  inspection: "Inspection",
   proposal_sent: "Proposal sent",
   in_progress: "In progress",
   supplementing: "Supplementing",
@@ -50,6 +52,7 @@ export function workColumnFor(
   if (opportunity?.stage === "awarded") return "in_progress";
   if (opportunity?.stage === "supplementing" || opportunity?.stage === "estimating") return "supplementing";
   if (opportunity?.stage === "bid_submitted" || opportunity?.stage === "interview") return "proposal_sent";
+  if (opportunity?.stage === "inspection") return "inspection";
   if (opportunity) return "lead";
   return "in_progress";
 }
@@ -69,6 +72,8 @@ export function patchForWorkColumn(column: WorkColumn): {
   switch (column) {
     case "lead":
       return { status: "precon", stage: "pursuing" };
+    case "inspection":
+      return { status: "precon", stage: "inspection" };
     case "proposal_sent":
       return { status: "precon", stage: "bid_submitted" };
     case "supplementing":
@@ -186,10 +191,11 @@ export function boardAgeLabel(days: number) {
   return `${days}d`;
 }
 
-function ageCue(days: number, kind: "lead" | "track" | "sent" | "supplementing"): BoardCue {
+function ageCue(days: number, kind: "lead" | "track" | "sent" | "supplementing" | "inspection"): BoardCue {
   const age = boardAgeLabel(days);
   if (days > STALE_AFTER_DAYS) return { label: `Stale · ${age}`, tone: "stale" };
   if (days > AGING_AFTER_DAYS) return { label: `Aging · ${age}`, tone: "aging" };
+  if (kind === "inspection") return { label: `Inspection · ${age}`, tone: "steady" };
   if (kind === "supplementing") return { label: `Supplementing · ${age}`, tone: "steady" };
   if (kind === "sent") return { label: `Sent · ${age}`, tone: "steady" };
   if (kind === "lead" && days <= NEW_FOR_DAYS) return { label: `New · ${age}`, tone: "fresh" };
@@ -213,6 +219,8 @@ export function boardCardCue(input: {
 
   const opened = calendarDaysAgo(input.openedAt, now) ?? calendarDaysAgo(input.startedAt, now) ?? 0;
   const started = calendarDaysAgo(input.startedAt, now) ?? opened;
+
+  if (input.column === "inspection") return ageCue(opened, "inspection");
 
   if (input.column === "proposal_sent" || input.column === "supplementing") {
     if (opened > STALE_AFTER_DAYS) return ageCue(opened, "sent");

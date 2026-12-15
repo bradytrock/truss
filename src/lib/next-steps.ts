@@ -73,9 +73,14 @@ function booked(facts: NextStepFacts) {
   return facts.stage === "awarded" || (facts.contractValue ?? 0) > 0;
 }
 
+/** The inspection stage means the visit already happened, even without a calendar event. */
+function visitDone(facts: NextStepFacts) {
+  return facts.inspected === true || facts.stage === "inspection";
+}
+
 /** A draft, a sent proposal, or a visit already on file means the intro steps happened. */
 function started(facts: NextStepFacts) {
-  return Boolean(facts.hasDraft || facts.hasSent || facts.hasSigned || facts.inspected);
+  return Boolean(facts.hasDraft || facts.hasSent || facts.hasSigned || visitDone(facts));
 }
 
 function person(facts: NextStepFacts) {
@@ -98,7 +103,7 @@ function salesGate(id: NextStepId, facts: NextStepFacts): Gate {
       return "skip";
     case "estimate":
       if (facts.hasDraft || facts.hasSent || facts.hasSigned) return "done";
-      if (facts.hasAppointment === false && facts.inspected !== true) return "wait";
+      if (facts.hasAppointment === false && !visitDone(facts)) return "wait";
       if (facts.hasDraft === false || facts.hasSent === false || facts.hasSigned === false) return "open";
       return "skip";
     case "send":
@@ -363,7 +368,7 @@ export function readNextStepFacts(input: {
     contacted: activityOnJob.some((activity) => activity.type === "call"),
     texted: texts || activityOnJob.some((activity) => activity.type === "text"),
     hasAppointment,
-    inspected: visited || (input.photoCount ?? 0) > 0,
+    inspected: visited || (input.photoCount ?? 0) > 0 || input.opportunity?.stage === "inspection",
     hasDraft: live.some((estimate) => estimate.status === "draft"),
     hasSent: live.some((estimate) => SENT.has(estimate.status) || signedEstimate(estimate)),
     hasSigned: live.some((estimate) => signedEstimate(estimate)),
