@@ -25,6 +25,7 @@ import {
   imageryIsBefore,
   measurementFromDrawing,
   orderFromWaste,
+  roofNeedsReview,
   SATELLITE_DISCLAIMER,
   sourceBadge,
   WASTE_CHOICES,
@@ -48,6 +49,7 @@ type MeasurementView = {
   imageWidth: number;
   imageHeight: number;
   versionNote: string;
+  adjusted?: boolean;
   roof: DerivedRoof | null;
   structures?: MeasuredStructure[];
 };
@@ -89,6 +91,7 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState("");
   const [compareOpen, setCompareOpen] = useState(false);
+  const [reviewAckId, setReviewAckId] = useState("");
   const [report, setReport] = useState<StoredRoofReport | null>(null);
   const [canSetPrice, setCanSetPrice] = useState(false);
   const [pricePerSquare, setPricePerSquare] = useState("");
@@ -307,7 +310,14 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
     toast.success(`Applied ${body?.quantity ?? roof.suggestedSquares} squares to the estimate.`);
   }
 
+  const reviewReasons = roof && selected?.source === "satellite_ai" && !selected?.adjusted ? roofNeedsReview(roof) : [];
+
   function apply() {
+    if (reviewReasons.length && selected && reviewAckId !== selected.id) {
+      setReviewAckId(selected.id);
+      toast.warning("This measurement needs review. Check pitch and edges in the editor, then click Apply again to use it anyway.");
+      return;
+    }
     if (!estimates.length) {
       toast.error("Create an estimate on this job, then apply these measurements.");
       return;
@@ -360,6 +370,18 @@ export function JobMeasurementsSection({ jobId, disabled }: { jobId: string; dis
           </Button>
         </div>
       </div>
+
+      {reviewReasons.length ? (
+        <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">Needs review before it goes on an estimate</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {reviewReasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs">Open the editor to confirm pitch (set one plane or all facets), or order EagleView for a firm quote.</p>
+        </div>
+      ) : null}
 
       {picking && estimates.length > 1 ? (
         <div className="mt-3 flex flex-wrap gap-2">
