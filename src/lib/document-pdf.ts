@@ -12,6 +12,7 @@ import { formatJobSite } from "@/lib/leads";
 import { photosForEstimateLine } from "@/lib/estimate-line-photos";
 import { writePdfLetterhead, loadLogoForPdf } from "@/lib/letterhead-pdf";
 import { invoiceBalance, invoiceTotal, lineAmount as invoiceLineAmount, paidOnInvoice } from "@/lib/money";
+import { appendInvoiceAttachments, type InvoicePdfAttachment } from "@/lib/invoice-pdf-attachments";
 import { downloadBlob } from "@/lib/share";
 import { isSignaturePng } from "@/lib/estimate-signature";
 import { estimateSignatureLines } from "@/lib/estimate-signers";
@@ -1991,6 +1992,11 @@ export async function buildInvoicePdf(input: {
   return doc.output("blob");
 }
 
-export async function downloadInvoicePdf(input: Parameters<typeof buildInvoicePdf>[0]) {
-  downloadBlob(await buildInvoicePdf(input), `${input.invoice.number}.pdf`);
+export async function downloadInvoicePdf(
+  input: Parameters<typeof buildInvoicePdf>[0] & { files?: InvoicePdfAttachment[] },
+) {
+  const invoicePdf = await buildInvoicePdf(input);
+  const packed = await appendInvoiceAttachments(invoicePdf, input.files ?? []);
+  downloadBlob(packed.blob, `${input.invoice.number}.pdf`);
+  return packed.skipped;
 }

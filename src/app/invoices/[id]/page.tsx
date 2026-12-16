@@ -33,6 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { invoiceEditLock } from "@/lib/invoice-lines";
 import { PaperArchiveButton, PaperArchivedBanner } from "@/components/paper-archive-button";
 import { downloadInvoicePdf } from "@/lib/document-pdf";
+import { filesForInvoicePdf, invoiceAttachmentSkipMessage } from "@/lib/invoice-pdf-attachments";
 import { useCrm } from "@/lib/crm-store";
 import {
   invoiceContractForDocument,
@@ -71,6 +72,7 @@ export default function InvoiceDetailPage() {
   const [chooseContractOpen, setChooseContractOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [tab, setTab] = useState("write");
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   if (!crm.hydrated) return <LoadingScreen />;
   if (!canViewProjectFinancials(crm.effectiveStaff?.role)) {
@@ -180,30 +182,40 @@ export default function InvoiceDetailPage() {
     job?.location?.trim() ||
     "";
 
-  function downloadPdf() {
+  async function downloadPdf() {
     if (lines.length === 0) {
       toast.error("Add at least one line before generating a PDF.");
       return;
     }
-    return downloadInvoicePdf({
-      invoice: record,
-      lines,
-      payments,
-      company: letterhead,
-      customer,
-      homeowners: homeownersOnJob(job, crm.contacts),
-      projectManager,
-      jobCode: job?.code,
-      site: job
-        ? {
-            street: job.street,
-            city: job.city,
-            state: job.state,
-            postalCode: job.postalCode,
-            name: job.name,
-          }
-        : { name: record.name },
-    });
+    setPdfBusy(true);
+    try {
+      const skipped = await downloadInvoicePdf({
+        invoice: record,
+        lines,
+        payments,
+        company: letterhead,
+        customer,
+        homeowners: homeownersOnJob(job, crm.contacts),
+        projectManager,
+        jobCode: job?.code,
+        site: job
+          ? {
+              street: job.street,
+              city: job.city,
+              state: job.state,
+              postalCode: job.postalCode,
+              name: job.name,
+            }
+          : { name: record.name },
+        files: filesForInvoicePdf(crm.invoiceFiles, record.id),
+      });
+      const skipMessage = invoiceAttachmentSkipMessage(skipped);
+      if (skipMessage) toast.message(skipMessage);
+    } catch {
+      toast.error("Could not build the PDF.");
+    } finally {
+      setPdfBusy(false);
+    }
   }
 
   const invoiceContracts = invoiceContractTypesFromCompany(crm.company, DEFAULT_INVOICE_TERMS);
@@ -275,9 +287,9 @@ export default function InvoiceDetailPage() {
               Edit lines
             </Button>
           ) : null}
-          <Button variant="outline" disabled={pending || lines.length === 0} onClick={() => void downloadPdf()}>
+          <Button variant="outline" disabled={pending || pdfBusy || lines.length === 0} onClick={() => void downloadPdf()}>
             <Download />
-            PDF
+            {pdfBusy ? "Building…" : "PDF"}
           </Button>
           {record.status === "draft" ? (
             <Button disabled={pending || lines.length === 0} onClick={() => void openShare(true)}>
@@ -419,6 +431,7 @@ export default function InvoiceDetailPage() {
                 invoiceId={record.id}
                 disabled={record.status === "void"}
               />
+              <p className="mt-3 text-xs text-muted-foreground">Added to the end of the invoice PDF.</p>
             </CardContent>
           </Card>
 

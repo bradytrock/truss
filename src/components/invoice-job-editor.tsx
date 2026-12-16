@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { useCrm } from "@/lib/crm-store";
 import { downloadInvoicePdf } from "@/lib/document-pdf";
+import { filesForInvoicePdf, invoiceAttachmentSkipMessage } from "@/lib/invoice-pdf-attachments";
 import { documentProjectManager, letterheadCompanyForRecord } from "@/lib/document-owner";
 import { formatDate, formatMoney } from "@/lib/format";
 import { costCenterLabel } from "@/lib/job-record";
@@ -186,7 +187,7 @@ export function InvoiceJobEditor({
     }
     setPdfBusy(true);
     try {
-      await downloadInvoicePdf({
+      const skipped = await downloadInvoicePdf({
         invoice: record,
         lines,
         payments,
@@ -204,7 +205,10 @@ export function InvoiceJobEditor({
               name: linkedJob.name,
             }
           : { name: record.name },
+        files: filesForInvoicePdf(crm.invoiceFiles, record.id),
       });
+      const skipMessage = invoiceAttachmentSkipMessage(skipped);
+      if (skipMessage) toast.message(skipMessage);
     } catch {
       toast.error("Could not build the PDF.");
     } finally {
@@ -395,6 +399,7 @@ export function InvoiceJobEditor({
                       <div className="mt-2.5">
                         <InvoiceFilesPanel invoiceId={record.id} disabled={locked} />
                       </div>
+                      <p className={HINT}>Added to the end of the invoice PDF</p>
                     </section>
                   </div>
                 </div>
