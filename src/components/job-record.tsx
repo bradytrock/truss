@@ -7,8 +7,11 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Copy,
   Ellipsis,
+  FileText,
+  Hammer,
   ImageIcon,
   Mail,
   MapPin,
@@ -95,7 +98,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TradesMenu } from "@/components/trades-field";
 import { EstimateStatusBadge, InvoiceStatusBadge } from "@/components/status-badge";
 import { useCrm } from "@/lib/crm-store";
-import { formatCurrencyFull, formatDate, formatDateShort, formatInboxTime, formatPhone, localYmd, localYmdPlusDays } from "@/lib/format";
+import { formatCurrencyFull, formatDate, formatInboxTime, formatPhone } from "@/lib/format";
 import { telHref } from "@/lib/card";
 import { sortPhotos } from "@/lib/photos-feed";
 import { mailHref } from "@/lib/job-emails";
@@ -131,7 +134,7 @@ import { amountForEstimate, featuredEstimateForJob, jobSoldAmount } from "@/lib/
 import { jobProfitAndLoss } from "@/lib/job-financials";
 import { hasEstimateSignature } from "@/lib/estimate-signature";
 import { workMarket } from "@/lib/market";
-import { nextStepFor, readNextStepFacts } from "@/lib/next-steps";
+import { displayNextStep, nextStepFor, nextStepWhen, readNextStepFacts, type NextStepId } from "@/lib/next-steps";
 import { WORK_COLUMNS, WORK_COLUMN_LABELS, workColumnFor, type WorkColumn } from "@/lib/work-board";
 import { COURSE } from "@/lib/training/engine";
 import { recommendedChapterIds } from "@/lib/training/recommend";
@@ -384,16 +387,24 @@ function SummaryCard({
   return <div className={className}>{body}</div>;
 }
 
-function nextStepWhen(dueAt: string | null | undefined, now = new Date()) {
-  if (!dueAt) return "No date";
-  const dueDay = dueAt.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDay)) return "No date";
-  const today = localYmd(now);
-  if (dueDay === today) return "Due today";
-  if (dueDay === localYmdPlusDays(1, now)) return "Due tomorrow";
-  if (dueDay === localYmdPlusDays(-1, now)) return "Due yesterday";
-  if (dueDay < today) return "Overdue";
-  return `Due ${formatDateShort(dueAt)}`;
+function NextStepIcon({ id }: { id?: NextStepId }) {
+  const Icon =
+    id === "text"
+      ? MessageSquare
+      : id === "schedule"
+        ? Calendar
+        : id === "estimate" || id === "send" || id === "supplement" || id === "follow_up"
+          ? FileText
+          : id === "production" || id === "punch" || id === "resume"
+            ? Hammer
+            : id === "closeout" || id === "sold" || id === "warranty"
+              ? ClipboardCheck
+              : Phone;
+  return <Icon className="size-4" aria-hidden />;
+}
+
+function isCallbackTask(title: string) {
+  return /^call\b.*\bback$/i.test(title.trim());
 }
 
 function estimateChip(estimate: { status: string; signatureImage?: string | null } | undefined): { label: string; tone: SummaryTone } {
@@ -448,6 +459,7 @@ function NextStepBanner({
   title,
   when,
   hint,
+  icon,
   callHref,
   callLabel,
   onSecondary,
@@ -457,6 +469,7 @@ function NextStepBanner({
   title: string;
   when: string;
   hint?: string;
+  icon?: ReactNode;
   callHref?: string;
   callLabel?: string;
   onSecondary?: () => void;
@@ -467,7 +480,7 @@ function NextStepBanner({
     <div className="flex flex-col gap-3 rounded-[12px] bg-rose-50 px-3.5 py-3 @min-[36rem]/job-overview:flex-row @min-[36rem]/job-overview:items-center dark:bg-rose-950/40">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700 dark:bg-rose-900/80 dark:text-rose-100">
-          <Phone className="size-4" aria-hidden />
+          {icon ?? <Phone className="size-4" aria-hidden />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold tracking-[0.14em] text-rose-700 uppercase dark:text-rose-300">
@@ -836,9 +849,14 @@ export function JobRecord({
       0,
     );
   const featuredEstimate = featuredEstimateForJob(estimates);
-  const nextTask = tasks
-    .filter((task) => !task.completed)
-    .slice()
+  const hintTask = [...tasks, ...crm.tasks.filter(
+    (task) =>
+      !task.completed &&
+      Boolean(opportunity) &&
+      task.relatedType === "opportunity" &&
+      task.relatedId === opportunity?.id,
+  )]
+    .filter((task) => !task.completed && !isCallbackTask(task.title))
     .sort((left, right) => (left.dueAt || "z").localeCompare(right.dueAt || "z"))[0];
   const pipelineColumn = workColumnFor(job, opportunity);
   const step = nextStepFor(
@@ -855,20 +873,16 @@ export function JobRecord({
       address: job.street || address,
     }),
   );
-  const nextStepTitle = step?.title || WORK_COLUMN_LABELS[pipelineColumn];
-  const nextStepDetail = nextTask?.dueAt
-    ? [nextTask.title.trim(), formatDate(nextTask.dueAt)].filter(Boolean).join(" · ")
-    : step?.detail || "";
-  const nextStepAction = deleted || !step?.action ? undefined : step.action;
-  const phoneHref = (primary?.phone || "").replace(/[^\d+]/g, "");
+  const savedTitle = displayNextStep(opportunity?.nextStep);
+  const nextStepTitle = savedTitle || step?.title || WORK_COLUMN_LABELS[pipelineColumn];
+  const taskHint = hintTask
+    ? [hintTask.title.trim(), hintTask.dueAt ? formatDate(hintTask.dueAt) : ""].filter(Boolean).join(" · ")
+    : "";
+  const nextStepDetail = taskHint || (savedTitle ? "" : step?.detail || "");
+  const nextStepAction = deleted || !step?.action ? undefined : step.id === "call" ? "Log call" : step.action;
+  const markTask = step?.id === "call" ? undefined : hintTask;
   const nextStepHref =
-    deleted || !step
-      ? undefined
-      : step.id === "text" && primary
-        ? `/messages?job=${job.id}&contact=${primary.id}`
-        : step.id === "call" && phoneHref
-          ? `tel:${phoneHref}`
-          : undefined;
+    deleted || step?.id !== "text" || !primary ? undefined : `/messages?job=${job.id}&contact=${primary.id}`;
   const hasWork =
     estimates.length + invoices.length + tasks.length + materialOrders.length + jobChangeOrders.length > 0;
   const dateRange = formatJobRange(job.startDate, job.substantialCompletion);
@@ -878,6 +892,17 @@ export function JobRecord({
   const jobMail = (crm.gmailMessages ?? [])
     .filter((message) => message.jobId === job.id)
     .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+
+  async function logCall() {
+    const name = primary?.name?.trim();
+    const ok = await crm.addActivity({
+      entityType: "job",
+      entityId: job.id,
+      type: "call",
+      body: name ? `Called ${name}.` : "Called.",
+    });
+    if (ok) toast.success(name ? `Logged a call with ${name}.` : "Call logged.");
+  }
 
   function setPrimaryHomeowner(contactId: string) {
     if (deleted) return;
@@ -1724,48 +1749,49 @@ export function JobRecord({
           <div className="@container/job-overview mb-6 space-y-3">
             <NextStepBanner
               title={nextStepTitle}
-              when={nextStepWhen(nextTask?.dueAt)}
-              hint={nextTask ? undefined : nextStepDetail}
-              callHref={!deleted && primary?.phone ? telHref(primary.phone) : undefined}
+              when={nextStepWhen(step?.dueAt)}
+              hint={nextStepDetail || undefined}
+              icon={<NextStepIcon id={step?.id} />}
+              callHref={!deleted && step?.id === "call" && primary?.phone ? telHref(primary.phone) : undefined}
               callLabel={primary?.name ? `Call ${primary.name}` : "Call now"}
               onSecondary={
                 deleted
                   ? undefined
-                  : nextTask
-                    ? () => void crm.toggleTask(nextTask.id)
-                    : () => {
-                        if (nextStepHref?.startsWith("tel:")) {
-                          window.location.href = nextStepHref;
-                          return;
-                        }
-                        if (nextStepHref) {
-                          router.push(nextStepHref);
-                          return;
-                        }
-                        if (step?.column) {
-                          void crm.moveWork(job.id, step.column);
-                          toast.success(step.title);
-                          return;
-                        }
-                        if (step?.stage && opportunity) {
-                          void crm.moveOpportunity(opportunity.id, step.stage);
-                          toast.success(step.title);
-                          return;
-                        }
-                        if (step?.id === "estimate" || step?.id === "send") {
-                          const draft = estimates.find((estimate) => estimate.status === "draft");
-                          if (step.id === "send" && draft) {
-                            router.push(`/estimates/${draft.id}`);
+                  : step?.id === "call"
+                    ? () => void logCall()
+                    : markTask
+                      ? () => void crm.toggleTask(markTask.id)
+                      : nextStepAction
+                        ? () => {
+                          if (nextStepHref) {
+                            router.push(nextStepHref);
                             return;
                           }
-                          promptJobEstimate();
-                          return;
+                          if (step?.column) {
+                            void crm.moveWork(job.id, step.column);
+                            toast.success(step.title);
+                            return;
+                          }
+                          if (step?.stage && opportunity) {
+                            void crm.moveOpportunity(opportunity.id, step.stage);
+                            toast.success(step.title);
+                            return;
+                          }
+                          if (step?.id === "estimate" || step?.id === "send") {
+                            const draft = estimates.find((estimate) => estimate.status === "draft");
+                            if (step.id === "send" && draft) {
+                              router.push(`/estimates/${draft.id}`);
+                              return;
+                            }
+                            promptJobEstimate();
+                            return;
+                          }
+                          if (showPaper && !hasWork) setJobTab("paper");
+                          else setTaskOpen(true);
                         }
-                        if (nextTask && showPaper && !hasWork) setJobTab("paper");
-                        else setTaskOpen(true);
-                      }
+                        : undefined
               }
-              secondaryLabel={nextTask ? "Mark done" : nextStepAction}
+              secondaryLabel={step?.id === "call" && !deleted ? "Log call" : markTask ? "Mark done" : nextStepAction}
               onAllTasks={
                 deleted
                   ? undefined
