@@ -29,6 +29,7 @@ import {
   slimBuildingInsights,
   slopedSqFtFromMeters,
   snapWasteChoice,
+  straightenDiagramLine,
   sourceBadge,
   SOLAR_MEASURE_VERSION,
   squaresFromSqFt,
@@ -949,6 +950,66 @@ function solarLikeHouse(withTree: boolean) {
   assert.ok(treed.lengths.hipsLf > clear.lengths.hipsLf * 0.8, `tree hip ${treed.lengths.hipsLf}`);
   assert.equal(treed.lengths.valleysLf, 0);
   assert.ok(Math.abs(treed.lengths.ridgesLf - clear.lengths.ridgesLf) < 3, `tree ridge ${treed.lengths.ridgesLf}`);
+}
+
+{
+  const straight = straightenDiagramLine([
+    { x: 0, y: 0 },
+    { x: 4, y: 0.4 },
+    { x: 8, y: 0 },
+  ]);
+  assert.equal(straight.length, 2, "nearly straight edge stays two points");
+  const bent = straightenDiagramLine([
+    { x: 0, y: 0 },
+    { x: 4, y: 6 },
+    { x: 8, y: 0 },
+  ]);
+  assert.equal(bent.length, 3, "a corner stays");
+}
+
+/** A DSM gap along the ridge must not drop the ridge measurement. */
+{
+  const mpp = 0.5;
+  const W = 40;
+  const D = 20;
+  const width = Math.round(W / mpp);
+  const height = Math.round(D / mpp);
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  const ridgeRow = height / 2;
+  const H = 10;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      mask[row * width + col] = 1;
+      const onRidge = Math.abs(row + 0.5 - ridgeRow) < 1.1;
+      dsm[row * width + col] = onRidge ? H + 4 : H - Math.abs(row + 0.5 - ridgeRow) * mpp * pitchTan;
+    }
+  }
+  const gapped = traceRoofRaster(
+    { width, height, metersPerPixel: mpp, mask, dsm },
+    [
+      {
+        id: "n",
+        col: width / 2,
+        row: height * 0.25,
+        pitchDegrees: sixTwelve,
+        azimuthDegrees: 0,
+        heightMeters: H - (D / 4) * pitchTan,
+        areaMeters2: (W * (D / 2)) / pitchCos,
+      },
+      {
+        id: "s",
+        col: width / 2,
+        row: height * 0.75,
+        pitchDegrees: sixTwelve,
+        azimuthDegrees: 180,
+        heightMeters: H - (D / 4) * pitchTan,
+        areaMeters2: (W * (D / 2)) / pitchCos,
+      },
+    ],
+  );
+  withinPct(gapped.lengths.ridgesLf, W * FT_PER_M, 0.08, "gapped ridge");
+  withinPct(gapped.lengths.eavesLf, 2 * W * FT_PER_M, 0.08, "gapped eave");
 }
 
 console.log("solar-roof tests passed");

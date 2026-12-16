@@ -9,7 +9,8 @@ import {
   type RasterGrid,
 } from "./solar-roof.ts";
 
-const MAX_EDGE = 420;
+/** Keep enough of a 0.1 m Solar layer that short hips and valleys stay measurable. */
+const MAX_EDGE = 960;
 
 export function encodePng(width: number, height: number, rgb: Uint8Array) {
   const stride = width * 3;
