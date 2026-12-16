@@ -5,7 +5,9 @@ import type { WorkColumn } from "./work-board.ts";
 /**
  * One sequence for the next thing to do on a job.
  * Sales runs call → text → inspection → estimate → send → supplement or follow-up → sold.
- * Sending the proposal is what moves the card to Proposal sent. This step opens that draft.
+ * Setting an inspection on the calendar moves a lead to Inspection.
+ * Sending the proposal moves the card to Proposal sent. This step opens that draft.
+ * Submitting closeout moves the job to Complete.
  * Production starts only after the job is sold, then punch, closeout, and warranty.
  * The first open step is the next step. Call, text, and scheduling can sit together
  * before the inspection is on the calendar. The estimate waits for that visit.

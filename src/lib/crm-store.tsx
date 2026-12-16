@@ -236,7 +236,14 @@ import {
   withJobFileField,
   withoutJobFileId,
 } from "@/lib/job-files";
-import { patchForWorkColumn, workColumnFor, WORK_COLUMN_LABELS, type WorkColumn } from "@/lib/work-board";
+import {
+  columnAfterCloseoutSubmitted,
+  columnAfterInspectionScheduled,
+  patchForWorkColumn,
+  workColumnFor,
+  WORK_COLUMN_LABELS,
+  type WorkColumn,
+} from "@/lib/work-board";
 import {
   clerkBrowserEnabled,
   clerkBrowserSignedIn,
@@ -4470,6 +4477,35 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       enqueueAutomationEventRef.current({ kind: "job_stage_changed", jobId, stage: column });
     },
     [moveOpportunity, restoreJob, state.jobs, state.opportunities, updateJob],
+  );
+
+  const moveScheduledInspection = useCallback(
+    async (event: { kind: string; jobId: string | null; opportunityId: string | null }) => {
+      if (event.kind !== "inspection") return;
+      const book = bookRef.current;
+      const job =
+        (event.jobId ? book.jobs.find((item) => item.id === event.jobId) : undefined) ??
+        (event.opportunityId
+          ? book.jobs.find((item) => item.opportunityId === event.opportunityId)
+          : undefined);
+      const opportunity = job?.opportunityId
+        ? book.opportunities.find((item) => item.id === job.opportunityId)
+        : event.opportunityId
+          ? book.opportunities.find((item) => item.id === event.opportunityId)
+          : undefined;
+      const column = job
+        ? workColumnFor(job, opportunity)
+        : opportunity
+          ? workColumnFor({ status: "precon", opportunityId: opportunity.id, deletedAt: null }, opportunity)
+          : null;
+      if (!column || !columnAfterInspectionScheduled(column)) return;
+      if (job) {
+        await moveWork(job.id, "inspection");
+        return;
+      }
+      if (opportunity) await moveOpportunity(opportunity.id, "inspection");
+    },
+    [moveOpportunity, moveWork],
   );
 
   function queueLeadCreated(opportunity: Opportunity, pipelineJob: Job | null) {
@@ -11720,6 +11756,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       });
       const saved = await persistCloseout(next, previous);
       if (!saved) return null;
+      const opportunity = job.opportunityId
+        ? bookRef.current.opportunities.find((item) => item.id === job.opportunityId)
+        : undefined;
+      if (columnAfterCloseoutSubmitted(workColumnFor(job, opportunity))) {
+        await moveWork(job.id, "complete");
+      }
       const code = job.code || job.name;
       const notice = await requestCloseoutEmail(job.id);
       const emailed = notice.sent > 0;
@@ -11738,7 +11780,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       );
       return saved;
     },
-    [addActivity, effectiveStaff, persistCloseout, state.commissionCloseouts, state.expenses, state.jobs],
+    [addActivity, effectiveStaff, moveWork, persistCloseout, state.commissionCloseouts, state.expenses, state.jobs],
   );
 
   const saveCommissionCloseoutReview = useCallback(
@@ -14806,6 +14848,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           relatedOpportunityId: event.opportunityId,
         });
         queueAppointmentScheduled(event);
+        await moveScheduledInspection(event);
         void pushExternalCalendarInvite(null, event, "save");
         return event;
       }
@@ -14861,10 +14904,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         relatedOpportunityId: event.opportunityId,
       });
       queueAppointmentScheduled(event);
+      await moveScheduledInspection(event);
       void pushExternalCalendarInvite(null, event, "save");
       return event;
     },
     [
+      moveScheduledInspection,
       pushExternalCalendarInvite,
       recordCompanyAudit,
       user.companyId,
@@ -14896,6 +14941,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           relatedJobId: next.jobId,
           relatedOpportunityId: next.opportunityId,
         });
+        await moveScheduledInspection(next);
         return pushExternalCalendarInvite(current, next, "save");
       }
       const updated = await supabase
@@ -14947,9 +14993,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         relatedJobId: event.jobId,
         relatedOpportunityId: event.opportunityId,
       });
+      await moveScheduledInspection(event);
       return pushExternalCalendarInvite(current, event, "save");
     },
     [
+      moveScheduledInspection,
       pushExternalCalendarInvite,
       recordCompanyAudit,
       state.events,

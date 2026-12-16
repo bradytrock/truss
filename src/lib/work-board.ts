@@ -171,6 +171,17 @@ export function isShelvedWorkColumn(column: WorkColumn) {
   return SHELVED_WORK_COLUMNS.has(column);
 }
 
+/** Scheduling an inspection advances a lead. A job already past Lead stays put. */
+export function columnAfterInspectionScheduled(column: WorkColumn): WorkColumn | null {
+  return column === "lead" ? "inspection" : null;
+}
+
+/** Submitting a closeout marks the job complete. Shelved cards stay off the board. */
+export function columnAfterCloseoutSubmitted(column: WorkColumn): WorkColumn | null {
+  if (isShelvedWorkColumn(column) || column === "complete") return null;
+  return "complete";
+}
+
 export type BoardCueTone = "fresh" | "attention" | "steady" | "aging" | "stale" | "done" | "muted";
 
 export type BoardCue = {

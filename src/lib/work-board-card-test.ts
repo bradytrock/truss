@@ -6,6 +6,8 @@ import {
   boardCardName,
   boardLensMatches,
   canonicalizeWorkColumn,
+  columnAfterCloseoutSubmitted,
+  columnAfterInspectionScheduled,
   isShelvedWorkColumn,
   patchForWorkColumn,
   workColumnFor,
@@ -178,6 +180,19 @@ assert(
 );
 assert(isShelvedWorkColumn("lost"), "lost is closed");
 assert(!isShelvedWorkColumn("complete"), "complete stays on the open board");
+assert(columnAfterInspectionScheduled("lead") === "inspection", "an inspection moves a lead");
+assert(columnAfterInspectionScheduled("inspection") === null, "a second inspection stays in inspection");
+assert(columnAfterInspectionScheduled("proposal_sent") === null, "an inspection does not pull a proposal back");
+assert(columnAfterInspectionScheduled("in_progress") === null, "an inspection does not pull production back");
+assert(columnAfterInspectionScheduled("on_hold") === null, "an inspection leaves a held job held");
+assert(columnAfterInspectionScheduled("lost") === null, "an inspection leaves a lost job lost");
+assert(columnAfterCloseoutSubmitted("punch") === "complete", "closeout finishes a punch job");
+assert(columnAfterCloseoutSubmitted("in_progress") === "complete", "closeout finishes production");
+assert(columnAfterCloseoutSubmitted("lead") === "complete", "closeout finishes a lead that was submitted");
+assert(columnAfterCloseoutSubmitted("complete") === null, "a finished job stays finished");
+assert(columnAfterCloseoutSubmitted("lost") === null, "closeout leaves a lost job lost");
+assert(columnAfterCloseoutSubmitted("unqualified") === null, "closeout leaves an unqualified job unqualified");
+assert(columnAfterCloseoutSubmitted("deleted") === null, "closeout leaves a deleted job deleted");
 
 const onTrack = { label: "On track · 6d", tone: "steady" as const };
 const followUp = { label: "Viewed · follow up", tone: "attention" as const };
