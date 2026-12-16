@@ -206,6 +206,31 @@ assert.deepEqual(inboxNextAction({ job: { status: "precon", contractValue: 618 }
   stageMove: null,
 });
 assert.equal(inboxNextAction({ job: { status: "in_progress" } })?.column, "punch");
+assert.equal(
+  inboxNextAction({
+    opportunity: { stage: "pursuing", nextStep: "Call back within 5 minutes." },
+    facts: {
+      status: "precon",
+      stage: "pursuing",
+      contacted: false,
+      texted: false,
+      hasAppointment: false,
+      inspected: false,
+      hasDraft: false,
+      hasSent: false,
+      hasSigned: false,
+      firstName: "Jane",
+    },
+  })?.title,
+  "Call Jane back within 5 minutes",
+);
+assert.equal(
+  inboxNextAction({
+    opportunity: { stage: "pursuing", nextStep: "Walk Thursday" },
+    facts: { contacted: false, texted: false, hasAppointment: false, firstName: "Jane" },
+  })?.title,
+  "Walk Thursday",
+);
 assert.equal(inboxMoney(2611.04), "$2,611.04");
 assert.equal(inboxMoney(618), "$618");
 assert.equal(inboxTextTemplates("Mike Hawbaker").find((item) => item.id === "on-my-way")?.body, "Hi Mike, I'm on my way.");

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { nextStepFor, openNextSteps, readNextStepFacts, type NextStepFacts } from "./next-steps.ts";
+import { displayNextStep, nextStepFor, nextStepWhen, openNextSteps, readNextStepFacts, type NextStepFacts } from "./next-steps.ts";
 
 const fresh: NextStepFacts = {
   status: "precon",
@@ -121,5 +121,110 @@ const released = readNextStepFacts({
 });
 assert.equal(released.claimOpen, false);
 assert.equal(nextStepFor(released)?.id, "follow_up");
+
+function atWeekday(day: number, hour: number, minute = 0) {
+  const date = new Date(2026, 0, 1, hour, minute, 0, 0);
+  while (date.getDay() !== day) date.setDate(date.getDate() + 1);
+  date.setHours(hour, minute, 0, 0);
+  return date;
+}
+
+const midday = atWeekday(2, 10, 0);
+const justOpened = new Date(midday.getTime() - 60_000);
+const freshCall = nextStepFor({ ...fresh, openedAt: justOpened.toISOString(), now: midday });
+assert.equal(freshCall?.title, "Call Jane back within 5 minutes");
+assert.equal(freshCall?.dueAt, new Date(justOpened.getTime() + 5 * 60_000).toISOString());
+assert.equal(nextStepWhen(freshCall?.dueAt, midday), "Due in 4 min");
+
+const lateOpened = new Date(midday.getTime() - 18 * 60_000);
+const lateCall = nextStepFor({ ...fresh, openedAt: lateOpened.toISOString(), now: midday });
+assert.equal(lateCall?.title, "Call Jane — 18 minutes since the lead");
+assert.equal(nextStepWhen(lateCall?.dueAt, midday), "13 min late");
+
+const beforeOpen = atWeekday(2, 7, 0);
+const morningCall = nextStepFor({ ...fresh, openedAt: beforeOpen.toISOString(), now: beforeOpen });
+assert.equal(morningCall?.title, "Call Jane back this morning");
+assert.equal(nextStepWhen(morningCall?.dueAt, beforeOpen), "Due in 1 hour");
+
+const saturday = atWeekday(6, 14, 0);
+const afterHours = nextStepFor({ ...fresh, openedAt: saturday.toISOString(), now: saturday });
+assert.match(afterHours?.title ?? "", /Monday morning/);
+assert.equal(new Date(afterHours?.dueAt ?? "").getDay(), 1);
+assert.equal(new Date(afterHours?.dueAt ?? "").getHours(), 8);
+
+assert.equal(nextStepFor({ ...fresh, humanTouched: true })?.id, "schedule");
+assert.equal(openNextSteps({ ...fresh, humanTouched: true }).some((step) => step.id === "call"), false);
+
+const noted = readNextStepFacts({
+  job: { id: "job-note", status: "precon", opportunityId: "opp-note" },
+  opportunity: { id: "opp-note", stage: "pursuing", createdAt: midday.toISOString() },
+  activities: [
+    { entityType: "opportunity", entityId: "opp-note", type: "note", body: "Opened pursuit. Next step: Call back within 5 minutes." },
+    { entityType: "job", entityId: "job-note", type: "note", body: "Job opened from the pipeline. Costs and receipts post to this job." },
+    { entityType: "opportunity", entityId: "opp-note", type: "note", body: "Lead opened for Jane. Lead source: Website." },
+  ],
+  now: midday,
+});
+assert.equal(noted.humanTouched, false);
+assert.equal(nextStepFor(noted)?.id, "call");
+
+const worked = readNextStepFacts({
+  job: { id: "job-note", status: "precon", opportunityId: "opp-note" },
+  opportunity: { id: "opp-note", stage: "pursuing", createdAt: midday.toISOString() },
+  activities: [
+    { entityType: "opportunity", entityId: "opp-note", type: "note", body: "Opened pursuit. Next step: Call back within 5 minutes." },
+    { entityType: "opportunity", entityId: "opp-note", type: "note", body: "Spoke with Jane about the south slope." },
+  ],
+  now: midday,
+});
+assert.equal(worked.humanTouched, true);
+assert.equal(nextStepFor(worked)?.id, "schedule");
+
+const photos = readNextStepFacts({
+  job: { id: "job-photo", status: "precon", opportunityId: "opp-photo" },
+  opportunity: { id: "opp-photo", stage: "pursuing" },
+  photoCount: 3,
+  now: midday,
+});
+assert.equal(photos.inspected, true);
+assert.equal(nextStepFor(photos)?.id, "estimate");
+
+const drafted = readNextStepFacts({
+  job: { id: "job-draft", status: "precon", opportunityId: "opp-draft" },
+  opportunity: { id: "opp-draft", stage: "pursuing" },
+  estimates: [{ jobId: "job-draft", opportunityId: "opp-draft", status: "draft" }],
+  now: midday,
+});
+assert.equal(nextStepFor(drafted)?.id, "send");
+
+const sentOn = atWeekday(3, 15, 0);
+const follow = nextStepFor({
+  ...fresh,
+  contacted: true,
+  texted: true,
+  inspected: true,
+  hasSent: true,
+  sentAt: sentOn.toISOString(),
+  now: sentOn,
+});
+assert.equal(follow?.id, "follow_up");
+const followDue = new Date(follow?.dueAt ?? "");
+assert.equal(followDue.getDay(), 4);
+assert.equal(followDue.getHours(), 15);
+
+const production = nextStepFor({
+  ...fresh,
+  stage: "awarded",
+  contractValue: 618,
+  startDate: "2026-07-01",
+  now: midday,
+});
+assert.equal(production?.id, "production");
+assert.equal(new Date(production?.dueAt ?? "").getHours(), 8);
+assert.equal(new Date(production?.dueAt ?? "").getDate(), 1);
+
+assert.equal(displayNextStep("Call back within 5 minutes."), "");
+assert.equal(displayNextStep("Walk Thursday"), "Walk Thursday");
+assert.equal(displayNextStep("Cabinets land Thursday. Keep Nora off the old layout."), "");
 
 console.log("next-steps.test.ts ok");
