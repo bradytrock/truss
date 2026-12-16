@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Download } from "lucide-react";
+import { toast } from "sonner";
 import { CommitInput, CommitTextarea } from "@/components/commit-input";
 import { InvoiceDocument } from "@/components/invoice-document";
 import { InvoiceFilesPanel } from "@/components/invoice-files";
@@ -20,9 +21,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCrm } from "@/lib/crm-store";
+import { downloadInvoicePdf } from "@/lib/document-pdf";
+import { documentProjectManager, letterheadCompanyForRecord } from "@/lib/document-owner";
 import { formatDate, formatMoney } from "@/lib/format";
 import { costCenterLabel } from "@/lib/job-record";
 import { invoiceBalance, invoiceTotal, paidOnInvoice } from "@/lib/money";
+import { homeownersOnJob } from "@/lib/parties";
 import { invoicePushBlocked, workFromBook } from "@/lib/qbwc/work";
 import type { Job } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -82,6 +86,7 @@ export function InvoiceJobEditor({
 }) {
   const crm = useCrm();
   const [tab, setTab] = useState<"write" | "preview">("write");
+  const [pdfBusy, setPdfBusy] = useState(false);
   const invoice = crm.invoices.find((item) => item.id === invoiceId);
   const lines = crm.invoiceLines
     .filter((line) => line.invoiceId === invoiceId)
@@ -151,6 +156,61 @@ export function InvoiceJobEditor({
       ? { label: "Ready for QuickBooks", state: "warn", note: "— fix the items above" }
       : { label: "Ready for QuickBooks", state: "ok", note: `· ${work.itemName}` },
   ];
+  const linkedEstimate = record.estimateId
+    ? crm.estimates.find((item) => item.id === record.estimateId)
+    : undefined;
+  const opportunityId = linkedJob?.opportunityId || linkedEstimate?.opportunityId;
+  const opportunity = opportunityId
+    ? crm.opportunities.find((item) => item.id === opportunityId)
+    : undefined;
+  const letterhead = letterheadCompanyForRecord({
+    company: crm.company,
+    job: linkedJob,
+    opportunity,
+    staff: crm.staff,
+    fallbackStaffId: crm.user.staffId,
+    inBook: true,
+  });
+  const projectManager = documentProjectManager({
+    job: linkedJob,
+    opportunity,
+    staff: crm.staff,
+    fallbackStaffId: crm.user.staffId,
+    companyPhone: letterhead.phone,
+  });
+
+  async function downloadPdf() {
+    if (lines.length === 0) {
+      toast.error("Add at least one line before generating a PDF.");
+      return;
+    }
+    setPdfBusy(true);
+    try {
+      await downloadInvoicePdf({
+        invoice: record,
+        lines,
+        payments,
+        company: letterhead,
+        customer,
+        homeowners: homeownersOnJob(linkedJob, crm.contacts),
+        projectManager,
+        jobCode: linkedJob?.code,
+        site: linkedJob
+          ? {
+              street: linkedJob.street,
+              city: linkedJob.city,
+              state: linkedJob.state,
+              postalCode: linkedJob.postalCode,
+              name: linkedJob.name,
+            }
+          : { name: record.name },
+      });
+    } catch {
+      toast.error("Could not build the PDF.");
+    } finally {
+      setPdfBusy(false);
+    }
+  }
 
   const summary = (className?: string) => (
     <EstimateSummaryCard
@@ -209,27 +269,39 @@ export function InvoiceJobEditor({
               </p>
             ) : null}
           </div>
-          <div className="inline-flex w-fit rounded-md border bg-muted/40 p-0.5" role="tablist" aria-label="Invoice view">
-            {(
-              [
-                ["write", "Write"],
-                ["preview", "Customer preview"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={cn(
-                  "rounded-[5px] px-3 py-1 text-sm transition-colors",
-                  tab === key ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex w-fit rounded-md border bg-muted/40 p-0.5" role="tablist" aria-label="Invoice view">
+              {(
+                [
+                  ["write", "Write"],
+                  ["preview", "Customer preview"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  onClick={() => setTab(key)}
+                  className={cn(
+                    "rounded-[5px] px-3 py-1 text-sm transition-colors",
+                    tab === key ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pdfBusy || lines.length === 0}
+              title={lines.length === 0 ? "Add a line before generating a PDF." : "Download this invoice as a PDF"}
+              onClick={() => void downloadPdf()}
+            >
+              <Download data-icon="inline-start" />
+              {pdfBusy ? "Building…" : "Download PDF"}
+            </Button>
           </div>
         </div>
       </header>
