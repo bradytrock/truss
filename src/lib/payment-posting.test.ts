@@ -48,6 +48,14 @@ const lines: InvoiceLine[] = [
   { id: "l1", invoiceId: "inv-1", description: "Work", quantity: 1, unit: "ea", unitCost: 1000, sortOrder: 0 },
 ];
 assert.equal(invoiceBalance("inv-1", lines, rows), 500);
+const credit: InvoiceLine[] = [
+  { id: "l1", invoiceId: "inv-1", description: "Credit", quantity: 1, unit: "LS", unitCost: -250, sortOrder: 0 },
+];
+assert.equal(invoiceBalance("inv-1", credit, []), -250);
+const overpaid: InvoiceLine[] = [
+  { id: "l1", invoiceId: "inv-1", description: "Work", quantity: 1, unit: "ea", unitCost: 1000, sortOrder: 0 },
+];
+assert.equal(invoiceBalance("inv-1", overpaid, [payment({ id: "p5", amount: 1200 })]), 0);
 assert.equal(cardPayRemaining(500, 400), 100);
 assert.equal(cardPayRemaining(400, 400), 0);
 
@@ -60,7 +68,7 @@ const invoice: Invoice = {
   estimateId: null,
   status: "sent",
   issuedAt: "2026-09-01",
-  dueAt: "2026-09-30",
+  dueAt: "2027-09-30",
   notes: "",
   terms: "",
   shareToken: "tok",

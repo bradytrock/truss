@@ -5,6 +5,7 @@ import {
   invoiceLineStoredFromEditor,
   splitInvoiceLine,
 } from "./invoice-lines.ts";
+import { lineAmount } from "./money.ts";
 
 assert.deepEqual(splitInvoiceLine("Progress draw"), { title: "Progress draw", description: "" });
 assert.deepEqual(splitInvoiceLine("Roofing System\n\n- Tear-off\n- Underlayment"), {
@@ -30,6 +31,10 @@ assert.equal(
     .description,
   "Deposit\n\nDue at start",
 );
+assert.deepEqual(invoiceLineStoredFromEditor(stored, { unitCost: -1000 }), { unitCost: -1000 });
+assert.deepEqual(invoiceLineStoredFromEditor(stored, { quantity: -1 }), { quantity: -1 });
+assert.equal(lineAmount({ quantity: 1, unitCost: -1000 }), -1000);
+assert.equal(lineAmount({ quantity: -2, unitCost: 50 }), -100);
 
 assert.equal(invoiceEditLock({ status: "draft", qbStatus: "not_in_qb", paid: 0 }).editable, true);
 assert.equal(invoiceEditLock({ status: "draft", qbStatus: "not_in_qb", paid: 50 }).editable, false);
