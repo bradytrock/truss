@@ -15,8 +15,12 @@ const buttonVariants = cva(
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
+        // Outlined, never a solid brand-red fill, so a Delete button can't be mistaken for Save.
         destructive:
-          "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
+          "border-destructive/35 bg-background text-destructive hover:border-destructive hover:bg-destructive hover:text-white focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:border-destructive/50 dark:bg-transparent dark:hover:bg-destructive dark:hover:text-neutral-950 dark:focus-visible:ring-destructive/40",
+        // The final "yes, delete it" button inside a confirm dialog.
+        "destructive-solid":
+          "bg-destructive text-white hover:bg-destructive/85 focus-visible:ring-destructive/30 dark:text-neutral-950",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

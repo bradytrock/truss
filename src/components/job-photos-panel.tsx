@@ -20,6 +20,7 @@ import { groupJobPhotos, PHOTO_SORT_LABELS, PHOTO_TAG_FILTERS, sortPhotos, type 
 import type { JobPhoto, PhotoAuditEvent, PhotoCategory } from "@/lib/types";
 import { canManageJobPhotos } from "@/lib/visibility";
 import { PhotoAnalysisButton } from "@/components/photo-analysis-controls";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export function JobPhotosPanel({
   jobId,
@@ -74,9 +75,9 @@ export function JobPhotosPanel({
   async function trash(photo: JobPhoto) {
     if (manageDisabled) return;
     if (
-      !window.confirm(
+      !(await confirmDialog(
         `Move “${photo.caption.trim() || "Untitled"}” to the Project Trashcan?\n\nIt will leave the gallery, but the file stays in storage and can be restored.`,
-      )
+      ))
     ) {
       return;
     }
@@ -217,7 +218,7 @@ export function JobPhotosPanel({
                           className="absolute top-2 right-2 border-white/20 bg-black/55 text-white"
                         />
                         {isPrimary ? (
-                          <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase">
+                          <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white uppercase">
                             Primary
                           </span>
                         ) : null}

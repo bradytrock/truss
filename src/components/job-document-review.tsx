@@ -155,7 +155,7 @@ export function JobDocumentReview({ job }: { job: Job }) {
         </Button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{itemTitle(item)}</p>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {itemKindLabel(item.kind, item)} · {job.code || job.name}
           </p>
         </div>

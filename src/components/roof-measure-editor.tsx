@@ -74,6 +74,7 @@ import {
   type RoofHit,
 } from "@/lib/roof-measure";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type Tool = "select" | "facet" | "scale";
 type DraftPoint = { x: number; y: number; id?: string };
@@ -272,9 +273,9 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  function applyImage(path: string) {
+  async function applyImage(path: string) {
     if (drawing.facets.length > 0 && path !== imagePath) {
-      const ok = window.confirm("Replace the photo? The drawing stays, but it will sit on the new image.");
+      const ok = await confirmDialog("Replace the photo? The drawing stays, but it will sit on the new image.");
       if (!ok) return;
     }
     setImagePath(path);
@@ -287,7 +288,7 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
     try {
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const uploaded = await uploadViaApi("job-files", file, `roof/${jobId}/${crypto.randomUUID()}.${ext}`, file.name);
-      applyImage(uploaded.path);
+      await applyImage(uploaded.path);
       toast.success("Photo added");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not upload that photo.");
@@ -1131,7 +1132,7 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
                         imagePath === (photo.storagePath || photo.imageUrl) && "bg-muted font-medium",
                       )}
                       disabled={deleted}
-                      onClick={() => applyImage(photo.storagePath || photo.imageUrl)}
+                      onClick={() => void applyImage(photo.storagePath || photo.imageUrl)}
                     >
                       {photo.caption.trim() || "Job photo"}
                     </button>
@@ -1147,8 +1148,8 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
                 variant="ghost"
                 size="sm"
                 disabled={deleted}
-                onClick={() => {
-                  if (!window.confirm("Clear the drawing? The photo and scale stay.")) return;
+                onClick={async () => {
+                  if (!(await confirmDialog("Clear the drawing? The photo and scale stay."))) return;
                   commit({ ...emptyDrawing(), feetPerPixel: drawing.feetPerPixel, wastePercent: drawing.wastePercent });
                   setDraft([]);
                   setSelection(null);
@@ -1167,9 +1168,9 @@ export function RoofMeasureEditor({ jobId }: { jobId: string }) {
         jobId={jobId}
         address={address}
         onOpenChange={setVerifyOpen}
-        onConfirm={(pin) => {
+        onConfirm={async (pin) => {
           if (drawingRef.current.facets.length > 0) {
-            const ok = window.confirm("Replace the drawing with a satellite trace? You can still move the corners.");
+            const ok = await confirmDialog("Replace the drawing with a satellite trace? You can still move the corners.");
             if (!ok) return;
           }
           setVerifyOpen(false);

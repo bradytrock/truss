@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { revokeIsPending } from "@/lib/stripe-company";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type StripeInfo = {
   connected?: boolean;
@@ -66,9 +67,9 @@ export function CompanyStripeSettings() {
 
   async function requestRemoval() {
     if (
-      !window.confirm(
+      !(await confirmDialog(
         "Remove Stripe keys in 24 hours? Every company admin will be emailed. Card Pay stays on until then.",
-      )
+      ))
     ) {
       return;
     }

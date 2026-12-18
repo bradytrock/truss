@@ -59,7 +59,7 @@ function Field({ label, children, hint }: { label: string; children: ReactNode; 
     <label className="block space-y-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
       {children}
-      {hint ? <span className="block text-[11px] text-muted-foreground">{hint}</span> : null}
+      {hint ? <span className="block text-xs text-muted-foreground">{hint}</span> : null}
     </label>
   );
 }
@@ -354,7 +354,7 @@ function PayAtCloseEditor({
                 <div key={`${row.step}:${row.label}`} className="flex justify-between gap-3 border-b border-border/60 pb-1.5">
                   <dt className="text-muted-foreground">
                     {row.label}
-                    {row.source === "homeowner" ? <span className="ml-1.5 rounded-full border px-1.5 py-px text-[10px] uppercase tracking-wide">Homeowner</span> : null}
+                    {row.source === "homeowner" ? <span className="ml-1.5 rounded-full border px-1.5 py-px text-[11px] uppercase tracking-wide">Homeowner</span> : null}
                   </dt>
                   <dd className="text-right">{row.value}</dd>
                 </div>
@@ -656,7 +656,7 @@ function PayAtCloseEditor({
                     <Trash2 className="size-4" />
                   </Button>
                 )}
-                <p className="text-[11px] text-muted-foreground md:col-span-5">{LIEN_SOURCE_LABELS[lien.source]}</p>
+                <p className="text-xs text-muted-foreground md:col-span-5">{LIEN_SOURCE_LABELS[lien.source]}</p>
               </li>
             ))}
           </ul>
@@ -767,7 +767,7 @@ function PayAtCloseEditor({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <p className={cn("text-sm font-medium", item.done && "text-muted-foreground line-through")}>{item.label}</p>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     {item.done && item.doneAt ? `Done ${formatDate(item.doneAt)}` : item.dueNote}
                   </span>
                 </div>
@@ -896,7 +896,7 @@ function PropertyFacts({ property }: { property: PropertyRecord }) {
           </table>
         )}
         {property.mortgages.some((mortgage) => estimateMortgageBalance(mortgage).assumedRate && !mortgage.isHeloc) ? (
-          <p className="mt-1 text-[11px] text-muted-foreground">* Rate assumed from the year recorded. Balances are not public.</p>
+          <p className="mt-1 text-xs text-muted-foreground">* Rate assumed from the year recorded. Balances are not public.</p>
         ) : null}
       </div>
       {property.liens.length ? (
@@ -938,7 +938,7 @@ function WaterfallRow({
       <td className="py-1.5 pr-3">
         <span>{label}</span>
         {estimated ? <span className="text-muted-foreground"> (est.)</span> : null}
-        {detail ? <p className="text-[11px] font-normal text-muted-foreground">{detail}</p> : null}
+        {detail ? <p className="text-xs font-normal text-muted-foreground">{detail}</p> : null}
       </td>
       <td className={cn("py-1.5 text-right tabular-nums align-top", amount < 0 && !strong && "text-muted-foreground")}>
         {amount < 0 ? `(${formatCurrencyFull(Math.abs(amount))})` : formatCurrencyFull(amount)}
@@ -994,7 +994,7 @@ export function SeverityBadge({ severity }: { severity: RiskSeverity }) {
   const tone =
     severity === "high" ? "bg-rose-50 text-rose-700" : severity === "watch" ? "bg-amber-50 text-amber-800" : "bg-muted text-muted-foreground";
   const label = severity === "high" ? "High" : severity === "watch" ? "Watch" : "Info";
-  return <span className={cn("mt-0.5 inline-flex shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide", tone)}>{label}</span>;
+  return <span className={cn("mt-0.5 inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide", tone)}>{label}</span>;
 }
 
 export function PayAtCloseStatusBadge({ status }: { status: PayAtCloseStatus }) {

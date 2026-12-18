@@ -55,14 +55,14 @@ export function ReviewCommentCard({
     <li className="rounded-md border px-3 py-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-medium">{comment.authorName}</p>
-        <p className="text-[11px] text-muted-foreground">{formatRelative(comment.createdAt)}</p>
+        <p className="text-xs text-muted-foreground">{formatRelative(comment.createdAt)}</p>
       </div>
       <p className="mt-1 text-[11px] tracking-wide text-muted-foreground uppercase">
         {intentLabel(comment.intent)}
       </p>
       <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap">{comment.body}</p>
       {tagged.length > 0 ? (
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           Tagged {tagged.map((member) => member.name).join(", ")}
         </p>
       ) : null}
@@ -150,7 +150,7 @@ export function MentionComposer({
                 }}
               >
                 <span className="font-medium">{member.name}</span>
-                <span className="text-[11px] text-muted-foreground">{member.title || member.role}</span>
+                <span className="text-xs text-muted-foreground">{member.title || member.role}</span>
               </button>
             </li>
           ))}

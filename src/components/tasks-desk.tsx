@@ -973,7 +973,7 @@ function AvatarStack({ names }: { names: string[] }) {
         <span
           key={name}
           className={cn(
-            "grid size-8 place-items-center rounded-full text-[11px] font-semibold text-white ring-2 ring-white",
+            "grid size-8 place-items-center rounded-full text-xs font-semibold text-white ring-2 ring-white",
             index > 0 && "-ml-2",
           )}
           style={{ backgroundColor: avatarColor(name) }}
@@ -982,7 +982,7 @@ function AvatarStack({ names }: { names: string[] }) {
         </span>
       ))}
       {names.length > shown.length ? (
-        <span className="-ml-2 grid size-8 place-items-center rounded-full bg-[#ecebea] text-[11px] font-semibold text-[#3e3e3c] ring-2 ring-white">
+        <span className="-ml-2 grid size-8 place-items-center rounded-full bg-[#ecebea] text-xs font-semibold text-[#3e3e3c] ring-2 ring-white">
           +{names.length - shown.length}
         </span>
       ) : null}

@@ -51,7 +51,7 @@ export default function MarketingCampaignsPage() {
       </div>
       <SuiteCard className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="text-[10px] tracking-[0.12em] text-[#8a8680] uppercase">
+          <thead className="text-[11px] tracking-[0.12em] text-[#8a8680] uppercase">
             <tr>
               <th className="px-4 py-3 font-medium">Campaign</th>
               <th className="px-4 py-3 font-medium">Status</th>

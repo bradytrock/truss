@@ -1293,7 +1293,7 @@ function Stat({ label, value, hint, tone }: { label: string; value: number; hint
       <p className={cn("text-2xl font-semibold tabular-nums", tone === "good" && "text-emerald-700", tone === "bad" && "text-destructive")}>
         {value}
       </p>
-      {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </SettingsCard>
   );
 }

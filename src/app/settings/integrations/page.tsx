@@ -271,7 +271,7 @@ function Mark({ letters }: { letters: string }) {
   return (
     <span
       className={cn(
-        "flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#f6f4f1] text-[11px] font-semibold tracking-wide text-foreground/80",
+        "flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#f6f4f1] text-xs font-semibold tracking-wide text-foreground/80",
       )}
     >
       {letters}

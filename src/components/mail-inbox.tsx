@@ -359,7 +359,7 @@ export function MailInbox() {
               ) : null}
             </div>
             {!oauthReady ? (
-              <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+              <p className="mt-2 text-xs leading-snug text-muted-foreground">
                 Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, plus the Gmail callback URI, to connect a real mailbox.
                 Sending needs gmail.send — reconnect after that scope is added.
               </p>
@@ -412,22 +412,22 @@ export function MailInbox() {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline justify-between gap-2">
                         <span className="truncate text-sm font-medium">{thread.fromName}</span>
-                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                        <span className="shrink-0 text-xs text-muted-foreground">
                           {formatInboxTime(thread.lastAt)}
                         </span>
                       </span>
                       <span className="mt-0.5 block truncate text-sm">{thread.subject}</span>
                       <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{thread.preview}</span>
                       {thread.messages.some((item) => item.jobId) && thread.job ? (
-                        <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                        <span className="mt-1 block truncate text-xs text-muted-foreground">
                           {thread.job.code ? `${thread.job.code} · ` : ""}
                           {thread.job.name}
                         </span>
                       ) : (
-                        <span className="mt-1 block text-[11px] text-muted-foreground">Untagged</span>
+                        <span className="mt-1 block text-xs text-muted-foreground">Untagged</span>
                       )}
                       {partners.length ? (
-                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                           Partner: {partners.map((contact) => contact.name).join(", ")}
                         </span>
                       ) : null}
@@ -613,7 +613,7 @@ export function MailInbox() {
                             >
                               <span className="min-w-0 truncate">{job.name}</span>
                               {job.code ? (
-                                <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                                <span className="ml-auto font-mono text-xs text-muted-foreground">
                                   {job.code}
                                 </span>
                               ) : null}
@@ -685,7 +685,7 @@ export function MailInbox() {
                       <p className="truncate text-sm font-medium">
                         {message.direction === "outbound" ? "You" : message.fromName || message.fromEmail}
                       </p>
-                      <p className="shrink-0 text-[11px] text-muted-foreground">
+                      <p className="shrink-0 text-xs text-muted-foreground">
                         {formatMessageStamp(message.receivedAt)}
                       </p>
                     </div>

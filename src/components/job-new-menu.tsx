@@ -7,11 +7,13 @@ import {
   ChevronDown,
   FileText,
   FilePlus,
+  Gavel,
   Landmark,
   Phone,
   Plus,
   ReceiptText,
   Send,
+  ShieldCheck,
   Stamp,
   Truck,
   type LucideIcon,
@@ -52,7 +54,7 @@ const copyClass =
   "mt-0.5 block text-xs leading-4 text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
 
 const shortcutClass =
-  "ml-2 inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-popover font-sans text-[11px] font-medium text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
+  "ml-2 inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-popover font-sans text-xs font-medium text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
 
 export function JobNewMenu({
   pending = false,
@@ -74,6 +76,8 @@ export function JobNewMenu({
   onPayAtClose,
   onRequestPermit,
   onCloseout,
+  onInsurance,
+  onLien,
   closeoutReturned = false,
   closeoutBusy = false,
 }: {
@@ -96,6 +100,10 @@ export function JobNewMenu({
   onEvent: () => void;
   onPayAtClose?: () => void;
   onRequestPermit?: () => void;
+  /** Present only when this viewer can start an insurance claim and the job has none yet. */
+  onInsurance?: () => void;
+  /** Present only when this viewer can open a lien file and the job has none yet. */
+  onLien?: () => void;
   /** Present only when this viewer can send the job for closeout. */
   onCloseout?: () => void;
   closeoutReturned?: boolean;
@@ -116,26 +124,51 @@ export function JobNewMenu({
     closeout: onCloseout,
   };
 
-  const groups = jobNewMenuGroups({
-    showEstimate,
-    showChangeOrder: Boolean(showChangeOrder && onChangeOrder),
-    showInvoice,
-    showPayAtClose: Boolean(showPayAtClose && onPayAtClose),
-    payAtCloseStarted,
-    showMaterialOrder,
-    showExpense,
-    showPermit: Boolean(onRequestPermit),
-    showCloseout: Boolean(onCloseout),
-    closeoutReturned,
-    closeoutBusy,
-  }).map((group) => ({
-    ...group,
-    items: group.items.map((item) => ({
-      ...item,
-      icon: MENU_ICONS[item.id],
-      onSelect: () => runs[item.id]?.(),
+  const track: NewMenuAction[] = [];
+  if (onInsurance) {
+    track.push({
+      id: "insurance",
+      title: "Insurance claim",
+      detail: "Carrier, deductible, RCV/ACV and supplements",
+      icon: ShieldCheck,
+      onSelect: onInsurance,
+    });
+  }
+  if (onLien) {
+    track.push({
+      id: "lien",
+      title: "Lien file",
+      detail: "Furnished dates, deadlines and waivers",
+      icon: Gavel,
+      onSelect: onLien,
+    });
+  }
+
+  const groups = [
+    ...jobNewMenuGroups({
+      showEstimate,
+      showChangeOrder: Boolean(showChangeOrder && onChangeOrder),
+      showInvoice,
+      showPayAtClose: Boolean(showPayAtClose && onPayAtClose),
+      payAtCloseStarted,
+      showMaterialOrder,
+      showExpense,
+      showPermit: Boolean(onRequestPermit),
+      showCloseout: Boolean(onCloseout),
+      closeoutReturned,
+      closeoutBusy,
+    }).map((group) => ({
+      ...group,
+      items: group.items.map((item) => ({
+        ...item,
+        icon: MENU_ICONS[item.id],
+        onSelect: () => {
+          runs[item.id]?.();
+        },
+      })),
     })),
-  }));
+    ...(track.length ? [{ id: "track" as const, label: "Track on this job", items: track }] : []),
+  ];
 
   const shortcuts = new Map<string, () => void>();
   for (const group of groups) {

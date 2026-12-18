@@ -73,7 +73,7 @@ export function SendSignStep({
         <>
           <p className="mt-4 text-xs font-medium text-muted-foreground">Signing as</p>
           <div className="mt-2 flex items-center gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
               {initials(signer.name) || "•"}
             </span>
             <div className="min-w-0">

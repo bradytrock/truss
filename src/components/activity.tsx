@@ -20,7 +20,7 @@ function EmailStatusBadge({ status }: { status?: string }) {
   return (
     <span
       className={cn(
-        "rounded-md px-1.5 py-0.5 text-[11px] font-medium",
+        "rounded-md px-1.5 py-0.5 text-xs font-medium",
         tone === "ok" && "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
         tone === "bad" && "bg-destructive/10 text-destructive",
         tone === "wait" && "bg-amber-500/15 text-amber-900 dark:text-amber-200",
@@ -194,13 +194,13 @@ export function ActivityList({
           const tagged = activityMentionedStaff(activity, staff);
           return (
             <li key={activity.id} className="flex gap-3 py-3">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium text-muted-foreground">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
                 {personInitials(activity.author)}
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="text-sm font-medium">{activity.author}</span>
-                  <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {ACTIVITY_LABELS[activity.type]}
                   </span>
                   <EmailStatusBadge status={activity.emailStatus} />
@@ -208,7 +208,7 @@ export function ActivityList({
                 </div>
                 <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{activity.body}</p>
                 {tagged.length > 0 ? (
-                  <p className="mt-2 text-[11px] text-muted-foreground">
+                  <p className="mt-2 text-xs text-muted-foreground">
                     Tagged {tagged.map((member) => member.name).join(", ")}
                   </p>
                 ) : null}
@@ -253,7 +253,7 @@ export function ActivityList({
                 {activity.body}
               </p>
               {tagged.length > 0 ? (
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   Tagged {tagged.map((member) => member.name).join(", ")}
                 </p>
               ) : null}

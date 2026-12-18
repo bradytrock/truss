@@ -196,7 +196,7 @@ export function EventLocationField({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => pick(row)}
               >
-                <span className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                <span className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
                   {row.kind === "job" ? "Job" : "Address"}
                 </span>
                 <span className="font-medium">{row.title}</span>

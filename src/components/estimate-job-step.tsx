@@ -346,14 +346,14 @@ export function EstimateJobStep({
                           ) : null}
                         </span>
                         <span className="flex shrink-0 flex-col items-end gap-1">
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                             {job.statusLabel}
                           </span>
                           {job.badges.map((badge) => (
                             <span
                               key={badge.label}
                               className={cn(
-                                "rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+                                "rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap",
                                 badgeTone[badge.tone],
                               )}
                             >

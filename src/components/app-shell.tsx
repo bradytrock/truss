@@ -596,7 +596,7 @@ function SidebarChrome({
         >
           <Search className="size-4 shrink-0" />
           <span className={cn("truncate text-left", revealed ? "min-w-0 flex-1" : "sr-only")}>Search</span>
-          <span className={cn("shrink-0 text-[11px] tracking-wide text-white/35", revealed ? "inline" : "hidden")}>
+          <span className={cn("shrink-0 text-xs tracking-wide text-white/35", revealed ? "inline" : "hidden")}>
             ⌘K
           </span>
         </button>
@@ -668,7 +668,7 @@ function SidebarBrand({
           leadClassName="text-white"
           className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-white"
         />
-        <span className="mt-0.5 block truncate text-[11px] leading-tight text-white/45">{company}</span>
+        <span className="mt-0.5 block truncate text-xs leading-tight text-white/45">{company}</span>
       </Link>
       <AppLauncher apps={apps} pathname={pathname} onPeekLock={onPeekLock} />
     </div>
@@ -709,7 +709,7 @@ function AppLauncher({
         <LayoutGrid className="size-4" />
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} className="w-64 gap-0 p-2">
-        <p className="px-2 py-1 text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+        <p className="px-2 py-1 text-[11px] tracking-[0.14em] text-muted-foreground uppercase">
           Apps
         </p>
         <div className="flex flex-col gap-0.5 p-1">
@@ -928,7 +928,7 @@ function Nav({
         <div key={section.id} className="flex flex-col gap-0.5">
           {section.label ? (
             expandedChrome ? (
-              <p className="pt-3 pr-2 pb-1 pl-14 text-[10px] font-medium tracking-[0.16em] text-white/35 uppercase">
+              <p className="pt-3 pr-2 pb-1 pl-14 text-[11px] font-medium tracking-[0.16em] text-white/35 uppercase">
                 {section.label}
               </p>
             ) : (
@@ -1027,7 +1027,7 @@ export function SearchTrigger({ hideOnDesktop = false }: { hideOnDesktop?: boole
         {onSettings ? (
           <>
             <span className="truncate text-sm">Search jobs, contacts, people</span>
-            <span className="ml-auto hidden rounded-md border bg-white px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
+            <span className="ml-auto hidden rounded-md border bg-white px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">
               ⌘K
             </span>
           </>
@@ -1055,7 +1055,7 @@ function ScopeBanners() {
           </Button>
         </div>
       ) : (
-        <p className="border-b px-4 py-1.5 text-[11px] text-muted-foreground">{scopeLabel}</p>
+        <p className="border-b px-4 py-1.5 text-xs text-muted-foreground">{scopeLabel}</p>
       )}
     </div>
   );

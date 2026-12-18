@@ -575,7 +575,7 @@ export function PhotoReportBuilder({
             <ChevronLeft />
           </Button>
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
               Photo report · {readOnly ? "View only" : "Editing"}
             </p>
             {readOnly ? (
@@ -663,7 +663,7 @@ export function PhotoReportBuilder({
                               page.id === selected?.id ? "bg-background font-medium shadow-sm" : "hover:bg-background/70",
                             )}
                           >
-                            <span className="block text-[10px] tracking-wide text-muted-foreground uppercase">
+                            <span className="block text-[11px] tracking-wide text-muted-foreground uppercase">
                               Page {index + 1}
                             </span>
                             {pageLabel(page, index)}
@@ -699,7 +699,7 @@ export function PhotoReportBuilder({
                       All
                     </FilterPill>
                   </div>
-                  <p className="mb-2 text-[11px] leading-snug text-muted-foreground">
+                  <p className="mb-2 text-xs leading-snug text-muted-foreground">
                     {selected?.type === "photos"
                       ? `Drag a photo onto the page, or tap + Add, to put it in “${sectionTitle}”.`
                       : "Open a photo page, then drag a shot onto it or tap + Add."}
@@ -802,7 +802,7 @@ export function PhotoReportBuilder({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+                        <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
                           {pageKicker(selectedIndex + 1, selected, section)}
                         </p>
                         {mode === "edit" ? (
@@ -829,7 +829,7 @@ export function PhotoReportBuilder({
                     </div>
                     {selected.type === "photos" && !readOnly ? (
                       <div className="shrink-0">
-                        <p className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                        <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                           Page layout
                         </p>
                         <div className="mt-1 flex rounded-md border bg-muted/70 p-0.5">
@@ -930,7 +930,7 @@ export function PhotoReportBuilder({
               className="flex min-h-0 flex-col border-t bg-[#f3f3f3] lg:border-t-0 lg:border-l"
             >
               <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
-                <p className="inline-flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-[#1f7a45] uppercase">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#1f7a45] uppercase">
                   <span className="size-1.5 rounded-full bg-[#1f7a45]" />
                   Live preview · matches PDF
                 </p>
@@ -979,7 +979,7 @@ export function PhotoReportBuilder({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={dragging.imageUrl} alt="" className="aspect-square w-full object-cover" />
               ) : (
-                <div className="flex aspect-square items-center justify-center text-[10px]">{photoFileLabel(dragging)}</div>
+                <div className="flex aspect-square items-center justify-center text-xs">{photoFileLabel(dragging)}</div>
               )}
             </div>
           ) : null}
@@ -1156,7 +1156,7 @@ function FilterPill({
       type="button"
       onClick={onClick}
       className={cn(
-        "rounded-full px-2.5 py-1 text-[11px] font-medium",
+        "rounded-full px-2.5 py-1 text-xs font-medium",
         active ? "bg-foreground text-background" : "border bg-background text-foreground hover:bg-muted",
       )}
     >
@@ -1249,7 +1249,7 @@ function PhotoSectionEditor({
   return (
     <div className="space-y-3">
       <label className="block rounded-lg border bg-background px-3 py-2">
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           Section summary — prints above the photos and on the Summary page
         </span>
         <textarea
@@ -1351,17 +1351,17 @@ function CaptionCard({
               // eslint-disable-next-line @next/next/no-img-element
               <img src={photo.imageUrl} alt="" className="absolute inset-0 size-full object-cover" />
             ) : (
-              <span className="absolute inset-0 flex items-center justify-center px-1 text-center text-[10px] text-neutral-500">
+              <span className="absolute inset-0 flex items-center justify-center px-1 text-center text-xs text-neutral-500">
                 {photo ? label : "Missing photo"}
               </span>
             )}
           </div>
-          {photo?.imageUrl ? <p className="mt-1 truncate text-[10px] text-muted-foreground">{label}</p> : null}
+          {photo?.imageUrl ? <p className="mt-1 truncate text-xs text-muted-foreground">{label}</p> : null}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-medium text-muted-foreground">Caption</p>
-            <p className="text-[11px] tabular-nums text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground">Caption</p>
+            <p className="text-xs tabular-nums text-muted-foreground">
               {item.caption.length} / {CAPTION_LIMIT}
             </p>
           </div>
@@ -1387,7 +1387,7 @@ function CaptionCard({
                   disabled={readOnly}
                   onClick={() => onToggleTag(tag)}
                   className={cn(
-                    "rounded-full border px-2 py-0.5 text-[11px] disabled:opacity-60",
+                    "rounded-full border px-2 py-0.5 text-xs disabled:opacity-60",
                     on
                       ? "border-foreground bg-foreground text-background"
                       : "border-input bg-background text-foreground hover:bg-muted",
@@ -1403,7 +1403,7 @@ function CaptionCard({
               <button
                 type="button"
                 onClick={onDraft}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
               >
                 <Sparkles className="size-3" />
                 Draft from tags
@@ -1462,10 +1462,10 @@ function TrayPhoto({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={photo.imageUrl} alt={photo.caption || label} className="absolute inset-0 size-full object-cover" />
         ) : (
-          <span className="absolute inset-0 flex items-center justify-center text-[10px] text-neutral-500">{label}</span>
+          <span className="absolute inset-0 flex items-center justify-center text-xs text-neutral-500">{label}</span>
         )}
       </div>
-      <div className="mt-1 flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
+      <div className="mt-1 flex items-center justify-between gap-1 text-xs text-muted-foreground">
         <span className="truncate">{label}</span>
         <span className="shrink-0">{photoClock(photo)}</span>
       </div>
@@ -1559,7 +1559,7 @@ function SortablePageCard({
           <GripVertical className="size-3.5" />
         </button>
         <button type="button" onClick={onSelect} className="min-w-0 flex-1 py-2 pr-1 text-left text-sm">
-          <span className="block text-[10px] tracking-wide text-muted-foreground uppercase">Page {index + 1}</span>
+          <span className="block text-[11px] tracking-wide text-muted-foreground uppercase">Page {index + 1}</span>
           <span className="mt-0.5 block truncate">{pageLabel(page, index)}</span>
         </button>
         <Button

@@ -86,7 +86,7 @@ export function AccountingCategories() {
                 <td className="px-4 py-3 font-medium">
                   {category.label}
                   {category.active ? null : (
-                    <span className="ml-2 rounded-full bg-[#f3f1ec] px-2 py-0.5 text-[11px] font-medium text-[#5c5854]">
+                    <span className="ml-2 rounded-full bg-[#f3f1ec] px-2 py-0.5 text-xs font-medium text-[#5c5854]">
                       Hidden
                     </span>
                   )}

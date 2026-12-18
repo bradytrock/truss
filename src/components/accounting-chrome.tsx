@@ -19,7 +19,7 @@ export function CountPill({
   return (
     <span
       className={cn(
-        "ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] leading-none font-medium",
+        "ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-xs leading-none font-medium",
         tone === "danger" ? "bg-[#fde8e6] text-[#c43832]" : "bg-[#eceae4] text-[#5e5a55]",
         className,
       )}

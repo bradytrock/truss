@@ -142,6 +142,7 @@ import {
   canManageSettings,
 } from "@/lib/visibility";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 const CARD = "rounded-[12px] border bg-card";
 const HINT = "mt-1.5 text-xs text-muted-foreground";
@@ -760,16 +761,16 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           disabled={pending}
-          onClick={() => {
+          onClick={async () => {
             if (estimate.archivedAt) {
               void crm.updateEstimate(estimate.id, { archivedAt: null });
               toast.success(`${estimate.number} is back on the job.`);
               return;
             }
             if (
-              !window.confirm(
+              !(await confirmDialog(
                 `Archive ${estimate.number}? It leaves this job’s Paper list. You can restore it later.`,
-              )
+              ))
             ) {
               return;
             }
@@ -940,7 +941,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
                 )}
               >
                 <span className="flex items-start justify-between gap-3">
-                  <span className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                  <span className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                     Option {optionLetter(index)}
                   </span>
                   <span
@@ -1267,7 +1268,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
           </div>
 
           <div className="rounded-[10px] border bg-muted/30 p-4">
-            <p className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
               <Lock className="size-3" aria-hidden />
               Internal · never shown to the homeowner
             </p>
@@ -1415,7 +1416,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
                       <span
                         aria-hidden
                         className={cn(
-                          "flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                          "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
                           filled ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
                         )}
                       >

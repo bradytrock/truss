@@ -16,6 +16,7 @@ import {
   type SupplierProvider,
 } from "@/lib/supplier-integrations";
 import { formatDateShort } from "@/lib/format";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type SetupPayload = {
   connection?: SupplierConnectionPublic | null;
@@ -92,7 +93,7 @@ function SupplierIntegrationForm({ provider }: { provider: SupplierProvider }) {
   }, [provider]);
 
   async function save(extra?: { disconnect?: boolean }) {
-    if (extra?.disconnect && !window.confirm(`Disconnect ${definition.name} for this company?`)) return;
+    if (extra?.disconnect && !(await confirmDialog(`Disconnect ${definition.name} for this company?`))) return;
     setPending(true);
     try {
       const response = await fetch(`/api/suppliers/setup?provider=${provider}`, {

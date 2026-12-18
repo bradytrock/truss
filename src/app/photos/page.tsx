@@ -256,12 +256,12 @@ export default function PhotosPage() {
                           className="absolute top-2 right-2 border-white/20 bg-black/60 text-white"
                         />
                         <span className="absolute inset-x-0 bottom-0 flex items-end gap-2 bg-gradient-to-t from-black/80 to-transparent p-2 pt-8 text-white">
-                          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-[10px] font-medium">
+                          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-xs font-medium">
                             {initials(item.photographer) || "•"}
                           </span>
                           <span className="min-w-0">
                             <span className="block truncate text-xs font-medium">{person}</span>
-                            <span className="block truncate text-[10px] text-white/75">{meta}</span>
+                            <span className="block truncate text-xs text-white/75">{meta}</span>
                           </span>
                         </span>
                       </button>

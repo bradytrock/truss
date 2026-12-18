@@ -523,7 +523,7 @@ function QbPreviewDialog({
             {steps.map((item) => (
               <details key={item.step} className="rounded-md border">
                 <summary className="cursor-pointer px-3 py-2 text-sm font-medium">{item.label}</summary>
-                <pre className="overflow-x-auto border-t bg-muted/40 p-3 text-[11px] leading-snug">
+                <pre className="overflow-x-auto border-t bg-muted/40 p-3 text-xs leading-snug">
                   {item.xml}
                 </pre>
               </details>

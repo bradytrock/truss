@@ -26,6 +26,7 @@ import {
 import { formatDate, formatFileSize } from "@/lib/format";
 import type { CompanyFile } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export type DocumentAttachFile = {
   id: string;
@@ -109,7 +110,7 @@ export function DocumentFilesPanel({
 
   async function remove(file: DocumentAttachFile) {
     if (disabled) return;
-    if (!window.confirm(`Remove ${file.name} from this document?`)) return;
+    if (!(await confirmDialog(`Remove ${file.name} from this document?`))) return;
     const ok = await onRemove(file);
     if (ok) toast.success(`${file.name} removed.`);
   }

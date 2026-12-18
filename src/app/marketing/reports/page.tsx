@@ -21,7 +21,7 @@ export default function MarketingReportsPage() {
       <SuiteTitle title="Reports" description="What went out, what was delivered, and what failed." />
       <SuiteCard className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="text-[10px] tracking-[0.12em] text-[#8a8680] uppercase">
+          <thead className="text-[11px] tracking-[0.12em] text-[#8a8680] uppercase">
             <tr>
               <th className="px-4 py-3">Campaign</th>
               <th className="px-4 py-3">Audience</th>

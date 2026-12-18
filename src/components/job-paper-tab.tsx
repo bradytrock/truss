@@ -566,7 +566,7 @@ export function JobPaperTab({
             <div className="h-full bg-foreground/35" style={{ width: `${bar.outstanding * 100}%` }} />
             <div className="h-full bg-transparent" style={{ width: `${bar.unbilled * 100}%` }} />
           </div>
-          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               <span className="size-2 rounded-[2px] bg-foreground" />
               Collected
@@ -689,7 +689,7 @@ export function JobPaperTab({
                               {signers.map((name) => (
                                 <span
                                   key={name}
-                                  className="flex size-5 items-center justify-center rounded-full border border-card bg-amber-100 text-[9px] font-semibold text-amber-900"
+                                  className="flex size-5 items-center justify-center rounded-full border border-card bg-amber-100 text-[10px] font-semibold text-amber-900"
                                 >
                                   {initials(name)}
                                 </span>

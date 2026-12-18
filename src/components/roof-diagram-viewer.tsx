@@ -562,7 +562,7 @@ export function RoofDiagramViewer({
                 <button
                   key={label.key}
                   type="button"
-                  className="pointer-events-auto absolute z-10 rounded-md bg-neutral-950/90 px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-white shadow"
+                  className="pointer-events-auto absolute z-10 rounded-md bg-neutral-950/90 px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap text-white shadow"
                   style={{
                     left: label.x,
                     top: label.y,
@@ -583,7 +583,7 @@ export function RoofDiagramViewer({
               key={anchor.id}
               type="button"
                 className={cn(
-                "pointer-events-auto absolute z-20 flex size-6 items-center justify-center rounded-full border-2 border-white text-[11px] font-bold text-white shadow",
+                "pointer-events-auto absolute z-20 flex size-6 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow",
                 anchor.isMain ? "bg-red-700" : "bg-blue-700",
                 selection?.kind === "structure" && selection.id === anchor.id && "ring-2 ring-yellow-300",
               )}
@@ -610,19 +610,19 @@ export function RoofDiagramViewer({
 
         <div className="pointer-events-none absolute top-3 left-3 z-20 flex max-w-[calc(100%-7.5rem)] flex-wrap gap-1.5">
           {imageryDate ? (
-            <span className="rounded-full bg-neutral-950/80 px-2 py-1 text-[11px] font-medium text-white">
+            <span className="rounded-full bg-neutral-950/80 px-2 py-1 text-xs font-medium text-white">
               Imagery {formatMeasureDate(imageryDate)}
             </span>
           ) : null}
           {predatesLabel ? (
-            <span className="rounded-full bg-amber-200 px-2 py-1 text-[11px] font-medium text-amber-950">
+            <span className="rounded-full bg-amber-200 px-2 py-1 text-xs font-medium text-amber-950">
               Predates {formatMeasureDate(predatesLabel, false)} {predatesKind}
             </span>
           ) : null}
         </div>
         <button
           type="button"
-          className="absolute top-3 right-3 z-20 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-900 shadow"
+          className="absolute top-3 right-3 z-20 rounded-full bg-white px-2.5 py-1 text-xs font-medium text-neutral-900 shadow"
           onClick={onToggleLabels}
         >
           {hideLabels ? "Show labels" : "Hide labels"}
@@ -664,7 +664,7 @@ export function RoofDiagramViewer({
         ) : null}
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {multi ? (
           <span className="inline-flex flex-wrap gap-1">
             <StructureChip active={activeId === null} onClick={() => setActiveId(null)}>
@@ -708,7 +708,7 @@ function StructureChip({ active, onClick, children }: { active: boolean; onClick
       type="button"
       onClick={onClick}
       className={cn(
-        "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+        "rounded-full border px-2 py-0.5 text-xs font-medium",
         active
           ? "border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900"
           : "border-border bg-background text-muted-foreground",

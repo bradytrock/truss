@@ -94,7 +94,7 @@ export function CreateMenu({
               {sections.map((section, index) => (
                 <Menu.Group key={section.id}>
                   {index > 0 ? <div className="-mx-1.5 my-1 h-px bg-[#ececec] dark:bg-border" /> : null}
-                  <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-semibold tracking-[0.16em] text-[#8d8d8d] uppercase">
+                  <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-[0.16em] text-[#8d8d8d] uppercase">
                     {section.label}
                   </div>
                   {section.items.map((item) => (
@@ -155,7 +155,7 @@ function CreateMenuRow({
 
 function Shortcut({ children }: { children: ReactNode }) {
   return (
-    <kbd className="ml-1 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[5px] border border-[#e3e3e1] bg-white px-1 font-sans text-[11px] leading-none font-medium text-[#8a8a8a] dark:border-border dark:bg-transparent dark:text-muted-foreground">
+    <kbd className="ml-1 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[5px] border border-[#e3e3e1] bg-white px-1 font-sans text-xs leading-none font-medium text-[#8a8a8a] dark:border-border dark:bg-transparent dark:text-muted-foreground">
       {children}
     </kbd>
   );

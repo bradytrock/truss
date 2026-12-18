@@ -62,6 +62,7 @@ import type { MaterialOrder, MaterialOrderStatus, MaterialOrderWindow, QbVendor 
 import { canManageSettings } from "@/lib/visibility";
 import { vendorChoices } from "@/lib/qb-vendors";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 const STEPS: MaterialOrderStatus[] = ["draft", "sent", "confirmed", "delivered", "returned"];
 
@@ -337,7 +338,7 @@ export function MaterialOrderWriter({ order }: { order: MaterialOrder }) {
       toast.success(`${order.number} is back on the job.`);
       return;
     }
-    if (!window.confirm(`Archive ${order.number}? It leaves this job’s Paper list. You can restore it later.`)) return;
+    if (!(await confirmDialog(`Archive ${order.number}? It leaves this job’s Paper list. You can restore it later.`))) return;
     await crm.updateMaterialOrder(order.id, { archivedAt: archiveStamp() });
     toast.success(`${order.number} is archived.`);
   }

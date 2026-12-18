@@ -374,7 +374,7 @@ export function AccountingPortal() {
           <section className="rounded-3xl bg-[#161616] px-5 py-5 text-white">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] font-semibold tracking-[0.16em] text-white/55">{monthLabel.toUpperCase()} CLOSE</p>
+                <p className="text-xs font-semibold tracking-[0.16em] text-white/55">{monthLabel.toUpperCase()} CLOSE</p>
                 <h2 className="mt-2 text-2xl font-semibold tracking-tight">
                   {openClose === 0
                     ? "Nothing stands between you and a clean month"
@@ -1196,7 +1196,7 @@ function BlockingCard({
   if (!invoiceNumber || !invoiceId) {
     return (
       <section className={cn(accCard, "p-5")}>
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-[#8a847c]">BLOCKING SYNC</p>
+        <p className="text-xs font-semibold tracking-[0.14em] text-[#8a847c]">BLOCKING SYNC</p>
         <p className="mt-2 text-sm text-[#6f6a64]">Nothing is blocking QuickBooks.</p>
       </section>
     );
@@ -1205,7 +1205,7 @@ function BlockingCard({
   const noLines = Boolean(reason && /line item/i.test(reason));
   return (
     <section className={cn(accCard, "border-[#f0c8c4] p-5")}>
-      <p className="text-[11px] font-semibold tracking-[0.14em] text-[#c43832]">BLOCKING SYNC</p>
+      <p className="text-xs font-semibold tracking-[0.14em] text-[#c43832]">BLOCKING SYNC</p>
       <h3 className="mt-2 text-base font-semibold">{invoiceNumber} can’t go to QuickBooks</h3>
       <p className="mt-1 text-sm text-[#6f6a64]">Pick one fix to unblock it.</p>
       <div className="mt-3 space-y-2">

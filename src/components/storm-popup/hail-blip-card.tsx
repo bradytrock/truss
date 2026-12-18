@@ -140,7 +140,7 @@ export function HailBlipCard({
                 type="button"
                 aria-pressed={on}
                 onClick={() => setPickedId(hit.stormId)}
-                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${on ? "bg-[#181818] text-white" : "bg-[#f4f4f5] text-[#3f3f46]"}`}
+                className={`rounded-full px-2 py-0.5 text-xs font-medium ${on ? "bg-[#181818] text-white" : "bg-[#f4f4f5] text-[#3f3f46]"}`}
               >
                 {formatHailInches(hit.maxBandIn)} · {formatChipDate(hit.stormDate)}
               </button>
@@ -208,9 +208,9 @@ export function HailBlipCard({
           Share
         </button>
       </div>
-      <p className="mt-2 text-center text-[11px] text-[#706e6b]">{footer}</p>
+      <p className="mt-2 text-center text-xs text-[#706e6b]">{footer}</p>
       {hiddenCount ? (
-        <p className="mt-1 text-center text-[11px] text-[#a1a1aa]">
+        <p className="mt-1 text-center text-xs text-[#a1a1aa]">
           {hiddenCount} hidden {hiddenCount === 1 ? "storm also covers" : "storms also cover"} this point.
         </p>
       ) : null}

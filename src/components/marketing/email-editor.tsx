@@ -277,7 +277,7 @@ export function EmailStudio({ documentId }: { documentId?: string }) {
             onChange={(event) => patch({ name: event.target.value })}
             className="w-full bg-transparent text-sm font-medium outline-none"
           />
-          <p className="text-[11px] text-[#8a8680]">Draft · saved {new Date(doc.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
+          <p className="text-xs text-[#8a8680]">Draft · saved {new Date(doc.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
         </div>
         <ol className="mx-auto flex items-center gap-4 text-sm">
           {(["design", "audience", "review"] as const).map((item, index) => (
@@ -332,7 +332,7 @@ export function EmailStudio({ documentId }: { documentId?: string }) {
               </div>
               {panel === "blocks" ? (
                 <>
-                  <p className="mb-2 text-[11px] text-[#8a8680]">Drag a block into the email.</p>
+                  <p className="mb-2 text-xs text-[#8a8680]">Drag a block into the email.</p>
                   <div className="grid grid-cols-3 gap-2">
                     {EMAIL_BLOCK_TYPES.map((type) => (
                       <PaletteButton key={type} type={type} onInsert={() => insertBlock(type)} />
@@ -345,10 +345,10 @@ export function EmailStudio({ documentId }: { documentId?: string }) {
                         <span key={color} className="size-4 rounded-sm border border-black/10" style={{ background: color }} />
                       ))}
                     </div>
-                    <p className="mt-2 text-[11px] leading-relaxed text-[#6f6a64]">
+                    <p className="mt-2 text-xs leading-relaxed text-[#6f6a64]">
                       Source Serif headlines · Inter body · {crm.company.name}
                     </p>
-                    <Link href="/marketing/settings" className="mt-1 inline-block text-[11px] text-primary">
+                    <Link href="/marketing/settings" className="mt-1 inline-block text-xs text-primary">
                       Edit brand kit
                     </Link>
                   </div>
@@ -356,7 +356,7 @@ export function EmailStudio({ documentId }: { documentId?: string }) {
               ) : null}
               {panel === "styles" ? (
                 <div className="space-y-3 text-sm">
-                  <p className="text-[11px] text-[#8a8680]">Styles apply to every button already in this email.</p>
+                  <p className="text-xs text-[#8a8680]">Styles apply to every button already in this email.</p>
                   <label className="block text-xs text-[#6f6a64]">
                     Button color
                     <input
@@ -549,7 +549,7 @@ function PaletteButton({ type, onInsert }: { type: EmailBlockType; onInsert: () 
       type="button"
       ref={setNodeRef}
       className={cn(
-        "grid place-items-center gap-1 rounded-lg border border-[#e7e4df] bg-white px-1 py-2 text-[10px] text-[#3f3c38]",
+        "grid place-items-center gap-1 rounded-lg border border-[#e7e4df] bg-white px-1 py-2 text-xs text-[#3f3c38]",
         isDragging && "opacity-40",
       )}
       onClick={onInsert}
@@ -625,7 +625,7 @@ function Canvas({
             ))}
           </div>
         </SortableContext>
-        <p className="bg-[#fafafa] px-6 py-4 text-center text-[11px] leading-relaxed text-[#8a8680]">
+        <p className="bg-[#fafafa] px-6 py-4 text-center text-xs leading-relaxed text-[#8a8680]">
           {companyName}
           <br />
           You&apos;re getting this because you&apos;re a customer. Unsubscribe
@@ -749,7 +749,7 @@ function BlockView({ block, repName, phone }: { block: EmailBlock; repName: stri
     return (
       <div className="grid grid-cols-3 gap-2 py-2">
         {[1, 2, 3].map((n) => (
-          <div key={n} className="grid h-20 place-items-center bg-[#ece7df] text-[11px] text-[#8a847a]">
+          <div key={n} className="grid h-20 place-items-center bg-[#ece7df] text-xs text-[#8a847a]">
             {block.caption} {n}
           </div>
         ))}
@@ -761,7 +761,7 @@ function BlockView({ block, repName, phone }: { block: EmailBlock; repName: stri
       <div className="my-2 rounded-md bg-[#f6f4f1] p-3">
         <p className="text-amber-500">{"★".repeat(block.stars)}</p>
         <p className="mt-1 text-sm">{block.quote}</p>
-        <p className="mt-1 text-[11px] text-[#8a8680]">{block.name}</p>
+        <p className="mt-1 text-xs text-[#8a8680]">{block.name}</p>
       </div>
     );
   }
@@ -804,8 +804,8 @@ function Inspector({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-[10px] tracking-[0.14em] text-[#8a8680] uppercase">{EMAIL_BLOCK_LABELS[block.type]}</p>
-        <button type="button" className="text-[11px] text-primary" onClick={onSave}>
+        <p className="text-[11px] tracking-[0.14em] text-[#8a8680] uppercase">{EMAIL_BLOCK_LABELS[block.type]}</p>
+        <button type="button" className="text-xs text-primary" onClick={onSave}>
           Save block
         </button>
       </div>
@@ -829,7 +829,7 @@ function Inspector({
               <button
                 key={field}
                 type="button"
-                className="rounded-full border px-2 py-0.5 text-[11px] text-primary"
+                className="rounded-full border px-2 py-0.5 text-xs text-primary"
                 onClick={() => onChange({ text: `${block.text}${block.text.endsWith(" ") || !block.text ? "" : " "}${field}` })}
               >
                 {field}

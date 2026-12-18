@@ -78,7 +78,7 @@ export function InvoiceLinesEditor({
 
       <div
         className={cn(
-          "hidden items-center gap-x-3 border-y bg-muted/40 px-4 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase md:grid",
+          "hidden items-center gap-x-3 border-y bg-muted/40 px-4 py-1.5 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase md:grid",
           ROW_GRID,
         )}
       >

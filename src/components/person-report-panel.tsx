@@ -164,7 +164,7 @@ function PersonBody({
               </h2>
               {valueRank ? (
                 <span
-                  className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                  className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold"
                   style={{ backgroundColor: REPORT_COLORS.blueTint, color: REPORT_COLORS.blue }}
                 >
                   #{valueRank.rank} of {valueRank.of} on team
@@ -538,7 +538,7 @@ function MetricCard({
         {rank}
       </p>
       <div className="mt-3 border-t pt-2.5" style={{ borderColor: REPORT_COLORS.border }}>
-        <p className="text-[10px] font-semibold tracking-[0.08em] uppercase" style={{ color: "#5c6b8a" }}>
+        <p className="text-[11px] font-semibold tracking-[0.08em] uppercase" style={{ color: "#5c6b8a" }}>
           How it&apos;s calculated
         </p>
         <p className="mt-1 text-xs leading-snug" style={{ color: REPORT_COLORS.ink }}>
@@ -617,7 +617,7 @@ function TypePill({ label }: { label: string }) {
   for (const char of label) index = (index + char.charCodeAt(0)) % colors.length;
   const color = colors[index] ?? REPORT_COLORS.blue;
   return (
-    <span className="inline-flex max-w-[10rem] truncate rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ color, backgroundColor: `${color}1a` }}>
+    <span className="inline-flex max-w-[10rem] truncate rounded-full px-2 py-0.5 text-xs font-medium" style={{ color, backgroundColor: `${color}1a` }}>
       {label}
     </span>
   );

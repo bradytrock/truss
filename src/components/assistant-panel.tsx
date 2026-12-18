@@ -179,7 +179,7 @@ function CassioMark({ size = "md" }: { size?: "md" | "sm" }) {
     <span
       className={cn(
         "grid shrink-0 place-items-center bg-neutral-950 font-semibold text-white",
-        size === "md" ? "size-10 rounded-[10px] text-base" : "mt-0.5 size-6 rounded-md text-[11px]",
+        size === "md" ? "size-10 rounded-[10px] text-base" : "mt-0.5 size-6 rounded-md text-xs",
       )}
       aria-hidden
     >
@@ -898,7 +898,7 @@ export function AssistantPanel({ className }: { className?: string } = {}) {
               {attachment ? (
                 <div className="mb-2 flex items-center gap-2 rounded-lg border border-[#efece7] px-2 py-1.5">
                   {attachment.dataUrl.startsWith("data:application/pdf") ? (
-                    <span className="flex size-8 items-center justify-center rounded-md bg-[#f3f1ed] text-[10px] font-medium">PDF</span>
+                    <span className="flex size-8 items-center justify-center rounded-md bg-[#f3f1ed] text-[11px] font-medium">PDF</span>
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={attachment.dataUrl} alt="" className="size-8 rounded-md object-cover" />
@@ -1000,7 +1000,7 @@ export function AssistantPanel({ className }: { className?: string } = {}) {
                 </div>
               ) : null}
             </div>
-            <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 px-1 text-[11px] text-[#8d8983]">
+            <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs text-[#8d8983]">
               <span><span className="font-medium text-[#5e5a55]">⌘.</span> open</span>
               <span><span className="font-medium text-[#5e5a55]">Enter</span> send</span>
               <span><span className="font-medium text-[#5e5a55]">Shift+Enter</span> new line</span>
@@ -1065,7 +1065,7 @@ function EmptyState({
         </Link>{" "}
         on your own ZeroSettle number. Client texts stay on the office line.
       </p>
-      <p className="mt-5 text-[11px] font-medium tracking-[0.14em] text-[#8a8680]">START WITH</p>
+      <p className="mt-5 text-xs font-medium tracking-[0.14em] text-[#8a8680]">START WITH</p>
       <div className="mt-2 grid grid-cols-4 gap-2">
         {STARTERS.map((starter) => {
           const Icon = starter.icon;
@@ -1082,7 +1082,7 @@ function EmptyState({
           );
         })}
       </div>
-      <p className="mt-5 text-[11px] font-medium tracking-[0.14em] text-[#8a8680]">SUGGESTED</p>
+      <p className="mt-5 text-xs font-medium tracking-[0.14em] text-[#8a8680]">SUGGESTED</p>
       <div className="mt-2 space-y-2">
         {suggestions.map((suggestion) => (
           <button
@@ -1170,7 +1170,7 @@ function LeadConfirm({
             <p className="text-sm font-semibold">New lead</p>
             <p className="text-xs text-[#8a8680]">Job code {preview.jobCode}</p>
           </div>
-          <span className="rounded-full bg-[#f6e7c3] px-2 py-0.5 text-[11px] font-medium text-[#8a5a16]">Not saved</span>
+          <span className="rounded-full bg-[#f6e7c3] px-2 py-0.5 text-xs font-medium text-[#8a5a16]">Not saved</span>
         </div>
         {editing ? (
           <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1285,7 +1285,7 @@ function ActionConfirm({
     <div className="rounded-2xl border border-[#e7e4de] bg-white p-3.5 dark:border-border dark:bg-background" data-testid="cassio-confirm">
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-semibold">{action.title}</p>
-        <span className="rounded-full bg-[#f6e7c3] px-2 py-0.5 text-[11px] font-medium text-[#8a5a16]">Not saved</span>
+        <span className="rounded-full bg-[#f6e7c3] px-2 py-0.5 text-xs font-medium text-[#8a5a16]">Not saved</span>
       </div>
       {editing ? (
         <div className="mt-3 space-y-2">
@@ -1400,7 +1400,7 @@ function StepIcon({ id }: { id: LeadNextStep["id"] }) {
 function HistoryList({ threads, onOpen }: { threads: SavedThread[]; onOpen: (thread: SavedThread) => void }) {
   return (
     <div>
-      <p className="text-[11px] font-medium tracking-[0.14em] text-[#8a8680]">EARLIER</p>
+      <p className="text-xs font-medium tracking-[0.14em] text-[#8a8680]">EARLIER</p>
       {threads.length === 0 ? (
         <p className="mt-3 text-sm text-[#6f6b66]">Chats from this sitting show up here after you start a new one.</p>
       ) : (

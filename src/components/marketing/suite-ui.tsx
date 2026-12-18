@@ -44,7 +44,7 @@ export function StatCard({
 }) {
   return (
     <SuiteCard className={cn("px-4 py-3.5", dark && "border-[#1c1b1a] bg-[#1c1b1a] text-white")}>
-      <p className={cn("text-[10px] tracking-[0.14em] uppercase", dark ? "text-white/55" : "text-[#8a8680]")}>{label}</p>
+      <p className={cn("text-[11px] tracking-[0.14em] uppercase", dark ? "text-white/55" : "text-[#8a8680]")}>{label}</p>
       <p className="font-heading mt-1 text-[1.85rem] leading-none font-medium tracking-tight">{value}</p>
       {hint ? <p className={cn("mt-2 text-xs", dark ? "text-emerald-300" : "text-[#6f6a64]")}>{hint}</p> : null}
     </SuiteCard>
@@ -90,7 +90,7 @@ export function ToneBadge({
     stone: "bg-[#eceae6] text-[#3f3c38]",
   };
   return (
-    <span className={cn("inline-flex rounded-sm px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.12em] uppercase", styles[tone])}>
+    <span className={cn("inline-flex rounded-sm px-1.5 py-0.5 text-[11px] font-semibold tracking-[0.12em] uppercase", styles[tone])}>
       {children}
     </span>
   );

@@ -1450,7 +1450,7 @@ export function ShareLinkDialog({
               />
               {phase === "compose" && contractorSigned && signedName ? (
                 <div className="mt-2 flex items-center justify-between gap-3">
-                  <p className="min-w-0 truncate text-[11px] text-muted-foreground">
+                  <p className="min-w-0 truncate text-xs text-muted-foreground">
                     Signed by {signedName}
                     {signedTitle ? ` · ${signedTitle}` : ""}
                     {signedWhen ? ` · ${formatDate(signedWhen)}` : ""}
@@ -1495,7 +1495,7 @@ export function ShareLinkDialog({
                       {signedName}
                       {signedWhen ? ` · ${formatDate(signedWhen)}` : ""}
                     </span>
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
                       Done
                     </span>
                   </div>
@@ -1586,7 +1586,7 @@ export function ShareLinkDialog({
               <div className="px-5 pt-5">
                 <div className="flex items-baseline justify-between gap-3">
                   <h2 className="text-sm font-semibold">{peopleLabel}</h2>
-                  <p className="text-right text-[11px] text-muted-foreground">{peopleHint}</p>
+                  <p className="text-right text-xs text-muted-foreground">{peopleHint}</p>
                 </div>
                 <ul className="mt-3 space-y-4">
                   {roster.map((person) => {
@@ -1597,7 +1597,7 @@ export function ShareLinkDialog({
                     return (
                       <li key={person.id}>
                         <div className="flex items-center gap-3">
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-[11px] font-semibold text-background">
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background">
                             {initials(person.name) || "•"}
                           </span>
                           <div className="min-w-0 flex-1">
@@ -1754,7 +1754,7 @@ export function ShareLinkDialog({
                       <PreviewMessage text={emailPreview} url={previewUrl} className="mt-2 line-clamp-6 text-muted-foreground" />
                     </div>
                   )}
-                  <p className="mt-3 text-[11px] text-muted-foreground">{previewNote}</p>
+                  <p className="mt-3 text-xs text-muted-foreground">{previewNote}</p>
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-3 px-0.5">
                   {messageMode === "text" ? (
@@ -2127,11 +2127,11 @@ function StatusPill({ status }: { status: SentStatus }) {
   if (status === "skipped") return null;
   if (status === "sent") {
     return (
-      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">Sent</span>
+      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">Sent</span>
     );
   }
   return (
-    <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
+    <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
       Not sent
     </span>
   );
@@ -2189,7 +2189,7 @@ function ChannelField({
         onCheckedChange={(next) => onCheckedChange(Boolean(next))}
       />
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] leading-none font-semibold">{label}</p>
+        <p className="text-xs leading-none font-semibold">{label}</p>
         {editing ? (
           kind === "tel" ? (
             <PhoneInput

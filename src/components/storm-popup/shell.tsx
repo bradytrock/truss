@@ -79,7 +79,7 @@ export function StormPopupShell({
           <div className="flex items-center gap-2 px-3 py-2 text-xs font-semibold" style={tint}>
             {band.icon ? <span className="flex size-4 shrink-0 items-center justify-center">{band.icon}</span> : null}
             <span className="min-w-0 flex-1 truncate">{band.label}</span>
-            {band.trailing ? <span className="shrink-0 font-mono text-[11px] font-medium opacity-90">{band.trailing}</span> : null}
+            {band.trailing ? <span className="shrink-0 font-mono text-xs font-medium opacity-90">{band.trailing}</span> : null}
           </div>
         ) : null}
         <div className="relative px-4 pt-3 pb-3" style={headerStyle}>
@@ -96,7 +96,7 @@ export function StormPopupShell({
         </div>
         {children ? <div className="px-4 pb-3">{children}</div> : null}
         {actions ? <div className="space-y-2 px-4 pb-3">{actions}</div> : null}
-        {footer ? <div className="flex items-center justify-between gap-3 border-t border-white/10 px-4 py-2 font-mono text-[11px] text-white/55">{footer}</div> : null}
+        {footer ? <div className="flex items-center justify-between gap-3 border-t border-white/10 px-4 py-2 font-mono text-xs text-white/55">{footer}</div> : null}
       </div>
     </div>
   );
@@ -106,7 +106,7 @@ export function StormPopupShell({
 export function PopupSection({ title, children, first = false }: { title: string; children: ReactNode; first?: boolean }) {
   return (
     <section className={first ? "" : "mt-3 border-t border-white/10 pt-3"}>
-      <p className="text-[10px] font-semibold tracking-wide text-white/50 uppercase">{title}</p>
+      <p className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">{title}</p>
       <div className="mt-1.5 space-y-1">{children}</div>
     </section>
   );
@@ -128,7 +128,7 @@ export function PopupStats({ items, columns = 3 }: { items: Array<{ label: strin
     <dl className={`grid gap-x-3 gap-y-2.5 ${columns === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
       {items.map((item) => (
         <div key={item.label} className="min-w-0">
-          <dt className="text-[10px] tracking-wide text-white/50 uppercase">{item.label}</dt>
+          <dt className="text-[11px] tracking-wide text-white/50 uppercase">{item.label}</dt>
           <dd className="mt-0.5 truncate font-mono text-[13px] font-semibold" title={typeof item.value === "string" ? item.value : undefined}>{item.value}</dd>
         </div>
       ))}

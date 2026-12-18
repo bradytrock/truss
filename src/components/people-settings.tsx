@@ -742,7 +742,7 @@ function SeatAvatar({ member }: { member: StaffMember }) {
   return (
     <Avatar className="size-9">
       {photo ? <AvatarImage src={photo} alt="" /> : null}
-      <AvatarFallback className={cn("text-[11px] font-medium", avatarTone(member.name))}>
+      <AvatarFallback className={cn("text-xs font-medium", avatarTone(member.name))}>
         {initials(member.name) || "?"}
       </AvatarFallback>
     </Avatar>
@@ -803,7 +803,7 @@ function StatusBadge({ member, you }: { member: StaffMember; you?: boolean }) {
         />
         {label}
       </span>
-      {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
+      {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
     </div>
   );
 }

@@ -143,7 +143,7 @@ export default function MarketingDripsPage() {
             >
               <span className="flex items-center justify-between gap-2">
                 <span className="font-medium">{item.name}</span>
-                <span className={`text-[10px] tracking-wide uppercase ${item.active ? "text-emerald-700" : "text-[#8a8680]"}`}>
+                <span className={`text-[11px] tracking-wide uppercase ${item.active ? "text-emerald-700" : "text-[#8a8680]"}`}>
                   {item.active ? "On" : "Off"}
                 </span>
               </span>
@@ -178,7 +178,7 @@ export default function MarketingDripsPage() {
                 const subject = applyMarketingMerge(step.subject, merge);
                 return (
                   <div key={step.id || `${selected.id}-${step.stepOrder}`} className="rounded-lg border border-[#eceae6] p-3">
-                    <p className="text-[10px] tracking-[0.14em] text-[#8a8680] uppercase">
+                    <p className="text-[11px] tracking-[0.14em] text-[#8a8680] uppercase">
                       Step {step.stepOrder + 1} · {step.channel} · wait {step.delayDays}d
                     </p>
                     {subject ? <p className="mt-2 text-sm font-medium">{subject}</p> : null}

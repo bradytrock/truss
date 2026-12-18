@@ -94,7 +94,7 @@ export function WarningPopup({
         ) : (
           <p className="text-[13px] text-white/60">No job inside this polygon</p>
         )}
-        {jobsInside.length > 4 ? <p className="text-[11px] text-white/45">{jobsInside.length - 4} more inside</p> : null}
+        {jobsInside.length > 4 ? <p className="text-xs text-white/45">{jobsInside.length - 4} more inside</p> : null}
       </PopupSection>
       {reading ? (
         <div className="mt-3 max-h-56 overflow-y-auto rounded-lg bg-black/40 px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap text-white/85">

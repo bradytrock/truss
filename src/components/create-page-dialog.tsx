@@ -72,7 +72,7 @@ export function CreatePageDialog({
                   >
                     <LayoutGlyph layout={layout} selected={selected} />
                     <span className="mt-1.5 block text-xs font-medium">{PHOTO_PAGE_LAYOUT_LABELS[layout]}</span>
-                    <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
+                    <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
                       {LAYOUT_HINTS[layout]}
                     </span>
                   </button>

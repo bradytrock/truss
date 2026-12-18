@@ -475,7 +475,7 @@ function JobColumn({
       </div>
       <div className="flex flex-col gap-2">
         {count === 0 && isOver ? (
-          <p className="py-6 text-center text-[11px] text-muted-foreground">Drop here</p>
+          <p className="py-6 text-center text-xs text-muted-foreground">Drop here</p>
         ) : null}
         {children}
       </div>
@@ -627,7 +627,7 @@ function JobCard({
               {formatCurrency(value)}
             </p>
           ) : (
-            <span className="shrink-0 rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium leading-tight text-neutral-500">
+            <span className="shrink-0 rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs font-medium leading-tight text-neutral-500">
               No estimate
             </span>
           )}
@@ -642,7 +642,7 @@ function JobCard({
         ) : null}
         <div className="mt-2 flex items-center gap-1">
           {mark ? (
-            <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[8px] font-semibold tracking-wide text-white">
+            <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[10px] font-semibold tracking-wide text-white">
               {mark}
             </span>
           ) : null}
@@ -653,18 +653,18 @@ function JobCard({
             />
           ) : null}
           {source ? (
-            <span className="min-w-0 truncate text-[11px] text-muted-foreground" title={source}>
+            <span className="min-w-0 truncate text-xs text-muted-foreground" title={source}>
               {source}
             </span>
           ) : null}
           {market === "commercial" ? (
-            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
               Commercial
             </span>
           ) : null}
           <span
             className={cn(
-              "ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-medium whitespace-nowrap",
+              "ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-xs leading-tight font-medium whitespace-nowrap",
               cueTone[cue.tone],
             )}
           >
@@ -694,11 +694,11 @@ function JobCard({
             Restore
           </Button>
           {job.deletedReason ? (
-            <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{job.deletedReason}</p>
+            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{job.deletedReason}</p>
           ) : null}
         </div>
       ) : deleted && job.deletedReason ? (
-        <p className="px-3 pb-2.5 line-clamp-2 text-[11px] text-muted-foreground">{job.deletedReason}</p>
+        <p className="px-3 pb-2.5 line-clamp-2 text-xs text-muted-foreground">{job.deletedReason}</p>
       ) : null}
     </article>
   );

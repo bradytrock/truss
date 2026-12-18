@@ -194,7 +194,7 @@ function DeskRow({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <span
           className={cn(
-            "w-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.08em]",
+            "w-fit shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold tracking-[0.08em]",
             BADGE_CLASS[row.badge],
           )}
         >
@@ -320,7 +320,7 @@ export function AttentionTableBody({ desk, limit }: { desk: HomeDeskModel; limit
     <>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[40rem] text-left text-[13px]">
-          <thead className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+          <thead className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
             <tr>
               <th className="px-5 py-2 font-semibold">Job</th>
               <th className="px-2 py-2 font-semibold">Stage</th>
@@ -376,7 +376,7 @@ export function TodayBody({ desk }: { desk: HomeDeskModel }) {
     <>
       {desk.earlier.length > 0 ? (
         <div className="px-5 pt-1">
-          <p className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Earlier</p>
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Earlier</p>
           <ul className="mt-2 space-y-3">
             {desk.earlier.map((event) => (
               <EventLine key={event.id} event={event} />
@@ -402,7 +402,7 @@ export function TodayBody({ desk }: { desk: HomeDeskModel }) {
       ) : null}
       {desk.tomorrow.length > 0 ? (
         <div className="px-5 pt-4 pb-5">
-          <p className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">{desk.tomorrowLabel}</p>
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">{desk.tomorrowLabel}</p>
           <ul className="mt-2 space-y-3">
             {desk.tomorrow.map((item) => (
               <li key={item.id} className="grid grid-cols-[3.2rem_minmax(0,1fr)] gap-2">

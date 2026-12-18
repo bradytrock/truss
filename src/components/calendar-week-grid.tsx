@@ -510,7 +510,7 @@ export function CalendarWeekGrid({
               {HOURS.map((hour) => (
                 <div
                   key={hour}
-                  className="absolute right-2 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground"
+                  className="absolute right-2 -translate-y-1/2 text-xs tabular-nums text-muted-foreground"
                   style={{ top: ((hour * 60 - DAY_START_MIN) / 60) * HOUR_HEIGHT }}
                 >
                   {formatHourLabel(hour)}
@@ -567,7 +567,7 @@ export function CalendarWeekGrid({
                   <div
                     key={event.id}
                     data-event
-                    className="absolute z-[1] overflow-hidden rounded-md border border-dashed border-sky-400/50 bg-sky-500/10 px-1.5 py-1 text-[11px] text-sky-950 dark:text-sky-50"
+                    className="absolute z-[1] overflow-hidden rounded-md border border-dashed border-sky-400/50 bg-sky-500/10 px-1.5 py-1 text-xs text-sky-950 dark:text-sky-50"
                     style={{
                       top: event.top,
                       height: event.height,
@@ -604,7 +604,7 @@ export function CalendarWeekGrid({
                       type="button"
                       data-event
                       className={cn(
-                        "absolute z-[2] select-none overflow-hidden rounded-md border px-1.5 py-1 text-left text-[11px] text-white shadow-sm transition",
+                        "absolute z-[2] select-none overflow-hidden rounded-md border px-1.5 py-1 text-left text-xs text-white shadow-sm transition",
                         selectedCrmId === event.id && "ring-2 ring-foreground/40 ring-offset-1",
                         (moving || resizing) && "opacity-90 shadow-lg",
                       )}

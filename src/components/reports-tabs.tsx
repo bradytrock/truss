@@ -177,7 +177,7 @@ function ChartPanel({
         palette={palette}
         highlightKey={currentKey}
       />
-      <p className="mt-3 text-[11px]" style={{ color: REPORT_COLORS.muted }}>
+      <p className="mt-3 text-xs" style={{ color: REPORT_COLORS.muted }}>
         Lighter bar = current month to date. Hover a bar for exact value.
       </p>
     </ReportCard>

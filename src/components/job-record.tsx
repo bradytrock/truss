@@ -22,6 +22,7 @@ import {
   Phone,
   Plus,
   RotateCcw,
+  Send,
   Trash2,
   User,
   XIcon,
@@ -98,7 +99,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TradesMenu } from "@/components/trades-field";
 import { EstimateStatusBadge, InvoiceStatusBadge } from "@/components/status-badge";
 import { useCrm } from "@/lib/crm-store";
-import { formatCurrencyFull, formatDate, formatInboxTime, formatPhone } from "@/lib/format";
+import { formatCurrencyFull, formatDate, formatInboxTime, formatPhone, localYmd } from "@/lib/format";
 import { telHref } from "@/lib/card";
 import { sortPhotos } from "@/lib/photos-feed";
 import { mailHref } from "@/lib/job-emails";
@@ -369,11 +370,11 @@ function SummaryCard({
   );
   const body = (
     <>
-      <p className="text-[10px] leading-tight font-semibold tracking-[0.14em] text-muted-foreground uppercase">{eyebrow}</p>
+      <p className="text-[11px] leading-tight font-semibold tracking-[0.14em] text-muted-foreground uppercase">{eyebrow}</p>
       <p className="mt-2 text-sm leading-snug font-semibold @min-[52rem]/job-overview:text-base">{title}</p>
       <div className="mt-1 line-clamp-3 text-sm leading-snug text-muted-foreground">{detail}</div>
       <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-        <span className={cn("inline-flex max-w-[78%] truncate rounded-full px-2 py-0.5 text-[11px] font-medium", SUMMARY_TONE[tone])}>
+        <span className={cn("inline-flex max-w-[78%] truncate rounded-full px-2 py-0.5 text-xs font-medium", SUMMARY_TONE[tone])}>
           {chip}
         </span>
         {interactive ? <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /> : null}
@@ -622,6 +623,7 @@ export function JobRecord({
   const lienLabel = lienFile ? lienUrgencyLabel(lienFile, lienToday) : null;
   const lienTone = lienFile ? lienUrgency(lienFile, lienToday) : "none";
   const lienOpen = Boolean(lienFile && lienIsOpen(lienFile.status));
+  const claim = (crm.jobInsurance ?? []).find((item) => item.jobId === job.id);
   // The tab and overview card only appear once a request has been started from New.
   const payAtCloseStarted = showPayAtClose && payAtClose != null;
   const allowEstimates = canCreateEstimates(seatRole);
@@ -632,7 +634,12 @@ export function JobRecord({
   const managePhotos = canManageJobPhotos(seatRole);
   const closeout = (crm.commissionCloseouts ?? []).find((item) => item.jobId === job.id) ?? null;
   const showCloseout = showFinancials && closeout != null;
-  const requestedTab = parseJobTab(searchParams.get("tab"));
+  // Dropbox lives inside Files now; old ?tab=dropbox links (and the Dropbox OAuth return) land there.
+  const rawTab = parseJobTab(searchParams.get("tab"));
+  const requestedTab = rawTab === "dropbox" ? "files" : rawTab;
+  // Insurance and Liens only take a tab once the job has one (or someone opens it from New).
+  const showInsuranceTab = showInsurance && (claim != null || requestedTab === "insurance");
+  const showLiensTab = showLiens && (lienFile != null || requestedTab === "liens");
   const tab =
     (requestedTab === "financials" && !showFinancials) ||
     (requestedTab === "paper" && !showPaper) ||
@@ -759,7 +766,6 @@ export function JobRecord({
       ? opportunity?.referralName?.trim() ||
         (opportunity?.referralContactId ? (crm.getContact(opportunity.referralContactId)?.name ?? "") : "")
       : "";
-  const claim = (crm.jobInsurance ?? []).find((item) => item.jobId === job.id);
   const payAtCloseHighFlags = (payAtClose?.report?.flags ?? []).filter((flag) => flag.severity === "high").length;
   const claimMath = claim ? claimTotals(claim) : null;
   const client = crm.getClient(job.clientId);
@@ -1076,6 +1082,16 @@ export function JobRecord({
     }
   }
 
+  // One obvious next move for the stage the job is in; everything else stays in New.
+  const nextStep: { label: string; icon: typeof FileText; run: () => void } | null =
+    deleted
+      ? null
+      : pipelineColumn === "lead" && allowEstimates && estimates.length === 0
+        ? { label: "Write estimate", icon: FileText, run: () => openNew("estimate") }
+        : pipelineColumn === "complete" && canSendCloseout && !closeout
+          ? { label: "Send for closeout", icon: Send, run: () => openCloseoutForm() }
+          : null;
+
   function openCloseoutForm() {
     if (!expanded) onToggleExpand?.();
     setCloseoutFormOpen(true);
@@ -1120,6 +1136,8 @@ export function JobRecord({
       payAtCloseStarted={Boolean(payAtClose)}
       onPayAtClose={() => openNew("pay-at-close")}
       onRequestPermit={() => setPermitRequestOpen(true)}
+      onInsurance={showInsurance && !claim && !deleted ? () => setJobTab("insurance") : undefined}
+      onLien={showLiens && !lienFile && !deleted ? () => setJobTab("liens") : undefined}
       onCloseout={canSendCloseout ? openCloseoutForm : undefined}
       closeoutReturned={closeout?.status === "returned"}
     />
@@ -1311,6 +1329,12 @@ export function JobRecord({
               <Mail data-icon="inline-start" />
               Mail
             </Button>
+            {nextStep ? (
+              <Button type="button" size="sm" className="rounded-lg" onClick={nextStep.run}>
+                <nextStep.icon data-icon="inline-start" />
+                {nextStep.label}
+              </Button>
+            ) : null}
             {newMenu}
           </div>
         </div>
@@ -1340,16 +1364,13 @@ export function JobRecord({
               Files
               <span className="text-primary tabular-nums">{filesTabCount}</span>
             </TabsTrigger>
-            <TabsTrigger value="dropbox" className="flex-none px-0 after:bg-primary">
-              Dropbox
-            </TabsTrigger>
             {showPaper ? (
               <TabsTrigger value="paper" className="flex-none px-0 after:bg-primary">
                 Paper
                 <span className="text-primary tabular-nums">{estimates.length + invoices.length}</span>
               </TabsTrigger>
             ) : null}
-            {showInsurance ? (
+            {showInsuranceTab ? (
               <TabsTrigger value="insurance" className="flex-none px-0 after:bg-primary">
                 Insurance
                 {claimMath?.openCount ? (
@@ -1357,7 +1378,7 @@ export function JobRecord({
                 ) : null}
               </TabsTrigger>
             ) : null}
-            {showLiens ? (
+            {showLiensTab ? (
               <TabsTrigger value="liens" className="flex-none px-0 after:bg-primary">
                 Liens
                 {lienOpen ? (
@@ -1477,11 +1498,11 @@ export function JobRecord({
           <div
             className={cn(
               "grid gap-6 px-4 py-5 sm:px-5 lg:items-start",
-              tab !== "paper" && tab !== "files" && tab !== "dropbox" && tab !== "liens" && tab !== "calendar" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
+              tab !== "paper" && tab !== "files" && tab !== "liens" && tab !== "calendar" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
             )}
           >
-            {/* Paper, Files, Dropbox, Liens, and Calendar are full-width views; the job sidebar stays on every other tab. */}
-            {tab === "paper" || tab === "files" || tab === "dropbox" || tab === "liens" || tab === "calendar" ? null : (
+            {/* Paper, Files, Liens, and Calendar are full-width views. Dropbox is folded into Files. */}
+            {tab === "paper" || tab === "files" || tab === "liens" || tab === "calendar" ? null : (
             <aside className="min-w-0 space-y-4">
               <section>
                 <p className="mb-2 text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
@@ -1579,7 +1600,7 @@ export function JobRecord({
                   </div>
                 )}
                 {shownPhoto && job.primaryPhotoId === shownPhoto.id ? (
-                  <span className="absolute top-2 left-2 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase">
+                  <span className="absolute top-2 left-2 rounded-md bg-black/75 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white uppercase">
                     Primary
                   </span>
                 ) : null}
@@ -2218,7 +2239,7 @@ export function JobRecord({
                           <span className="truncate text-sm font-medium">
                             {message.subject.trim() || "(no subject)"}
                           </span>
-                          <span className="shrink-0 text-[10px] text-muted-foreground">
+                          <span className="shrink-0 text-xs text-muted-foreground">
                             {formatInboxTime(message.receivedAt)}
                           </span>
                         </span>
@@ -2268,10 +2289,6 @@ export function JobRecord({
           />
         </TabsContent>
 
-        <TabsContent value="dropbox" className="mt-0">
-          <JobDropboxPanel key={job.id} jobId={job.id} disabled={deleted} />
-        </TabsContent>
-
         <TabsContent value="files" className="mt-0">
           <JobFilesTab
             job={job}
@@ -2295,6 +2312,9 @@ export function JobRecord({
             showBills={showFinancials}
             onOpenExpense={(id) => router.push(jobDocumentHref(job.id, "expense", id), { scroll: false })}
           />
+          <section aria-label="Dropbox" className="mt-8 border-t pt-6">
+            <JobDropboxPanel key={job.id} jobId={job.id} disabled={deleted} />
+          </section>
         </TabsContent>
 
         {showInsurance ? (

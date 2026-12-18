@@ -29,6 +29,7 @@ import {
   type PhotoChecklistTemplate,
 } from "@/lib/photo-checklist";
 import { TRADE_LABELS, TRADES, type Trade } from "@/lib/types";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type DraftItem = {
   key: string;
@@ -183,7 +184,7 @@ export function PhotoChecklistSettings() {
       setDrafts((current) => current.filter((item) => item.key !== draft.key));
       return;
     }
-    if (!window.confirm(`Delete “${draft.name.trim() || "this checklist"}”? Jobs that already use it keep the shots they have.`)) {
+    if (!(await confirmDialog(`Delete “${draft.name.trim() || "this checklist"}”? Jobs that already use it keep the shots they have.`))) {
       return;
     }
     setBusyKey(draft.key);
