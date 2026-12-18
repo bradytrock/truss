@@ -145,6 +145,7 @@ import {
   type LeadSource,
   type PageTemplateId,
   type PhotoPageLayout,
+  type ScheduleEvent,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { PhotoReportBuilder } from "@/components/photo-report-builder";
@@ -173,13 +174,16 @@ import { useStartMaterialOrder } from "@/lib/start-material-order";
 import { materialOrderLinesFor, materialOrderTotal } from "@/lib/material-orders";
 import { archivedPaper, livePaper } from "@/lib/paper-archive";
 import { MaterialOrderFromTemplateDialog } from "@/components/material-order-from-template-dialog";
+import { JobCalendarPanel } from "@/components/job-calendar";
+import { JobEventDialog } from "@/components/job-event-dialog";
+import { eventsOnJob, splitJobEvents } from "@/lib/job-event";
 import { JobNewMenu } from "@/components/job-new-menu";
 import { PayAtCloseInterviewDialog } from "@/components/pay-at-close-interview";
 import { JobRelatedContacts } from "@/components/job-related-contacts";
 import { JobTagField } from "@/components/job-tag-field";
 import { jobTagSuggestions } from "@/lib/job-tags";
 
-const JOB_TABS = ["overview", "photos", "files", "dropbox", "insurance", "liens", "pay-at-close", "financials", "closeout", "paper"] as const;
+const JOB_TABS = ["overview", "calendar", "photos", "files", "dropbox", "insurance", "liens", "pay-at-close", "financials", "closeout", "paper"] as const;
 type JobTab = (typeof JOB_TABS)[number];
 
 function parseJobTab(raw: string | null): JobTab {
@@ -662,6 +666,10 @@ export function JobRecord({
   const [codeDraft, setCodeDraft] = useState(job.code);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [permitRequestOpen, setPermitRequestOpen] = useState(false);
+  const [eventOpen, setEventOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<ScheduleEvent | null>(null);
+  const [eventDay, setEventDay] = useState<string | undefined>(undefined);
+  const [calendarFocus, setCalendarFocus] = useState<{ day: string; nonce: number } | null>(null);
   const [closeoutFormOpen, setCloseoutFormOpen] = useState(false);
 
   const canTrash = canDeleteJobs(crm.viewer) && !crm.impersonatedStaff;
@@ -736,6 +744,12 @@ export function JobRecord({
     }
     setJobTab("overview");
     window.setTimeout(() => setActivityFocus((value) => value + 1), 50);
+  }
+
+  function openJobEvent(day?: string, existing?: ScheduleEvent | null) {
+    setEditingEvent(existing ?? null);
+    setEventDay(existing ? undefined : day);
+    setEventOpen(true);
   }
 
   const opportunity = job.opportunityId ? crm.getOpportunity(job.opportunityId) : undefined;
@@ -1083,6 +1097,9 @@ export function JobRecord({
     );
   }
 
+  const jobEvents = eventsOnJob(crm.events ?? [], job.id);
+  const upcomingJobEvents = splitJobEvents(jobEvents).upcoming;
+
   const newMenu = !deleted ? (
     <JobNewMenu
       pending={estimatePending || materialPending || changePending}
@@ -1098,6 +1115,7 @@ export function JobRecord({
       onMaterialTemplate={() => setMaterialTemplateOpen(true)}
       onInteraction={() => openNew("interaction")}
       onExpense={() => openNew("expense")}
+      onEvent={() => openJobEvent()}
       showPayAtClose={showPayAtClose && allowPayAtCloseRequest}
       payAtCloseStarted={Boolean(payAtClose)}
       onPayAtClose={() => openNew("pay-at-close")}
@@ -1308,6 +1326,12 @@ export function JobRecord({
         <div className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b px-4 sm:px-5">
           <TabsList variant="line" className="h-auto justify-start gap-4 overflow-visible rounded-none bg-transparent px-0 pt-3 pb-0">
             <TabsTrigger value="overview" className="flex-none px-0 after:bg-primary">Overview</TabsTrigger>
+            <TabsTrigger value="calendar" className="flex-none px-0 after:bg-primary">
+              Calendar
+              {upcomingJobEvents.length ? (
+                <span className="text-primary tabular-nums">{upcomingJobEvents.length}</span>
+              ) : null}
+            </TabsTrigger>
             <TabsTrigger value="photos" className="flex-none px-0 after:bg-primary">
               Photos
               <span className="text-primary tabular-nums">{photos.length}</span>
@@ -1453,11 +1477,11 @@ export function JobRecord({
           <div
             className={cn(
               "grid gap-6 px-4 py-5 sm:px-5 lg:items-start",
-              tab !== "paper" && tab !== "files" && tab !== "dropbox" && tab !== "liens" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
+              tab !== "paper" && tab !== "files" && tab !== "dropbox" && tab !== "liens" && tab !== "calendar" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
             )}
           >
-            {/* Paper, Files, Dropbox, and Liens are full-width views; the job sidebar stays on every other tab. */}
-            {tab === "paper" || tab === "files" || tab === "dropbox" || tab === "liens" ? null : (
+            {/* Paper, Files, Dropbox, Liens, and Calendar are full-width views; the job sidebar stays on every other tab. */}
+            {tab === "paper" || tab === "files" || tab === "dropbox" || tab === "liens" || tab === "calendar" ? null : (
             <aside className="min-w-0 space-y-4">
               <section>
                 <p className="mb-2 text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
@@ -2218,6 +2242,17 @@ export function JobRecord({
           </section>
         </TabsContent>
 
+        <TabsContent value="calendar" className="mt-0">
+          <JobCalendarPanel
+            events={jobEvents}
+            viewerName={crm.user.name}
+            canCreate={!deleted}
+            focus={calendarFocus}
+            onCreate={(day) => openJobEvent(day)}
+            onOpen={(event) => openJobEvent(undefined, event)}
+          />
+        </TabsContent>
+
         <TabsContent value="photos" className="mt-0">
           <JobCompanyCamPanel
             jobId={job.id}
@@ -2429,6 +2464,23 @@ export function JobRecord({
         jobId={job.id}
         open={materialTemplateOpen}
         onOpenChange={setMaterialTemplateOpen}
+      />
+      <JobEventDialog
+        open={eventOpen}
+        onOpenChange={(open) => {
+          setEventOpen(open);
+          if (!open) {
+            setEditingEvent(null);
+            setEventDay(undefined);
+          }
+        }}
+        job={job}
+        event={editingEvent}
+        defaultDay={eventDay}
+        onSaved={(saved) => {
+          setCalendarFocus({ day: localYmd(new Date(saved.startsAt)), nonce: Date.now() });
+          setJobTab("calendar");
+        }}
       />
       <StartEstimateDialogHost flow={startEstimateFlow} />
       {openReport ? (
