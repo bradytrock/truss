@@ -864,6 +864,7 @@ export interface InvoiceLine {
   description: string;
   quantity: number;
   unit: string;
+  /** Homeowner price. Negative is a credit. */
   unitCost: number;
   sortOrder: number;
 }

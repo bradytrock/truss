@@ -19,7 +19,12 @@ export function invoiceTotal(invoiceId: string, lines: InvoiceLine[]) {
 }
 
 export function invoiceBalance(invoiceId: string, lines: InvoiceLine[], payments: Payment[]) {
-  return Math.max(0, invoiceTotal(invoiceId, lines) - paidOnInvoice(invoiceId, payments));
+  const total = invoiceTotal(invoiceId, lines);
+  const due = total - paidOnInvoice(invoiceId, payments);
+  // A credit invoice (negative total) keeps the negative balance. An ordinary
+  // invoice does not show a credit just because it was overpaid.
+  if (total < 0) return due;
+  return Math.max(0, due);
 }
 
 export function derivedInvoiceStatus(
