@@ -75,6 +75,7 @@ export const REPORT_SCOPE_LABELS: Record<AccessScope, string> = {
 
 export const REPORT_QUALIFIED_STAGES: ReadonlySet<PipelineStage> = new Set([
   "estimating",
+  "inspection",
   "bid_submitted",
   "interview",
   "supplementing",
@@ -172,7 +173,7 @@ export type PerformanceReport = {
     daysToLoss: number;
     incoming: number;
     unqualified: number;
-    /** Leads that moved past Lead in this range. */
+    /** Leads that moved past Lead in this range, including Inspection. */
     qualified: number;
     /** Leads opened in this range that went on to sign. Drives close rates. */
     wonLeads: number;

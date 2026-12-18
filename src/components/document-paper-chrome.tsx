@@ -169,7 +169,7 @@ export function PaperPartyCards({
 function paperTableColumns(hidePrices?: boolean) {
   return hidePrices
     ? "@lg:grid-cols-[minmax(0,1fr)_3rem_3.5rem]"
-    : "@lg:grid-cols-[minmax(0,1fr)_3rem_3.5rem_5.5rem_5.5rem]";
+    : "@lg:grid-cols-[minmax(0,1fr)_3.75rem_3.5rem_7.25rem_7.25rem]";
 }
 
 export function PaperTableHead({ hidePrices }: { hidePrices?: boolean }) {

@@ -11,7 +11,7 @@ import type { WeatherAlert } from "@/lib/weather/types";
 import type { Job, Opportunity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const STAGE_FILTERS: WorkColumn[] = ["lead", "proposal_sent", "in_progress", "supplementing", "punch", "complete"];
+const STAGE_FILTERS: WorkColumn[] = ["lead", "inspection", "proposal_sent", "in_progress", "supplementing", "punch", "complete"];
 
 export type CommandStormRow = {
   id: string;

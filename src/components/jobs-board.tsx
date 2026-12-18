@@ -100,6 +100,7 @@ const cueTone: Record<BoardCueTone, string> = {
 
 const COLUMN_ACCENT: Record<WorkColumn, { dot: string; bar: string }> = {
   lead: { dot: "bg-[#5c6b7a]", bar: "bg-[#2c2c2c]" },
+  inspection: { dot: "bg-[#0891b2]", bar: "bg-[#0891b2]" },
   proposal_sent: { dot: "bg-[#7c5cbf]", bar: "bg-[#7c5cbf]" },
   in_progress: { dot: "bg-[#e07a2f]", bar: "bg-[#e07a2f]" },
   supplementing: { dot: "bg-[#3b82c4]", bar: "bg-[#3b82c4]" },

@@ -31,7 +31,10 @@ import {
 import { EstimateStatusBadge } from "@/components/status-badge";
 import { initials, formatCurrencyFull } from "@/lib/format";
 import { amountForEstimate, lineIncluded, linesForEstimate } from "@/lib/estimate-totals";
+import { estimateReadyToInvoice } from "@/lib/estimate-signers";
 import { estimatesForInvoiceStart } from "@/lib/invoice-start";
+import { jobForLead } from "@/lib/job-record";
+import { withCoOwnerSigner } from "@/lib/parties";
 import { workMarket } from "@/lib/market";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -83,6 +86,7 @@ export function CreateInvoiceDialog({
     estimates,
     estimateLines,
     invoices,
+    contacts,
     addInvoice,
     convertEstimateToInvoice,
     customerName,
@@ -127,18 +131,34 @@ export function CreateInvoiceDialog({
     },
     [customerName, jobs],
   );
+  const invoiceEstimates = useMemo(
+    () =>
+      estimates.filter((estimate) => {
+        const relatedJob =
+          jobs.find((item) => item.id === estimate.jobId) ?? jobForLead(jobs, estimate.opportunityId);
+        return estimateReadyToInvoice(withCoOwnerSigner(estimate, relatedJob, contacts));
+      }),
+    [contacts, estimates, jobs],
+  );
   const scopedEstimates = useMemo(
-    () => estimatesForInvoiceStart(estimates, { jobId: defaultJobId, haystack: estimateHaystack }),
-    [defaultJobId, estimateHaystack, estimates],
+    () => estimatesForInvoiceStart(invoiceEstimates, { jobId: defaultJobId, haystack: estimateHaystack }),
+    [defaultJobId, estimateHaystack, invoiceEstimates],
   );
   const visibleEstimates = useMemo(
     () =>
-      estimatesForInvoiceStart(estimates, {
+      estimatesForInvoiceStart(invoiceEstimates, {
         jobId: defaultJobId,
         query: estimateQuery,
         haystack: estimateHaystack,
       }),
-    [defaultJobId, estimateHaystack, estimateQuery, estimates],
+    [defaultJobId, estimateHaystack, estimateQuery, invoiceEstimates],
+  );
+  const jobHasEstimates = useMemo(
+    () =>
+      estimates.some(
+        (estimate) => !estimate.archivedAt && (!defaultJobId || estimate.jobId === defaultJobId),
+      ),
+    [defaultJobId, estimates],
   );
   const invoicedEstimateIds = useMemo(() => {
     const ids = new Set<string>();
@@ -276,7 +296,11 @@ export function CreateInvoiceDialog({
             </DialogHeader>
             {scopedEstimates.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                {lockedToJob ? "This job has no estimates yet." : "No estimates in the book yet."}
+                {jobHasEstimates
+                  ? "Convert to invoice after both homeowners have signed, or after a signed contract is on file."
+                  : lockedToJob
+                    ? "This job has no estimates yet."
+                    : "No estimates in the book yet."}
               </p>
             ) : (
               <div className="grid gap-2">

@@ -4,6 +4,7 @@ import {
   membersInNotificationGroup,
   normalizeNotificationGroups,
   notificationGroupEligible,
+  permitGroupAssignees,
   permitSubmissionRecipients,
   type NotificationGroupMember,
 } from "./notification-groups.ts";
@@ -34,9 +35,10 @@ const locked = person({
   locked: true,
   notificationGroups: ["closeouts", "permits"],
 });
-const noEmail = person({ id: "quiet", name: "No Mail", role: "director", email: "", notificationGroups: ["closeouts"] });
+const noEmail = person({ id: "quiet", name: "No Mail", role: "director", email: "", notificationGroups: ["permits"] });
+const sneaky = person({ id: "sneaky", name: "Pat Field", role: "project_manager", notificationGroups: ["permits"] });
 const crew = person({ id: "crew", name: "Sam Crew", role: "superintendent" });
-const staff = [pm, admin, books, director, locked, noEmail, crew];
+const staff = [pm, admin, books, director, locked, noEmail, crew, sneaky];
 
 assert.equal(notificationGroupEligible("accountant"), true);
 assert.equal(notificationGroupEligible("project_manager"), false);
@@ -45,6 +47,10 @@ assert.deepEqual(normalizeNotificationGroups("director", ["permits", "nope", "pe
 assert.deepEqual(
   membersInNotificationGroup(staff, "closeouts").map((member) => member.id),
   ["admin", "director"],
+);
+assert.deepEqual(
+  permitGroupAssignees(staff).map((member) => member.id),
+  ["admin", "books", "quiet"],
 );
 
 const closeout = closeoutNoticeRecipients({ projectManager: "drew field" }, staff);

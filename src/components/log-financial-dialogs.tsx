@@ -554,7 +554,7 @@ export function LogPaymentDialog({
     const invoice = crm.invoices.find((item) => item.id === invoiceId);
     if (!invoice) return;
     const balance = invoiceBalance(invoice.id, crm.invoiceLines, crm.payments);
-    setAmount(String(balance || ""));
+    setAmount(balance > 0 ? String(balance) : "");
     if (invoice.jobId) setJobId(invoice.jobId);
   }, [invoiceId, crm.invoices, crm.invoiceLines, crm.payments]);
 

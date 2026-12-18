@@ -69,10 +69,12 @@ export const PERMIT_NOTIFY_ROLE_LABELS: Record<PermitNotifyRole, string> = {
 };
 
 /**
- * Office staff handle permits day to day. The assignee picker defaults to them.
- * A title that says office or permit counts even when the seat role is in the field.
+ * Office seats. The request form only lists the Permits notification group;
+ * these roles still label that list as office and pick a default when the
+ * caller has not already limited the roster to the group. A title that says
+ * office or permit counts even when the seat role is in the field.
  */
-export const PERMIT_OFFICE_ROLES = ["accountant", "team_admin", "company_admin"] as const;
+export const PERMIT_OFFICE_ROLES = ["accountant", "director", "team_admin", "company_admin"] as const;
 
 export const PERMIT_CHANNELS = ["in_app", "email"] as const;
 export type PermitChannel = (typeof PERMIT_CHANNELS)[number];
@@ -127,6 +129,101 @@ export type PermitEvent = {
   createdAt: string;
 };
 
+export const PERMIT_LAYERS = ["tear_off", "add_layer"] as const;
+export type PermitLayer = (typeof PERMIT_LAYERS)[number];
+
+export const PERMIT_LAYER_LABELS: Record<PermitLayer, string> = {
+  tear_off: "Tear-off to deck",
+  add_layer: "Adding a layer",
+};
+
+/** Answers collected on the request form, stored on the permit as request_details. */
+export type PermitRequestDetails = {
+  roofInstallOn: string;
+  totalSqFt: string;
+  valueOfWork: string;
+  shingles: string;
+  layers: PermitLayer;
+  hasGas: boolean;
+  hasTankless: boolean;
+  buildingCount: string;
+  storyCount: string;
+  homestead: boolean;
+};
+
+export function emptyPermitRequestDetails(): PermitRequestDetails {
+  return {
+    roofInstallOn: "",
+    totalSqFt: "",
+    valueOfWork: "",
+    shingles: "",
+    layers: "tear_off",
+    hasGas: false,
+    hasTankless: false,
+    buildingCount: "1",
+    storyCount: "1",
+    homestead: true,
+  };
+}
+
+function detailText(value: unknown, max: number) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function detailCount(value: unknown, fallback: string) {
+  const text = detailText(value, 4).replace(/[^\d]/g, "");
+  if (!text) return fallback;
+  const count = Number(text);
+  if (!Number.isFinite(count) || count < 1) return fallback;
+  return String(Math.min(count, 99));
+}
+
+export function normalizePermitRequestDetails(value: unknown): PermitRequestDetails {
+  const base = emptyPermitRequestDetails();
+  if (!value || typeof value !== "object") return base;
+  const row = value as Record<string, unknown>;
+  const day = detailText(row.roofInstallOn, 10);
+  const sqft = detailText(row.totalSqFt, 12).replace(/[^\d.]/g, "");
+  const money = detailText(row.valueOfWork, 14).replace(/[^\d.]/g, "");
+  return {
+    roofInstallOn: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "",
+    totalSqFt: sqft,
+    valueOfWork: money,
+    shingles: detailText(row.shingles, 240),
+    layers: row.layers === "add_layer" ? "add_layer" : "tear_off",
+    hasGas: row.hasGas === true,
+    hasTankless: row.hasTankless === true,
+    buildingCount: detailCount(row.buildingCount, base.buildingCount),
+    storyCount: detailCount(row.storyCount, base.storyCount),
+    homestead: row.homestead !== false,
+  };
+}
+
+export type PermitCityRequirements = {
+  heading: string;
+  notice: string | null;
+};
+
+/** City questions follow the jurisdiction. Dallas is the city with a dump-receipt rule. */
+export function permitCityRequirements(jurisdiction: string): PermitCityRequirements | null {
+  const name = jurisdiction.trim();
+  if (!name) return null;
+  const city = name.replace(/,\s*[A-Za-z]{2}$/, "").trim();
+  const dallas = /\bdallas\b/i.test(city);
+  return {
+    heading: `${city} requirements`,
+    notice: dallas
+      ? "Dump receipt required. Dallas won't pass inspection until a dump receipt is submitted. We'll remind the crew lead after tear-off."
+      : null,
+  };
+}
+
+export function filterPermitAssignees<T extends { name: string }>(people: readonly T[], query: string) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...people];
+  return people.filter((person) => person.name.toLowerCase().includes(needle));
+}
+
 export type Permit = {
   id: string;
   companyId: string;
@@ -137,6 +234,7 @@ export type Permit = {
   jurisdiction: string;
   neededBy: string | null;
   notes: string;
+  requestDetails: PermitRequestDetails;
   assigneeStaffId: string | null;
   requestedByName: string;
   permitNumber: string;
@@ -316,7 +414,7 @@ export function isPermitOfficeStaff(member: { role: string; title?: string | nul
 }
 
 export function defaultPermitAssigneeId(staff: PermitStaff[]) {
-  const rank: Record<string, number> = { accountant: 0, team_admin: 1, company_admin: 2 };
+  const rank: Record<string, number> = { accountant: 0, director: 1, team_admin: 2, company_admin: 3 };
   const office = staff.filter((member) => !member.locked && isPermitOfficeStaff(member));
   office.sort((left, right) => {
     const delta = (rank[left.role] ?? 9) - (rank[right.role] ?? 9);
@@ -1075,6 +1173,7 @@ export function mapPermit(row: Record<string, unknown>): Permit | null {
     jurisdiction: typeof row.jurisdiction === "string" ? row.jurisdiction : "",
     neededBy: typeof row.needed_by === "string" ? row.needed_by.slice(0, 10) : null,
     notes: typeof row.notes === "string" ? row.notes : "",
+    requestDetails: normalizePermitRequestDetails(row.request_details),
     assigneeStaffId: typeof row.assignee_staff_id === "string" ? row.assignee_staff_id : null,
     requestedByName: typeof row.requested_by_name === "string" ? row.requested_by_name : "",
     permitNumber: typeof row.permit_number === "string" ? row.permit_number : "",

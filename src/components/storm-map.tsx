@@ -36,6 +36,7 @@ import { RADAR_ATTRIBUTION, RADAR_EMPTY_TILE, RADAR_MAX_NATIVE_ZOOM, RADAR_OPACI
 
 const STAGE_LEGEND = [
   { label: "Lead", color: "#3b6fd4" },
+  { label: "Inspection", color: "#0891b2" },
   { label: "Supplementing", color: "#0f766e" },
   { label: "Proposal sent", color: "#c47b2b" },
   { label: "In progress", color: "#1f7a4d" },

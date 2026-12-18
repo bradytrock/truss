@@ -1,7 +1,7 @@
 import { localYmd } from "@/lib/format";
 import { isDeletedJob } from "@/lib/job-record";
 import { phoneKey, type MessageThread } from "@/lib/job-messages";
-import { nextStepFor, type NextStepFacts } from "@/lib/next-steps";
+import { displayNextStep, nextStepFor, type NextStepFacts } from "@/lib/next-steps";
 import { firstName } from "@/lib/phone";
 import type {
   Activity,
@@ -261,7 +261,7 @@ export function inboxStage(input: {
   hasSentEstimate?: boolean;
 }) {
   const saved = input.opportunity?.nextStep?.trim() || "";
-  const shortStep = saved.length > 0 && saved.length <= 42 ? saved : "";
+  const shortStep = displayNextStep(saved);
   const detail = saved.length > 42 ? saved : "";
   const step = nextStepFor(inboxFacts(input));
   const current =
@@ -294,7 +294,7 @@ export function inboxNextAction(input: {
   facts?: Partial<NextStepFacts>;
 }): InboxNextAction | null {
   const saved = input.opportunity?.nextStep?.trim() || "";
-  const shortStep = saved.length > 0 && saved.length <= 42 ? saved : "";
+  const shortStep = displayNextStep(saved);
   const step = nextStepFor(inboxFacts(input));
   if (!step) return null;
   const stage = input.opportunity?.stage === "awarded"

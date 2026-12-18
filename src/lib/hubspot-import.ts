@@ -300,6 +300,7 @@ const STAGE_GUESSES: Array<{ test: RegExp; target: HubSpotStageTarget }> = [
   { test: /\b(unqualified|disqualified|bad\s*fit|spam|junk|not\s*a\s*fit)\b/i, target: "unqualified" },
   { test: /\b(supplement|supplementing)\b/i, target: "supplementing" },
   { test: /\b(punch|final\s*walk|walk\s*through|walkthrough|inspection\s*final)\b/i, target: "punch" },
+  { test: /\b(site\s*inspection|roof\s*inspection|inspected|inspection)\b/i, target: "inspection" },
   { test: /\b(on\s*hold|hold|paused|waiting)\b/i, target: "on_hold" },
   { test: /\b(in\s*progress|production|install|installing|installed|build|building|contract\s*signed|signed|job\s*sold)\b/i, target: "in_progress" },
   { test: /\b(proposal|quote|quoted|estimate\s*sent|contract\s*sent|presentation|decision\s*maker|sent|pending|negotiat)/i, target: "proposal_sent" },

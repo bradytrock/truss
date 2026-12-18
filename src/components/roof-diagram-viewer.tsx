@@ -44,9 +44,10 @@ const EDGE_COLOR: Record<DiagramEdgeKind, string> = {
   eave: "#22c55e",
   rake: "#a855f7",
   step_flashing: "#737373",
+  flashing: "#ca8a04",
 };
 
-const LEGEND: DiagramEdgeKind[] = ["ridge", "hip", "valley", "eave", "rake"];
+const LEGEND: DiagramEdgeKind[] = ["ridge", "hip", "valley", "eave", "rake", "step_flashing", "flashing"];
 const FIT_PAD = 28;
 
 export type RoofMapStructure = {
@@ -676,7 +677,7 @@ export function RoofDiagramViewer({
             ))}
           </span>
         ) : null}
-        {LEGEND.map((kind) => (
+        {LEGEND.filter((kind) => (kind !== "step_flashing" && kind !== "flashing") || view.edges.some((edge) => edge.kind === kind)).map((kind) => (
           <span key={kind} className="inline-flex items-center gap-1">
             <span className="size-2 rounded-full" style={{ background: EDGE_COLOR[kind] }} />
             {edgeKindLabel(kind)}

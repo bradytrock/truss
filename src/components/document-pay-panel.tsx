@@ -12,7 +12,7 @@ import {
   paymentMethodLabel,
   pendingCardOnInvoice,
 } from "@/lib/payment-posting";
-import { invoiceBalance, paidOnInvoice } from "@/lib/money";
+import { invoiceBalance, invoiceTotal, paidOnInvoice } from "@/lib/money";
 import type { Invoice, InvoiceLine, Payment } from "@/lib/types";
 
 export function InvoicePayPanel({
@@ -34,6 +34,7 @@ export function InvoicePayPanel({
 }) {
   const cardReady = useStripeEnabled(stripeEnabled, token);
   const paid = paidOnInvoice(invoice.id, payments);
+  const total = invoiceTotal(invoice.id, lines);
   const balance = invoiceBalance(invoice.id, lines, payments);
   const pendingCard = pendingCardOnInvoice(invoice.id, payments);
   const cardLeft = cardPayRemaining(balance, pendingCard);
@@ -107,7 +108,7 @@ export function InvoicePayPanel({
             </p>
           ) : null}
         </div>
-      ) : balance <= 0 ? (
+      ) : total < 0 ? null : balance <= 0 ? (
         <p className="text-sm">This invoice is paid in full.</p>
       ) : null}
     </section>

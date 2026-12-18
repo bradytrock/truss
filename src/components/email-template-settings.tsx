@@ -10,6 +10,7 @@ import {
   clearEmailTemplate,
   emailTemplateFieldValue,
   emailTemplateHasOverride,
+  estimateManagerLine,
   resolveSystemEmail,
   updateEmailTemplateDraft,
   type CompanyEmailTemplates,
@@ -23,7 +24,7 @@ const SAMPLE_VARS: Record<SystemEmailKind, Record<string, string>> = {
     address: "100 Main St, Plano, TX",
     addressClause: " for 100 Main St, Plano, TX",
     number: "E-1042",
-    managerLine: "Alex put this together after walking your roof. ",
+    managerLine: estimateManagerLine("Alex"),
   },
   invoice: {
     name: "Dana",

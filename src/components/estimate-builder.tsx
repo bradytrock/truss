@@ -85,7 +85,9 @@ import {
   assigneeSignConsentText,
   assigneeSignatureReady,
   estimateAssigneeNames,
+  estimateReadyToInvoice,
   mintEstimateSignerTokens,
+  shareLinkWhileWaitingOnHomeowners,
   staffCanSignEstimate,
 } from "@/lib/estimate-signers";
 import {
@@ -93,6 +95,7 @@ import {
   estimateTotals,
   groupEstimateLines,
   linesForEstimate,
+  proposalHidesLinePrices,
   toClientFacingProposal,
   type AdjustmentKind,
 } from "@/lib/estimate-totals";
@@ -117,6 +120,7 @@ import {
   relatedContactIdsWithHomeowner,
   secondHomeownerDraft,
   shareContactsForEstimate,
+  withCoOwnerSigner,
 } from "@/lib/parties";
 import {
   blankPaymentRows,
@@ -235,10 +239,6 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
   const optionalOpen =
     canWriteEstimate &&
     (estimate.status === "draft" || estimate.status === "sent" || estimate.status === "viewed");
-  const canConvert =
-    canWriteEstimate &&
-    (estimate.status === "sent" || estimate.status === "viewed" || estimate.status === "accepted") &&
-    !relatedInvoice;
   const contact = estimate.contactId ? crm.getContact(estimate.contactId) : undefined;
   const secondContact = estimate.secondContactId ? crm.getContact(estimate.secondContactId) : undefined;
   const opportunity = estimate.opportunityId ? crm.getOpportunity(estimate.opportunityId) : undefined;
@@ -249,6 +249,10 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
       ? null
       : coOwnerContact(job, crm.contacts, estimate.contactId);
   const secondSignerName = secondContact?.name || inferredCoOwner?.name || null;
+  const signingEstimate = withCoOwnerSigner(estimate, job, crm.contacts);
+  const readyToInvoice = estimateReadyToInvoice(signingEstimate);
+  const canConvert = canWriteEstimate && !relatedInvoice && readyToInvoice;
+  const showShareLink = !canConvert && !relatedInvoice && shareLinkWhileWaitingOnHomeowners(signingEstimate);
   const jobPhotos = useMemo(
     () => (job ? crm.photos.filter((photo) => photo.jobId === job.id && !photo.deletedAt) : []),
     [crm.photos, job],
@@ -642,29 +646,32 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
     }
   }
 
-  const primaryAction =
-    estimate.status === "draft" ? (
-      <Button size="lg" disabled={pending || totals.includedCount === 0} onClick={() => void openShare(true)}>
-        <Send data-icon="inline-start" />
-        Send for signature
-      </Button>
-    ) : estimate.status === "declined" && !relatedInvoice ? (
-      <Button size="lg" disabled={pending} onClick={() => void handleReopen()}>
-        Edit and send again
-      </Button>
-    ) : canConvert ? (
-      <Button size="lg" disabled={pending} onClick={() => void handleConvert()}>
-        Convert to invoice
-      </Button>
-    ) : relatedInvoice ? (
-      <Button size="lg" variant="secondary" onClick={() => router.push(`/invoices/${relatedInvoice.id}`)}>
-        Open {relatedInvoice.number}
-      </Button>
-    ) : (
-      <Button size="lg" variant="secondary" disabled={pending} onClick={() => void openShare(false)}>
-        Share link
-      </Button>
-    );
+  const primaryAction = canConvert ? (
+    <Button size="lg" disabled={pending} onClick={() => void handleConvert()}>
+      Convert to invoice
+    </Button>
+  ) : relatedInvoice ? (
+    <Button size="lg" variant="secondary" onClick={() => router.push(`/invoices/${relatedInvoice.id}`)}>
+      Open {relatedInvoice.number}
+    </Button>
+  ) : showShareLink ? (
+    <Button size="lg" disabled={pending} onClick={() => void openShare(false)}>
+      Share link
+    </Button>
+  ) : estimate.status === "draft" || estimate.status === "sent" || estimate.status === "viewed" ? (
+    <Button size="lg" disabled={pending || totals.includedCount === 0} onClick={() => void openShare(true)}>
+      <Send data-icon="inline-start" />
+      Send for signature
+    </Button>
+  ) : estimate.status === "declined" ? (
+    <Button size="lg" disabled={pending} onClick={() => void handleReopen()}>
+      Edit and send again
+    </Button>
+  ) : (
+    <Button size="lg" variant="secondary" disabled={pending} onClick={() => void openShare(false)}>
+      Share link
+    </Button>
+  );
 
   const moreMenu = (
     <DropdownMenu>
@@ -884,8 +891,20 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
                 (crm.jobFiles ?? []).find((file) => file.id === estimate.signedContractFileId)?.name ||
                 estimate.signedContractFileName ||
                 "The contract"
-              } is the signed contract and stays on the job. ${relatedInvoice ? `Billed on ${relatedInvoice.number}.` : "Convert it to an invoice when you are ready to bill."}`
-            : `Signed ${formatDate(estimate.acceptedAt)}. ${relatedInvoice ? `Billed on ${relatedInvoice.number}.` : "Convert it to an invoice when you are ready to bill."}`
+              } is the signed contract and stays on the job. ${
+                relatedInvoice
+                  ? `Billed on ${relatedInvoice.number}.`
+                  : readyToInvoice
+                    ? "Convert it to an invoice when you are ready to bill."
+                    : "Waiting on both homeowners before it can become an invoice."
+              }`
+            : `Signed ${formatDate(estimate.acceptedAt)}. ${
+                relatedInvoice
+                  ? `Billed on ${relatedInvoice.number}.`
+                  : readyToInvoice
+                    ? "Convert it to an invoice when you are ready to bill."
+                    : "Waiting on both homeowners before it can become an invoice."
+              }`
           : estimate.status === "declined"
             ? relatedInvoice
               ? "Declined and already invoiced, so it stays locked."
@@ -1308,7 +1327,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
                 />
                 <p className={HINT}>
                   {totals.subtotalOverridden
-                    ? `On · line items still total ${formatMoney(totals.lineSubtotal)} for bidding`
+                    ? `On · the proposal, preview, and PDF show this total without unit prices or line amounts. Line items still total ${formatMoney(totals.lineSubtotal)} here for bidding.`
                     : "Off · subtotal follows the included line items"}
                 </p>
               </div>
@@ -1319,12 +1338,14 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
             <div>
               <p className="text-sm font-medium">Hide line prices on the proposal</p>
               <p className="text-xs text-muted-foreground">
-                Homeowner still sees the itemized scope and totals, but not unit prices or line amounts.
+                {totals.subtotalOverridden
+                  ? "On with the lump-sum price. The homeowner sees the scope and the total, not unit prices or line amounts."
+                  : "Homeowner still sees the itemized scope and totals, but not unit prices or line amounts."}
               </p>
             </div>
             <SettingsToggle
-              checked={estimate.hideLinePrices}
-              disabled={!editable}
+              checked={proposalHidesLinePrices(estimate)}
+              disabled={!editable || totals.subtotalOverridden}
               label="Hide line prices on the proposal"
               onCheckedChange={(next) => void crm.updateEstimate(estimate.id, { hideLinePrices: next })}
             />
@@ -1640,6 +1661,13 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
         jobPostalCode={estimate.postalCode}
         validUntil={estimate.validUntil}
         sender={emailOwner}
+        coverNote={estimate.intro}
+        onCoverNote={(intro) => crm.updateEstimate(estimate.id, { intro })}
+        tester={{
+          name: actingName,
+          phone: crm.effectiveStaff?.phone || "",
+          email: crm.effectiveStaff?.email || "",
+        }}
         recipients={shareContactsForEstimate(shareEstimate, crm)}
         onDownloadPdf={downloadPdf}
         onAddSigner={

@@ -20,8 +20,6 @@ import { groupJobPhotos, PHOTO_SORT_LABELS, PHOTO_TAG_FILTERS, sortPhotos, type 
 import type { JobPhoto, PhotoAuditEvent, PhotoCategory } from "@/lib/types";
 import { canManageJobPhotos } from "@/lib/visibility";
 import { PhotoAnalysisButton } from "@/components/photo-analysis-controls";
-import { JobPhotoChecklist } from "@/components/job-photo-checklist";
-import { categoryForChecklistItem } from "@/lib/photo-checklist";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export function JobPhotosPanel({
@@ -120,27 +118,6 @@ export function JobPhotosPanel({
 
   return (
     <div className="space-y-8">
-      <JobPhotoChecklist
-        jobId={jobId}
-        trades={job?.trades ?? []}
-        photos={photos.map((photo) => ({
-          id: photo.id,
-          caption: photo.caption,
-          imageUrl: photo.imageUrl,
-          companycamPhotoId: photo.companycamPhotoId,
-        }))}
-        disabled={manageDisabled}
-        uploadPhoto={async (item, file) => {
-          const saved = await crm.addJobPhoto({
-            jobId,
-            caption: item.name,
-            category: categoryForChecklistItem(item.name),
-            takenAt: new Date().toISOString(),
-            file,
-          });
-          return saved?.id ?? null;
-        }}
-      />
       <section>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>

@@ -3,27 +3,43 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import {
+  ArrowUpRight,
+  Bell,
   BookOpen,
   Briefcase,
-  CalendarDays,
+  Calendar,
   ChartColumn,
-  FileCheck,
+  ChevronRight,
+  ClipboardList,
+  DollarSign,
+  File,
   FileText,
   House,
-  Images,
+  ImageIcon,
   Inbox,
-  Landmark,
   LayoutGrid,
-  ListChecks,
+  LogOut,
   Map as MapIcon,
   Menu,
+  MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
-  Receipt,
   Search,
   Settings,
+  SquareCheck,
+  User,
+  UserRoundArrowLeft,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -31,9 +47,7 @@ import { useCrm } from "@/lib/crm-store";
 import { PermitCloseoutHost } from "@/components/permit-closeout-host";
 import { onboardingStep } from "@/lib/invite-onboarding";
 import { createClient } from "@/lib/supabase/client";
-import { jobRecordHref } from "@/lib/job-record";
-import { formatTaskAssignees, taskAssignees } from "@/lib/task-desk";
-import { phoneSearchText } from "@/lib/phone";
+import { APP_CREATE_EVENT } from "@/lib/app-search";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,11 +61,8 @@ import {
 } from "@/components/ui/command";
 import {
   DropdownMenu,
-  DropdownMenuGroup,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -70,14 +81,11 @@ import {
   canManageSettings,
   canManageAutomations,
   canViewAccounting,
-  canViewInsurance,
-  canViewLiens,
-  canViewPayAtClose,
   canViewProjectFinancials,
   canViewTraining,
   canCreateEstimates,
 } from "@/lib/visibility";
-import { appNavFooterItems, appNavSections } from "@/lib/app-nav";
+import { appNavFooterItems, appNavSections, type AppNavIcon } from "@/lib/app-nav";
 import { groupLoginAsTargets, readLoginAsRecent, recentLoginAsTargets, rememberLoginAsRecent } from "@/lib/login-as";
 import { isInboxPath } from "@/lib/inbox";
 import { messageThreads } from "@/lib/job-messages";
@@ -87,12 +95,13 @@ import { useSavedNotificationPrefs } from "@/lib/notification-prefs-client";
 import { actionableReturningClientNotices } from "@/lib/returning-client";
 import { actionableJobCodeReviews } from "@/lib/job-code";
 import { isBusinessDevelopment } from "@/lib/bd";
-import { COURSE } from "@/lib/training/engine";
-import { SEAT_ROLE_LABELS } from "@/lib/types";
+import { SEAT_ROLE_LABELS, type SeatRole } from "@/lib/types";
+import { AppSearch } from "@/components/app-search";
 import { cn } from "@/lib/utils";
 import { ProductWordmark } from "@/components/brand";
+import { PRODUCT_NAME } from "@/lib/product";
 import { CreateMenu } from "@/components/create-menu";
-import { NotificationsMenu } from "@/components/notifications-menu";
+import { NotificationsMenu, useNotificationUnreadCount } from "@/components/notifications-menu";
 import { isAutomationBuilderPath, SettingsMobileBar, settingsSectionLabel } from "@/components/settings-nav";
 
 const AssistantPanel = dynamic(
@@ -124,61 +133,6 @@ const FirstWelcomeHost = dynamic(() =>
   import("@/components/welcome-screen").then((mod) => mod.FirstWelcomeHost),
 );
 
-/** One glyph per sidebar destination, so the menu scans by shape and still works collapsed. */
-const NAV_ICONS: Record<string, LucideIcon> = {
-  "/": House,
-  "/messages": Inbox,
-  "/tasks": ListChecks,
-  "/jobs": Briefcase,
-  "/calendar": CalendarDays,
-  "/map": MapIcon,
-  "/permits": FileCheck,
-  "/photos": Images,
-  "/contacts": Users,
-  "/estimates": FileText,
-  "/invoices": Receipt,
-  "/accounting": Landmark,
-  "/reports": ChartColumn,
-};
-
-const SIDEBAR_COLLAPSED_KEY = "truss.sidebar.collapsed";
-
-function readSidebarCollapsed() {
-  try {
-    const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
-    return stored == null ? sidebarCollapsedFallback : stored === "1";
-  } catch {
-    return sidebarCollapsedFallback;
-  }
-}
-
-const sidebarListeners = new Set<() => void>();
-let sidebarCollapsedFallback = false;
-
-function writeSidebarCollapsed(collapsed: boolean) {
-  sidebarCollapsedFallback = collapsed;
-  try {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
-  } catch {
-    // Storage blocked: the toggle still works for this visit.
-  }
-  for (const listener of sidebarListeners) listener();
-}
-
-function subscribeSidebarCollapsed(listener: () => void) {
-  sidebarListeners.add(listener);
-  return () => sidebarListeners.delete(listener);
-}
-
-/** Remembered per browser; the server render always starts expanded. */
-function useSidebarCollapsed() {
-  return useSyncExternalStore(
-    subscribeSidebarCollapsed,
-    readSidebarCollapsed,
-    () => false,
-  );
-}
-
 /** Suite apps in the App Launcher only — never duplicate sidebar destinations here. */
 function appLauncherItems() {
   return [
@@ -205,8 +159,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { effectiveStaff, user } = useCrm();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const collapsed = useSidebarCollapsed();
-  const toggleCollapsed = () => writeSidebarCollapsed(!collapsed);
   const [create, setCreate] = useState<
     "opportunity" | "client" | "event" | "expense" | "forecast" | "payment" | "task" | null
   >(null);
@@ -260,6 +212,25 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(warm);
   }, [router]);
 
+  useEffect(() => {
+    function onCreate(event: Event) {
+      const action = (event as CustomEvent<{ action?: string }>).detail?.action;
+      if (
+        action === "opportunity" ||
+        action === "client" ||
+        action === "event" ||
+        action === "task" ||
+        action === "payment" ||
+        action === "expense" ||
+        action === "forecast"
+      ) {
+        setCreate(action);
+      }
+    }
+    window.addEventListener(APP_CREATE_EVENT, onCreate);
+    return () => window.removeEventListener(APP_CREATE_EVENT, onCreate);
+  }, []);
+
   const launcherApps = appLauncherItems();
   const inboxLayout = isInboxPath(pathname);
   const mapLayout = pathname === "/map" || pathname === "/storm";
@@ -271,6 +242,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const jobsBoardLayout = pathname === "/jobs";
   const fillLayout = inboxLayout || mapLayout || measureLayout || contactsLayout || jobsBoardLayout;
   const marketingSuite = pathname === "/marketing" || pathname.startsWith("/marketing/");
+  const sidebar = useSidebarCollapse();
+  const sidebarRevealed = !sidebar.collapsed || sidebar.peek;
 
   if (marketingSuite) {
     return <div className="flex h-dvh min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#f4f3f1]">{children}</div>;
@@ -279,37 +252,65 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div
       className={cn(
-        "grid w-full flex-1 bg-sidebar",
-        collapsed ? "md:grid-cols-[3.5rem_minmax(0,1fr)]" : "md:grid-cols-[13.5rem_minmax(0,1fr)]",
+        "app-shell-grid grid w-full flex-1 bg-[#0c0c0e]",
+        sidebar.ready && "is-sidebar-ready",
         fillLayout ? "h-dvh max-h-dvh min-h-0 overflow-hidden" : "min-h-dvh",
       )}
+      style={{ ["--app-sidebar" as string]: sidebar.collapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED }}
     >
       <aside
         className={cn(
-          "hidden flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex",
+          "relative hidden md:block",
           fillLayout ? "h-full min-h-0" : "sticky top-0 h-dvh self-start",
+          sidebar.peek && "z-40",
         )}
+        onPointerEnter={sidebar.onPointerEnter}
+        onMouseEnter={sidebar.onMouseEnter}
+        onPointerLeave={sidebar.onPointerLeave}
+        onMouseLeave={sidebar.onPointerLeave}
+        onFocusCapture={sidebar.onFocusCapture}
+        onBlurCapture={sidebar.onBlurCapture}
       >
-        <SidebarBrand apps={launcherApps} pathname={pathname} company={user.company} collapsed={collapsed} />
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-1">
-          <Nav pathname={pathname} collapsed={collapsed} />
+        <div
+          className={cn(
+            "absolute inset-y-0 left-0 overflow-hidden border-r border-white/10 bg-[#0c0c0e]",
+            sidebar.peek && "shadow-[16px_0_40px_rgba(0,0,0,0.45)]",
+            sidebar.ready &&
+              "transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          )}
+          style={{ width: sidebarRevealed ? SIDEBAR_EXPANDED : SIDEBAR_COLLAPSED }}
+        >
+          <SidebarChrome
+            apps={launcherApps}
+            pathname={pathname}
+            company={user.company}
+            revealed={sidebarRevealed}
+            pinnedOpen={!sidebar.collapsed}
+            onToggle={sidebar.toggle}
+            onPeekLock={sidebar.setPeekLock}
+            showCollapse
+          />
         </div>
-        <SidebarFooter pathname={pathname} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
       </aside>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side="left"
-          className="flex h-full w-72 flex-col bg-sidebar p-0 text-sidebar-foreground sm:max-w-72"
+          showCloseButton
+          className="flex h-full w-64 flex-col gap-0 bg-[#0c0c0e] p-0 text-white sm:max-w-64"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Navigation</SheetTitle>
           </SheetHeader>
-          <SidebarBrand apps={launcherApps} pathname={pathname} company={user.company} />
-          <div className="min-h-0 flex-1 overflow-y-auto py-1">
-            <Nav pathname={pathname} onNavigate={() => setMobileOpen(false)} />
-          </div>
-          <SidebarFooter pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+          <SidebarChrome
+            apps={launcherApps}
+            pathname={pathname}
+            company={user.company}
+            revealed
+            pinnedOpen
+            onNavigate={() => setMobileOpen(false)}
+            showCollapse={false}
+          />
         </SheetContent>
       </Sheet>
 
@@ -331,7 +332,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu />
             </Button>
             <SettingsCrumb />
-            <SearchTrigger />
+            <SearchTrigger hideOnDesktop />
             <div className="ml-auto flex items-center gap-1.5">
               <CompanyAdminPill />
               <NotificationsMenu />
@@ -410,31 +411,266 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 
-function SidebarBrand({
+const SIDEBAR_EXPANDED = "16rem";
+const SIDEBAR_COLLAPSED = "4.125rem";
+const SIDEBAR_STORAGE_KEY = "truss.sidebarCollapsed";
+const OPEN_SEARCH_EVENT = "truss-open-search";
+
+const NAV_ICONS: Record<AppNavIcon, LucideIcon> = {
+  home: House,
+  inbox: Inbox,
+  tasks: SquareCheck,
+  jobs: Briefcase,
+  calendar: Calendar,
+  map: MapIcon,
+  permits: FileText,
+  photos: ImageIcon,
+  contacts: Users,
+  estimates: ClipboardList,
+  invoices: File,
+  accounting: DollarSign,
+  reports: ChartColumn,
+  training: BookOpen,
+  settings: Settings,
+};
+
+export function openAppSearch() {
+  window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
+}
+
+function useSidebarCollapse() {
+  const [collapsed, setCollapsed] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [peek, setPeek] = useState(false);
+  const collapsedRef = useRef(false);
+  const hoveringRef = useRef(false);
+  const peekLockRef = useRef(false);
+  const suppressPeekRef = useRef(false);
+  const openTimer = useRef<number | null>(null);
+  const closeTimer = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+    collapsedRef.current = stored;
+    setCollapsed(stored);
+    const frame = requestAnimationFrame(() => {
+      requestAnimationFrame(() => setReady(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (openTimer.current) window.clearTimeout(openTimer.current);
+      if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    };
+  }, []);
+
+  function clearTimers() {
+    if (openTimer.current) window.clearTimeout(openTimer.current);
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    openTimer.current = null;
+    closeTimer.current = null;
+  }
+
+  function toggle() {
+    const next = !collapsedRef.current;
+    collapsedRef.current = next;
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+    if (next) suppressPeekRef.current = true;
+    clearTimers();
+    setPeek(false);
+    setCollapsed(next);
+  }
+
+  function setPeekLock(locked: boolean) {
+    peekLockRef.current = locked;
+    if (!locked && !hoveringRef.current) {
+      clearTimers();
+      setPeek(false);
+    }
+  }
+
+  const touchRef = useRef(false);
+
+  function beginPeek() {
+    hoveringRef.current = true;
+    if (!collapsedRef.current || suppressPeekRef.current || touchRef.current) return;
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    openTimer.current = window.setTimeout(() => setPeek(true), 70);
+  }
+
+  function onPointerEnter(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType === "touch") {
+      touchRef.current = true;
+      return;
+    }
+    beginPeek();
+  }
+
+  function onMouseEnter() {
+    beginPeek();
+  }
+
+  function onPointerLeave(event: ReactPointerEvent<HTMLElement>) {
+    const next = event.relatedTarget;
+    if (next instanceof Element && next.closest("[data-slot='popover-content']")) return;
+    hoveringRef.current = false;
+    suppressPeekRef.current = false;
+    if (openTimer.current) window.clearTimeout(openTimer.current);
+    if (peekLockRef.current) return;
+    closeTimer.current = window.setTimeout(() => setPeek(false), 120);
+  }
+
+  function onFocusCapture() {
+    if (!collapsedRef.current || suppressPeekRef.current) return;
+    clearTimers();
+    setPeek(true);
+  }
+
+  function onBlurCapture(event: ReactFocusEvent<HTMLElement>) {
+    const next = event.relatedTarget;
+    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    if (!hoveringRef.current && !peekLockRef.current) setPeek(false);
+  }
+
+  return {
+    collapsed,
+    ready,
+    peek,
+    toggle,
+    setPeekLock,
+    onPointerEnter,
+    onMouseEnter,
+    onPointerLeave,
+    onFocusCapture,
+    onBlurCapture,
+  };
+}
+
+function SidebarChrome({
   apps,
   pathname,
   company,
-  collapsed = false,
+  revealed,
+  pinnedOpen,
+  onToggle,
+  onNavigate,
+  onPeekLock,
+  showCollapse,
 }: {
   apps: Array<{ href: string; label: string }>;
   pathname: string;
   company: string;
-  collapsed?: boolean;
+  revealed: boolean;
+  pinnedOpen: boolean;
+  onToggle?: () => void;
+  onNavigate?: () => void;
+  onPeekLock?: (locked: boolean) => void;
+  showCollapse: boolean;
 }) {
-  if (collapsed) {
-    return (
-      <div className="flex justify-center border-b border-sidebar-border px-2 py-3.5">
-        <AppLauncher apps={apps} pathname={pathname} />
-      </div>
-    );
-  }
+  const expandedChrome = useExpandedChrome(revealed);
   return (
-    <div className="flex items-start gap-1 border-b border-sidebar-border px-3 py-3.5">
-      <Link href="/" prefetch className="min-w-0 flex-1 rounded-sm px-1.5 py-0.5 hover:bg-white/6">
-        <ProductWordmark className="font-heading block truncate text-[0.95rem] font-medium tracking-tight" />
-        <span className="mt-0.5 block truncate text-xs text-sidebar-foreground/50">{company}</span>
+    <div className="flex h-full w-[16rem] shrink-0 flex-col bg-[#0c0c0e] text-white">
+      <SidebarBrand
+        apps={apps}
+        pathname={pathname}
+        company={company}
+        onPeekLock={onPeekLock}
+        onNavigate={onNavigate}
+        reserveClose={!showCollapse}
+      />
+      <div className="px-4 pb-2">
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate?.();
+            openAppSearch();
+          }}
+          aria-label="Search"
+          aria-keyshortcuts="Meta+K Control+K"
+          className={cn(
+            "flex h-9 items-center overflow-hidden rounded-lg border border-white/10 bg-white/[0.05] text-[13px] text-white/50 transition-[width,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white/[0.08] hover:text-white/80 motion-reduce:transition-none",
+            revealed ? "w-full gap-2 pr-2.5 pl-2.5" : "w-9 justify-center",
+          )}
+        >
+          <Search className="size-4 shrink-0" />
+          <span className={cn("truncate text-left", revealed ? "min-w-0 flex-1" : "sr-only")}>Search</span>
+          <span className={cn("shrink-0 text-xs tracking-wide text-white/35", revealed ? "inline" : "hidden")}>
+            ⌘K
+          </span>
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <Nav pathname={pathname} revealed={revealed} expandedChrome={expandedChrome} onNavigate={onNavigate} />
+      </div>
+      <SidebarFooter
+        pathname={pathname}
+        revealed={revealed}
+        pinnedOpen={pinnedOpen}
+        onToggle={onToggle}
+        onNavigate={onNavigate}
+        showCollapse={showCollapse}
+        expandedChrome={expandedChrome}
+      />
+    </div>
+  );
+}
+
+function useExpandedChrome(revealed: boolean) {
+  const [expandedChrome, setExpandedChrome] = useState(revealed);
+  const seen = useRef(false);
+  useEffect(() => {
+    if (revealed) {
+      seen.current = true;
+      setExpandedChrome(true);
+      return;
+    }
+    if (!seen.current) {
+      setExpandedChrome(false);
+      return;
+    }
+    const id = window.setTimeout(() => setExpandedChrome(false), 280);
+    return () => window.clearTimeout(id);
+  }, [revealed]);
+  return expandedChrome;
+}
+
+function SidebarBrand({
+  apps,
+  pathname,
+  company,
+  onPeekLock,
+  onNavigate,
+  reserveClose,
+}: {
+  apps: Array<{ href: string; label: string }>;
+  pathname: string;
+  company: string;
+  onPeekLock?: (locked: boolean) => void;
+  onNavigate?: () => void;
+  reserveClose?: boolean;
+}) {
+  return (
+    <div className={cn("flex items-center gap-2 px-4 pt-4 pb-3", reserveClose && "pr-12")}>
+      <Link
+        href="/"
+        prefetch
+        onClick={onNavigate}
+        aria-label={PRODUCT_NAME}
+        className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#e11d2e] text-[12px] font-bold tracking-tight text-white"
+      >
+        TR
       </Link>
-      <AppLauncher apps={apps} pathname={pathname} />
+      <span className="w-5 shrink-0" aria-hidden />
+      <Link href="/" prefetch onClick={onNavigate} className="min-w-0 flex-1 overflow-hidden rounded-md py-0.5">
+        <ProductWordmark
+          leadClassName="text-white"
+          className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-white"
+        />
+        <span className="mt-0.5 block truncate text-xs leading-tight text-white/45">{company}</span>
+      </Link>
+      <AppLauncher apps={apps} pathname={pathname} onPeekLock={onPeekLock} />
     </div>
   );
 }
@@ -442,9 +678,11 @@ function SidebarBrand({
 function AppLauncher({
   apps,
   pathname,
+  onPeekLock,
 }: {
   apps: Array<{ href: string; label: string }>;
   pathname: string;
+  onPeekLock?: (locked: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -453,12 +691,18 @@ function AppLauncher({
   }, [pathname]);
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        onPeekLock?.(next);
+      }}
+    >
       <PopoverTrigger
         nativeButton
         aria-label="App launcher"
         className={cn(
-          "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground transition-colors",
+          "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white/70 transition-colors",
           "hover:bg-white/8 hover:text-white outline-none",
         )}
       >
@@ -496,26 +740,85 @@ function AppLauncher({
 }
 
 
-function navLinkClass(active: boolean, collapsed = false) {
-  return cn(
-    "relative flex items-center gap-2.5 rounded-md py-1.5 text-[13px] tracking-tight transition-colors",
-    collapsed ? "justify-center px-0" : "px-2.5",
-    active
-      ? "bg-sidebar-accent font-medium text-white"
-      : "text-sidebar-foreground/80 hover:bg-white/6 hover:text-white",
+function SidebarLink({
+  href,
+  label,
+  icon,
+  active,
+  badge,
+  revealed,
+  expandedChrome,
+  onNavigate,
+}: {
+  href: string;
+  label: string;
+  icon: AppNavIcon;
+  active: boolean;
+  badge?: string;
+  revealed: boolean;
+  expandedChrome: boolean;
+  onNavigate?: () => void;
+}) {
+  const Icon = NAV_ICONS[icon];
+  return (
+    <Link
+      href={href}
+      prefetch
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex h-9 items-center rounded-lg text-[13px] tracking-tight transition-colors",
+        expandedChrome && active && "bg-[#4a1d24] font-medium text-white",
+        expandedChrome && !active && "text-white/75 hover:bg-white/[0.06] hover:text-white",
+        !expandedChrome && "text-white/75",
+      )}
+    >
+      <span
+        className={cn(
+          "relative grid size-9 shrink-0 place-items-center rounded-lg",
+          !expandedChrome && active && "bg-[#4a1d24] text-white",
+          !expandedChrome && !active && "hover:bg-white/[0.06] hover:text-white",
+        )}
+      >
+        <Icon className="size-[18px]" strokeWidth={1.75} aria-hidden />
+        {badge && !expandedChrome ? (
+          <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[#e11d2e]" />
+        ) : null}
+      </span>
+      <span className="w-5 shrink-0" aria-hidden />
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate pr-1 whitespace-nowrap transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          revealed ? "translate-x-0" : "-translate-x-1",
+        )}
+      >
+        {label}
+      </span>
+      {badge && expandedChrome ? (
+        <span className="mr-2 grid h-5 min-w-5 place-items-center rounded-full bg-[#e11d2e] px-1.5 text-[10px] font-semibold text-white">
+          {badge}
+        </span>
+      ) : null}
+    </Link>
   );
 }
 
 function SidebarFooter({
   pathname,
+  revealed,
+  pinnedOpen,
+  onToggle,
   onNavigate,
-  collapsed = false,
-  onToggleCollapsed,
+  showCollapse,
+  expandedChrome,
 }: {
   pathname: string;
+  revealed: boolean;
+  pinnedOpen: boolean;
+  onToggle?: () => void;
   onNavigate?: () => void;
-  collapsed?: boolean;
-  onToggleCollapsed?: () => void;
+  showCollapse: boolean;
+  expandedChrome: boolean;
 }) {
   const { effectiveStaff } = useCrm();
   const showTraining = Boolean(effectiveStaff && canViewTraining(effectiveStaff.role));
@@ -529,39 +832,52 @@ function SidebarFooter({
       ? { ...item, href: "/settings/automations" }
       : item,
   );
-  if (items.length === 0 && !onToggleCollapsed) return null;
-  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  const toggleLabel = pinnedOpen ? "Collapse" : "Expand";
+  if (items.length === 0 && !showCollapse) return null;
+
   return (
-    <div className="mt-auto flex flex-col gap-0.5 border-t border-sidebar-border px-2 py-2">
-      {items.map((item) => {
-        const Icon = item.label === "Settings" ? Settings : BookOpen;
-        const active = item.label === "Settings" ? pathname.startsWith("/settings") : itemIsActive(pathname, item.href);
-        return (
-          <Link
-            key={item.label}
-            href={item.href}
-            prefetch
-            onClick={onNavigate}
-            className={navLinkClass(active, collapsed)}
-            title={collapsed ? item.label : undefined}
-            aria-label={collapsed ? item.label : undefined}
-          >
-            <Icon className="size-4 shrink-0 opacity-80" aria-hidden />
-            {collapsed ? null : item.label}
-          </Link>
-        );
-      })}
-      {onToggleCollapsed ? (
+    <div className="mt-auto border-t border-white/10 px-4 py-2">
+      {items.length > 0 ? (
+        <div className="flex flex-col gap-0.5 pb-1">
+          {items.map((item) => (
+            <SidebarLink
+              key={item.label}
+              href={item.href}
+              label={item.label}
+              icon={item.icon}
+              active={item.icon === "settings" ? pathname.startsWith("/settings") : itemIsActive(pathname, item.href)}
+              revealed={revealed}
+              expandedChrome={expandedChrome}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
+      ) : null}
+      {showCollapse ? (
         <button
           type="button"
-          onClick={onToggleCollapsed}
-          className={navLinkClass(false, collapsed)}
-          title={collapsed ? "Expand menu" : "Collapse menu"}
-          aria-label={collapsed ? "Expand menu" : "Collapse menu"}
-          aria-expanded={!collapsed}
+          onClick={onToggle}
+          aria-expanded={pinnedOpen}
+          aria-label={toggleLabel}
+          title={pinnedOpen ? "Collapse sidebar" : "Expand sidebar"}
+          className="flex h-9 w-full items-center rounded-lg text-[13px] text-white/70 transition-colors hover:bg-white/[0.06] hover:text-white"
         >
-          <ToggleIcon className="size-4 shrink-0 opacity-80" aria-hidden />
-          {collapsed ? null : "Collapse"}
+          <span className="grid size-9 shrink-0 place-items-center">
+            {pinnedOpen ? (
+              <PanelLeftClose className="size-[18px]" strokeWidth={1.75} />
+            ) : (
+              <PanelLeftOpen className="size-[18px]" strokeWidth={1.75} />
+            )}
+          </span>
+          <span className="w-5 shrink-0" aria-hidden />
+          <span
+            className={cn(
+              "truncate whitespace-nowrap transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              revealed ? "translate-x-0" : "-translate-x-1",
+            )}
+          >
+            {toggleLabel}
+          </span>
         </button>
       ) : null}
     </div>
@@ -570,12 +886,14 @@ function SidebarFooter({
 
 function Nav({
   pathname,
+  revealed,
+  expandedChrome,
   onNavigate,
-  collapsed = false,
 }: {
   pathname: string;
+  revealed: boolean;
+  expandedChrome: boolean;
   onNavigate?: () => void;
-  collapsed?: boolean;
 }) {
   const { effectiveStaff, returningClientLeads, tasks, jobs, book, user } = useCrm();
   const notificationPrefs = useSavedNotificationPrefs(effectiveStaff?.id);
@@ -605,59 +923,32 @@ function Nav({
   });
 
   return (
-    <nav className="flex flex-col gap-4 px-2 py-2">
+    <nav className="flex flex-col gap-0.5 px-4 pb-3">
       {sections.map((section) => (
         <div key={section.id} className="flex flex-col gap-0.5">
-          {section.label && !collapsed ? (
-            <p className="px-2.5 pt-1 pb-1 text-[11px] tracking-[0.14em] text-sidebar-foreground/40 uppercase">
-              {section.label}
-            </p>
-          ) : section.label ? (
-            <div className="mx-2 my-1 border-t border-sidebar-border" aria-hidden />
+          {section.label ? (
+            expandedChrome ? (
+              <p className="pt-3 pr-2 pb-1 pl-14 text-[11px] font-medium tracking-[0.16em] text-white/35 uppercase">
+                {section.label}
+              </p>
+            ) : (
+              <div className="mx-1 my-2 h-px bg-white/10" />
+            )
           ) : null}
           {section.items.map((item) => {
-            const active = itemIsActive(pathname, item.href);
-            const Icon = NAV_ICONS[item.href];
-            if (collapsed) {
-              const badge = item.href === "/" ? homeBadge : item.href === "/messages" ? inboxUnread : 0;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  prefetch
-                  onClick={onNavigate}
-                  className={navLinkClass(active, true)}
-                  title={badge > 0 ? `${item.label} (${badge})` : item.label}
-                  aria-label={badge > 0 ? `${item.label}, ${badge} new` : item.label}
-                >
-                  {Icon ? <Icon className="size-4 shrink-0" aria-hidden /> : item.label.charAt(0)}
-                  {badge > 0 ? (
-                    <span className="absolute top-1 right-2.5 size-2 rounded-full bg-primary ring-2 ring-sidebar" aria-hidden />
-                  ) : null}
-                </Link>
-              );
-            }
+            const count = item.href === "/" ? homeBadge : item.href === "/messages" ? inboxUnread : 0;
             return (
-              <Link
+              <SidebarLink
                 key={item.href}
                 href={item.href}
-                prefetch
-                onClick={onNavigate}
-                className={navLinkClass(active)}
-              >
-                {Icon ? <Icon className="size-4 shrink-0 opacity-80" aria-hidden /> : null}
-                {item.label}
-                {item.href === "/" && homeBadge > 0 ? (
-                  <span className="ml-auto min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-medium text-primary-foreground">
-                    {homeBadge}
-                  </span>
-                ) : null}
-                {item.href === "/messages" && inboxUnread > 0 ? (
-                  <span className="ml-auto min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-medium text-primary-foreground">
-                    {inboxUnread > 99 ? "99+" : inboxUnread}
-                  </span>
-                ) : null}
-              </Link>
+                label={item.label}
+                icon={item.icon}
+                active={itemIsActive(pathname, item.href)}
+                badge={count > 0 ? (count > 99 ? "99+" : String(count)) : undefined}
+                revealed={revealed}
+                expandedChrome={expandedChrome}
+                onNavigate={onNavigate}
+              />
             );
           })}
         </div>
@@ -694,19 +985,10 @@ function CompanyAdminPill() {
   );
 }
 
-export function SearchTrigger() {
+export function SearchTrigger({ hideOnDesktop = false }: { hideOnDesktop?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const onSettings = pathname.startsWith("/settings") && !isAutomationBuilderPath(pathname);
-  const router = useRouter();
-  const { opportunities, jobs, contacts, estimates, invoices, materialOrders, materialOrderTemplates, viewer, effectiveStaff, tasks, jobInsurance, jobLiens, jobPayAtClose } = useCrm();
-  const seatRole = effectiveStaff?.role ?? viewer?.role;
-  const showFinancials = canViewProjectFinancials(seatRole);
-  const showInsurance = canViewInsurance(seatRole);
-  const showLiens = canViewLiens(seatRole);
-  const showPayAtClose = canViewPayAtClose(seatRole);
-  const showEstimates = canCreateEstimates(seatRole);
-  const showTraining = canViewTraining(seatRole);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -715,364 +997,43 @@ export function SearchTrigger() {
         setOpen((current) => !current);
       }
     }
+    function onOpenSearch() {
+      setOpen(true);
+    }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_SEARCH_EVENT, onOpenSearch);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_SEARCH_EVENT, onOpenSearch);
+    };
   }, []);
 
   return (
     <>
-      {/* A visible field on tablet and up, so people know search (and ⌘K) exists; an icon on phones. */}
       <Button
         variant="ghost"
-        size="icon"
+        size={onSettings ? "sm" : "icon"}
         className={cn(
           "text-muted-foreground hover:text-foreground",
-          "sm:h-9 sm:w-auto sm:max-w-md sm:min-w-0 sm:flex-1 sm:justify-start sm:gap-2 sm:rounded-full sm:border sm:border-input sm:bg-muted/50 sm:px-3 sm:font-normal sm:hover:bg-muted",
-          onSettings && "h-9 w-auto min-w-0 flex-1 justify-start gap-2 rounded-full border border-input bg-muted/50 px-3 font-normal",
+          onSettings &&
+            "h-9 min-w-0 flex-1 justify-start gap-2 rounded-full border border-[#e6e1db] bg-[#f6f5f3] px-3 font-normal hover:bg-[#f3f1ee] sm:max-w-md",
+          hideOnDesktop && !onSettings && "md:hidden",
         )}
         onClick={() => setOpen(true)}
         aria-label="Search"
         title="Search (⌘K)"
       >
         <Search className="size-4" />
-        <span className={cn("truncate text-sm", onSettings ? "inline" : "hidden sm:inline")}>
-          Search jobs, contacts, people
-        </span>
-        <span className="ml-auto hidden rounded-md border bg-background px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">
-          ⌘K
-        </span>
+        {onSettings ? (
+          <>
+            <span className="truncate text-sm">Search jobs, contacts, people</span>
+            <span className="ml-auto hidden rounded-md border bg-white px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">
+              ⌘K
+            </span>
+          </>
+        ) : null}
       </Button>
-      {open ? (
-      <CommandDialog
-        open={open}
-        onOpenChange={setOpen}
-        title="Search TheRoofingCRM"
-        description="Jump to a pursuit, job, or contact"
-        className="sm:max-w-lg"
-      >
-        <Command>
-          <CommandInput placeholder="Search by project, owner, city, or phone..." />
-          <CommandList>
-            <CommandEmpty>No matching records.</CommandEmpty>
-            <CommandGroup heading="Pursuits">
-              {opportunities.map((opportunity) => (
-                <CommandItem
-                  key={opportunity.id}
-                  value={`${opportunity.code} ${opportunity.name} ${opportunity.location}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/opportunities/${opportunity.id}`);
-                  }}
-                >
-                  <span className="min-w-0 truncate">{opportunity.name}</span>
-                  {opportunity.code ? (
-                    <span className="ml-auto font-mono text-xs text-muted-foreground">
-                      {opportunity.code}
-                    </span>
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            <CommandGroup heading="Jobs">
-              {jobs.map((job) => {
-                const homeowner = contacts.find((contact) => contact.id === job.primaryContactId);
-                return (
-                <CommandItem
-                  key={job.id}
-                  value={`${job.code} ${job.name} ${job.location} ${homeowner?.name ?? ""} ${phoneSearchText(homeowner?.phone)}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/jobs?job=${job.id}`);
-                  }}
-                >
-                  <span className="min-w-0 truncate">{job.name}</span>
-                  {job.code ? (
-                    <span className="ml-auto font-mono text-xs text-muted-foreground">{job.code}</span>
-                  ) : null}
-                </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            <CommandGroup heading="Tasks">
-              <CommandItem
-                value="tasks todo desk reminders deadline assign"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/tasks");
-                }}
-              >
-                Task desk
-              </CommandItem>
-              {tasks
-                .filter((task) => !task.completed)
-                .slice(0, 12)
-                .map((task) => (
-                  <CommandItem
-                    key={task.id}
-                    value={`${task.title} ${taskAssignees(task).join(" ")} task`}
-                    onSelect={() => {
-                      setOpen(false);
-                      router.push("/tasks");
-                    }}
-                  >
-                    <span className="min-w-0 truncate">{task.title}</span>
-                    {taskAssignees(task).length ? (
-                      <span className="ml-auto max-w-[45%] truncate text-xs text-muted-foreground">
-                        {formatTaskAssignees(task)}
-                      </span>
-                    ) : null}
-                  </CommandItem>
-                ))}
-            </CommandGroup>
-            <CommandGroup heading="Inbox">
-              <CommandItem
-                value="inbox messages texts sms photon homeowner"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/messages");
-                }}
-              >
-                Texts with homeowners
-              </CommandItem>
-              <CommandItem
-                value="inbox mail gmail email job"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/mail");
-                }}
-              >
-                Mail tagged to jobs
-              </CommandItem>
-            </CommandGroup>
-            <CommandGroup heading="Photos">
-              <CommandItem
-                value="photos company feed field"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/photos");
-                }}
-              >
-                All company photos
-              </CommandItem>
-            </CommandGroup>
-            <CommandGroup heading="Contacts">
-              {contacts.map((contact) => (
-                <CommandItem
-                  key={contact.id}
-                  value={`${contact.name} ${contact.title} ${contact.email} ${phoneSearchText(contact.phone)}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/contacts?contact=${contact.id}`);
-                  }}
-                >
-                  {contact.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            {showInsurance ? (
-            <CommandGroup heading="Insurance">
-              <CommandItem
-                value="insurance claims supplements checks carrier"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/insurance");
-                }}
-              >
-                Insurance desk
-              </CommandItem>
-              {(jobInsurance ?? []).map((claim) => {
-                const job = jobs.find((item) => item.id === claim.jobId);
-                return (
-                  <CommandItem
-                    key={claim.id}
-                    value={`${claim.carrier} ${claim.claimNumber} ${claim.policyNumber} ${claim.adjusterName} ${claim.adjusterEmail} ${phoneSearchText(claim.adjusterPhone)} ${job?.name ?? ""} ${job?.code ?? ""} supplement`}
-                    onSelect={() => {
-                      setOpen(false);
-                      router.push(jobRecordHref(claim.jobId, { tab: "insurance" }));
-                    }}
-                  >
-                    <span className="min-w-0 truncate">
-                      {claim.carrier || "Claim"}
-                      {claim.claimNumber ? ` · ${claim.claimNumber}` : ""}
-                    </span>
-                    <span className="ml-auto truncate text-xs text-muted-foreground">{job?.name}</span>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            ) : null}
-            {showLiens ? (
-            <CommandGroup heading="Liens">
-              <CommandItem
-                value="liens lien tracker mechanic materialman waiver deadline"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/liens");
-                }}
-              >
-                Lien tracker
-              </CommandItem>
-              {(jobLiens ?? []).map((record) => {
-                const job = jobs.find((item) => item.id === record.jobId);
-                return (
-                  <CommandItem
-                    key={record.id}
-                    value={`${record.ownerName} ${record.propertyAddress} ${record.state} ${job?.name ?? ""} ${job?.code ?? ""} lien waiver`}
-                    onSelect={() => {
-                      setOpen(false);
-                      router.push(jobRecordHref(record.jobId, { tab: "liens" }));
-                    }}
-                  >
-                    <span className="min-w-0 truncate">
-                      {job?.name ?? "Lien file"}
-                      {record.ownerName ? ` · ${record.ownerName}` : ""}
-                    </span>
-                    <span className="ml-auto truncate text-xs text-muted-foreground">{job?.code}</span>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            ) : null}
-            {showPayAtClose ? (
-            <CommandGroup heading="Pay at close">
-              <CommandItem
-                value="pay at close desk equity risk closing title escrow"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/pay-at-close");
-                }}
-              >
-                Pay at close desk
-              </CommandItem>
-              {(jobPayAtClose ?? []).map((record) => {
-                const job = jobs.find((item) => item.id === record.jobId);
-                return (
-                  <CommandItem
-                    key={record.id}
-                    value={`${record.titleCompany} ${record.escrowOfficer} ${record.escrowFileNumber} ${record.listingAgent} ${record.signerNames} ${job?.name ?? ""} ${job?.code ?? ""} pay at close`}
-                    onSelect={() => {
-                      setOpen(false);
-                      router.push(jobRecordHref(record.jobId, { tab: "pay-at-close" }));
-                    }}
-                  >
-                    <span className="min-w-0 truncate">
-                      {job?.name ?? "Pay at close"}
-                      {record.titleCompany ? ` · ${record.titleCompany}` : ""}
-                    </span>
-                    <span className="ml-auto truncate text-xs text-muted-foreground">{job?.code}</span>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            ) : null}
-            {showEstimates ? (
-            <CommandGroup heading="Estimates">
-              {viewer && canManageSettings(viewer.role, viewer) ? (
-                <CommandItem
-                  value="price book catalog labor material settings"
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push("/settings/price-book");
-                  }}
-                >
-                  Price book
-                </CommandItem>
-              ) : null}
-              <CommandItem
-                value="estimate templates company"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/estimates/templates");
-                }}
-              >
-                Company templates
-              </CommandItem>
-              {estimates.map((estimate) => (
-                <CommandItem
-                  key={estimate.id}
-                  value={`${estimate.number} ${estimate.name}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/estimates/${estimate.id}`);
-                  }}
-                >
-                  {estimate.number} · {estimate.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            ) : null}
-            {showFinancials ? (
-            <CommandGroup heading="Invoices">
-              {invoices.map((invoice) => (
-                <CommandItem
-                  key={invoice.id}
-                  value={`${invoice.number} ${invoice.name}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/invoices/${invoice.id}`);
-                  }}
-                >
-                  {invoice.number} · {invoice.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            ) : null}
-            <CommandGroup heading="Material orders">
-              <CommandItem
-                value="material order templates company hail roof"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/material-orders/templates");
-                }}
-              >
-                Material order templates
-              </CommandItem>
-              {(materialOrders ?? []).map((order) => (
-                <CommandItem
-                  key={order.id}
-                  value={`${order.number} ${order.vendor} material order`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/material-orders/${order.id}`);
-                  }}
-                >
-                  {order.number}
-                  {order.vendor.trim() ? ` · ${order.vendor}` : ""}
-                </CommandItem>
-              ))}
-              {(materialOrderTemplates ?? []).map((template) => (
-                <CommandItem
-                  key={template.id}
-                  value={`${template.name} ${template.vendor} material order template`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/material-orders/templates/${template.id}`);
-                  }}
-                >
-                  {template.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            {showTraining ? (
-            <CommandGroup heading="Training">
-              {COURSE.chapters.map((chapter) => (
-                <CommandItem
-                  key={chapter.id}
-                  value={`${chapter.title} ${chapter.tagline} training ${chapter.id}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/training/${chapter.id}`);
-                  }}
-                >
-                  {chapter.title}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            ) : null}
-          </CommandList>
-        </Command>
-      </CommandDialog>
-      ) : null}
+      {open ? <AppSearch open={open} onOpenChange={setOpen} /> : null}
     </>
   );
 }
@@ -1180,76 +1141,217 @@ function LoginAsDialog({
   );
 }
 
-export function UserMenu() {
-  const router = useRouter();
-  const { signOut, user, loginAsOptions, viewer, impersonatedStaff, stopLoginAs } = useCrm();
-  const [loginAsOpen, setLoginAsOpen] = useState(false);
-  const seatPhoto = (impersonatedStaff ?? viewer)?.photoUrl?.trim() ?? "";
+function accountRoleShort(role: SeatRole | undefined) {
+  if (role === "company_admin") return "Admin";
+  if (!role) return "";
+  return SEAT_ROLE_LABELS[role];
+}
+
+const accountMenuRow =
+  "mx-2 cursor-pointer gap-3 rounded-[10px] py-2.5 pr-3 pl-5 text-sm font-normal text-foreground focus:bg-[#f4f3f1] focus:text-foreground";
+
+const accountMenuFrame =
+  "w-[min(22.5rem,calc(100vw-1.5rem))] min-w-[min(22.5rem,calc(100vw-1.5rem))] overflow-hidden rounded-[18px] p-0 shadow-[0_18px_50px_-20px_rgba(20,20,20,0.4)] ring-black/[0.06]";
+
+function AccountMenuBody({
+  name,
+  initials,
+  photoUrl,
+  roleLabel,
+  companyName,
+  showLoginAs,
+  actingLabel,
+  showExitLoginAs,
+  unreadCount,
+  showSettings,
+  settingsHref,
+  onLoginAs,
+  onExitLoginAs,
+  onSignOut,
+}: {
+  name: string;
+  initials: string;
+  photoUrl: string;
+  roleLabel: string;
+  companyName: string;
+  showLoginAs: boolean;
+  actingLabel: string;
+  showExitLoginAs: boolean;
+  unreadCount: number;
+  showSettings: boolean;
+  settingsHref: string;
+  onLoginAs: () => void;
+  onExitLoginAs: () => void;
+  onSignOut: () => void;
+}) {
+  const unreadLabel = unreadCount > 9 ? "9+" : String(unreadCount);
 
   return (
     <>
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            className="rounded-full"
-            aria-label="Account"
-          />
-        }
-      >
-        <Avatar size="sm">
-          {seatPhoto ? <AvatarImage src={seatPhoto} alt="" /> : null}
-          <AvatarFallback className="bg-sidebar text-sidebar-foreground">
-            {user.initials}
+      <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+        <Avatar className="size-11 after:hidden">
+          {photoUrl ? <AvatarImage src={photoUrl} alt="" /> : null}
+          <AvatarFallback className="bg-[#1a1a1a] text-sm font-semibold text-white">
+            {initials}
           </AvatarFallback>
         </Avatar>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>
-            <div className="flex flex-col">
-              <span className="text-sm text-foreground">{viewer?.name ?? user.name}</span>
-              <span className="text-xs font-normal">
-                {viewer ? SEAT_ROLE_LABELS[viewer.role] : user.title}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] leading-5 font-semibold text-foreground">{name}</p>
+          <div className="mt-1 flex min-w-0 items-center gap-2">
+            {roleLabel ? (
+              <span className="shrink-0 rounded-[5px] bg-[#fdecee] px-1.5 py-0.5 text-[12px] leading-none font-medium text-primary dark:bg-primary/15">
+                {roleLabel}
               </span>
-            </div>
-          </DropdownMenuLabel>
-        </DropdownMenuGroup>
-        {loginAsOptions.length > 0 || impersonatedStaff ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              {loginAsOptions.length > 0 ? (
-                <DropdownMenuItem onClick={() => setLoginAsOpen(true)}>Login As…</DropdownMenuItem>
-              ) : null}
-              {impersonatedStaff ? (
-                <DropdownMenuItem onClick={() => stopLoginAs()}>Exit Login As</DropdownMenuItem>
-              ) : null}
-            </DropdownMenuGroup>
-          </>
-        ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => router.push("/profile")}>Profile</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => router.push("/settings/notifications")}>Notifications</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => router.push("/settings/cassio")}>Cassio on iMessage</DropdownMenuItem>
-        {viewer &&
-        (canManageSettings(viewer.role, viewer) || canManageAutomations(viewer.role, viewer)) ? (
-          <DropdownMenuItem
-            onClick={() =>
-              router.push(
-                canManageSettings(viewer.role, viewer) ? "/settings" : "/settings/automations",
-              )
-            }
-          >
+            ) : null}
+            {companyName ? (
+              <span className="truncate text-[13px] text-muted-foreground">{companyName}</span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {showLoginAs || showExitLoginAs ? (
+        <div className="px-4 pb-3">
+          {showLoginAs ? (
+            <DropdownMenuItem
+              className="gap-2.5 rounded-[12px] border border-dashed border-[#d4d4d4] bg-transparent px-3 py-2.5 text-sm focus:bg-[#f7f6f5] focus:text-foreground dark:border-neutral-600"
+              onClick={onLoginAs}
+            >
+              <UserRoundArrowLeft className="size-[18px] scale-x-[-1] text-muted-foreground" aria-hidden />
+              <span className="font-medium text-foreground">Login as...</span>
+              {actingLabel ? (
+                <span className="ml-auto max-w-36 truncate text-[13px] text-muted-foreground">
+                  {actingLabel}
+                </span>
+              ) : (
+                <span className="ml-auto" />
+              )}
+              <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+            </DropdownMenuItem>
+          ) : null}
+          {showExitLoginAs ? (
+            <DropdownMenuItem
+              className="mt-1 h-8 cursor-pointer justify-center rounded-[10px] text-xs font-medium text-muted-foreground focus:text-foreground"
+              onClick={onExitLoginAs}
+            >
+              Exit login as
+            </DropdownMenuItem>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="h-px bg-border" />
+
+      <div className="py-2">
+        <DropdownMenuItem className={accountMenuRow} nativeButton={false} render={<Link href="/profile" />}>
+          <User className="size-[18px] text-muted-foreground" aria-hidden />
+          Profile
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className={cn(accountMenuRow, "focus:[&_[data-notification-count]]:text-primary-foreground")}
+          nativeButton={false}
+          render={<Link href="/settings/notifications" />}
+        >
+          <Bell className="size-[18px] text-muted-foreground" aria-hidden />
+          Notifications
+          {unreadCount > 0 ? (
+            <span
+              data-notification-count=""
+              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground"
+            >
+              {unreadLabel}
+            </span>
+          ) : null}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className={cn(
+            accountMenuRow,
+            "[&_svg:first-child]:text-primary focus:[&_svg:first-child]:text-primary focus:[&_svg:last-child]:text-muted-foreground",
+          )}
+          nativeButton={false}
+          render={<Link href="/settings/cassio" />}
+        >
+          <MessageCircle className="size-[18px] text-primary" aria-hidden />
+          Cassio on iMessage
+          <ArrowUpRight className="ml-auto size-4 text-muted-foreground" aria-hidden />
+        </DropdownMenuItem>
+        {showSettings ? (
+          <DropdownMenuItem className={accountMenuRow} nativeButton={false} render={<Link href={settingsHref} />}>
+            <Settings className="size-[18px] text-muted-foreground" aria-hidden />
             Settings
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem onClick={() => void signOut()}>Sign out</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    {loginAsOpen ? <LoginAsDialog open onOpenChange={setLoginAsOpen} /> : null}
+      </div>
+
+      <div className="h-px bg-border" />
+
+      <DropdownMenuItem
+        variant="destructive"
+        className="cursor-pointer gap-3 rounded-none py-3.5 pr-4 pl-7 text-sm font-semibold focus:bg-[#fdecee]"
+        onClick={onSignOut}
+      >
+        <LogOut className="size-[18px]" aria-hidden />
+        Sign out
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+export function UserMenu() {
+  const { signOut, user, company, loginAsOptions, viewer, impersonatedStaff, stopLoginAs } = useCrm();
+  const [loginAsOpen, setLoginAsOpen] = useState(false);
+  const unreadCount = useNotificationUnreadCount();
+  const seatPhoto = (impersonatedStaff ?? viewer)?.photoUrl?.trim() ?? "";
+  const showLoginAs = loginAsOptions.length > 0;
+  const actingLabel = impersonatedStaff
+    ? impersonatedStaff.name.trim().split(/\s+/)[0] || impersonatedStaff.name
+    : accountRoleShort(viewer?.role ?? user.role);
+  const showSettings = Boolean(
+    viewer && (canManageSettings(viewer.role, viewer) || canManageAutomations(viewer.role, viewer)),
+  );
+  const settingsHref =
+    viewer && canManageSettings(viewer.role, viewer) ? "/settings" : "/settings/automations";
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="rounded-full"
+              aria-label="Account"
+            />
+          }
+        >
+          <Avatar size="sm">
+            {seatPhoto ? <AvatarImage src={seatPhoto} alt="" /> : null}
+            <AvatarFallback className="bg-sidebar text-sidebar-foreground">
+              {user.initials}
+            </AvatarFallback>
+          </Avatar>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={10} className={accountMenuFrame}>
+          <AccountMenuBody
+            name={viewer?.name ?? user.name}
+            initials={viewer?.initials || user.initials}
+            photoUrl={viewer?.photoUrl?.trim() ?? ""}
+            roleLabel={viewer ? SEAT_ROLE_LABELS[viewer.role] : user.title}
+            companyName={(company.name || user.company || "").trim()}
+            showLoginAs={showLoginAs}
+            actingLabel={actingLabel}
+            showExitLoginAs={Boolean(impersonatedStaff)}
+            unreadCount={unreadCount}
+            showSettings={showSettings}
+            settingsHref={settingsHref}
+            onLoginAs={() => setLoginAsOpen(true)}
+            onExitLoginAs={() => stopLoginAs()}
+            onSignOut={() => void signOut()}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {loginAsOpen ? <LoginAsDialog open onOpenChange={setLoginAsOpen} /> : null}
     </>
   );
 }

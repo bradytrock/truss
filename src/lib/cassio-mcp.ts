@@ -227,14 +227,14 @@ export function cassioMcpTools() {
     {
       name: "move_job",
       description:
-        "In a private text, move a job on the board. Columns: lead, proposal_sent, in_progress, supplementing, punch, complete, on_hold, unqualified, lost. Ask them to reply yes. Yes save it counts. Then call this tool again.",
+        "In a private text, move a job on the board. Columns: lead, inspection, proposal_sent, in_progress, supplementing, punch, complete, on_hold, unqualified, lost. Inspection sits between lead and proposal sent. Ask them to reply yes. Yes save it counts. Then call this tool again.",
       inputSchema: {
         type: "object",
         properties: {
           job: { type: "string", description: "Job code or person name." },
           column: {
             type: "string",
-            enum: ["lead", "proposal_sent", "in_progress", "supplementing", "punch", "complete", "on_hold", "unqualified", "lost"],
+            enum: ["lead", "inspection", "proposal_sent", "in_progress", "supplementing", "punch", "complete", "on_hold", "unqualified", "lost"],
           },
         },
         required: ["job", "column"],

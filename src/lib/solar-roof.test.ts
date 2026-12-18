@@ -41,6 +41,7 @@ import {
   versionNote,
   type GeoBounds,
   type RasterGrid,
+  type RasterPlane,
   type SolarSegment,
 } from "./solar-roof.ts";
 
@@ -68,9 +69,14 @@ assert.equal(snapWasteChoice(9), 8);
 assert.equal(snapWasteChoice(11), 10);
 assert.equal(snapWasteChoice(13), 12);
 assert.equal(snapWasteChoice(16), 15);
-assert.equal(snapWasteChoice(20), 17);
+assert.equal(snapWasteChoice(20), 20);
+assert.equal(snapWasteChoice(25), 20);
 assert.equal(suggestedSatelliteWaste({ facets: 2, hipsLf: 0, valleysLf: 0, squares: 30 }), 10);
 assert.equal(suggestedSatelliteWaste({ facets: 14, hipsLf: 40, valleysLf: 64, squares: 34 }), 17);
+// Shed 8%, simple hip ~15%, very cut-up roof 20%.
+assert.equal(suggestedSatelliteWaste({ facets: 1, hipsLf: 0, valleysLf: 0, squares: 12 }), 8);
+assert.equal(suggestedSatelliteWaste({ facets: 4, hipsLf: 100, valleysLf: 0, squares: 30 }), 15);
+assert.equal(suggestedSatelliteWaste({ facets: 18, hipsLf: 220, valleysLf: 180, squares: 40 }), 20);
 
 assert.equal(normalizeAddressKey({ street: " 123 Main St.", city: "Dallas", state: "TX", postalCode: "75201" }), "123 main st dallas tx 75201");
 assert.equal(coordKey(32.90123, -97.10049), "32.9012,-97.1005");
@@ -661,9 +667,11 @@ function withinPct(got: number, expected: number, pct: number, label: string) {
       if ((mask[row * width + col] ?? 0) <= 0) continue;
       const hMain = H - Math.abs(row + 0.5 - mainRidgeRow) * mpp * pitchTan;
       const hStem = H - Math.abs(col + 0.5 - stemRidgeCol) * mpp * pitchTan;
-      if (row < 52 && col >= 52) dsm[row * width + col] = hMain;
+      // Where the wings overlap south of the main ridge, the stem roof runs
+      // into the main roof: the higher surface wins, which forms the valleys.
+      if (col >= 52 || row < mainRidgeRow) dsm[row * width + col] = hMain;
       else if (row >= 52) dsm[row * width + col] = hStem;
-      else dsm[row * width + col] = Math.min(hMain, hStem);
+      else dsm[row * width + col] = Math.max(hMain, hStem);
     }
   }
   const lTrace = traceRoofRaster(
@@ -675,11 +683,19 @@ function withinPct(got: number, expected: number, pct: number, label: string) {
       { id: "se", col: 44, row: 76, pitchDegrees: sixTwelve, azimuthDegrees: 90, heightMeters: H - 4 * pitchTan, areaMeters2: 300 },
     ],
   );
-  const expValley = 8 * Math.sqrt(2 + pitchTan * pitchTan) * FT_PER_M;
-  // Before: valleys under-detected / mislabeled as hip or ridge on elongated joins.
+  // Two valleys (stem east and stem west into the main south plane), each 8m run.
+  const expValley = 2 * 8 * Math.sqrt(2 + pitchTan * pitchTan) * FT_PER_M;
+  const expRidge = (32 + 32) * FT_PER_M;
+  const expEave = (32 + 16 + 24 + 24) * FT_PER_M;
+  const expRake = 6 * (8 / pitchCos) * FT_PER_M;
   withinPct(lTrace.lengths.valleysLf, expValley, 0.05, "L valley");
-  assert.ok(lTrace.edges.some((edge) => edge.kind === "valley"), "L valley label");
-  assert.ok(lTrace.lengths.eavesLf > 200, `L eave ${lTrace.lengths.eavesLf}`);
+  withinPct(lTrace.lengths.ridgesLf, expRidge, 0.03, "L ridge");
+  withinPct(lTrace.lengths.eavesLf, expEave, 0.03, "L eave");
+  withinPct(lTrace.lengths.rakesLf, expRake, 0.03, "L rake");
+  assert.ok(lTrace.lengths.hipsLf < 2, `L hip ${lTrace.lengths.hipsLf}`);
+  assert.equal(lTrace.lengths.flashingLf, 0);
+  assert.equal(lTrace.lengths.stepFlashingLf, 0);
+  assert.equal(lTrace.edges.filter((edge) => edge.kind === "valley").length, 2, "L valley label");
 }
 
 // Interior unlabeled holes (chimney) must not inflate outer eaves/rakes.
@@ -820,6 +836,119 @@ function withinPct(got: number, expected: number, pct: number, label: string) {
   assert.ok((outlineOnly.roof?.totalSquares ?? 0) > 1);
   assert.ok((outlineOnly.roof?.totalSquares ?? 0) < houseSq / 2, `outline reused the house ${outlineOnly.roof?.totalSquares}`);
   assert.match(outlineOnly.componentKey, /mask:/);
+}
+
+
+/**
+ * Solar-like house: 0.25 m pixels, DSM noise, missing-height speckles, a tree
+ * over one corner, planes with a few degrees of pitch/azimuth error, and a
+ * lower garage against the house wall. Before the rewrite this read 128' of
+ * eave (of 289'), 95' of valleys on a roof with none, and no step flashing.
+ */
+function solarLikeHouse(withTree: boolean) {
+  // Hip house 24×12 m (6/12, eave 6 m) with a lower gable garage 8×8 m on the east (eave 3 m).
+  const mpp = 0.25;
+  const margin = 4;
+  const width = Math.round((32 + margin * 2) / mpp);
+  const height = Math.round((12 + margin * 2) / mpp);
+  const tan = 0.5;
+  let seed = 7;
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  type Part = "n" | "s" | "e" | "w" | "gn" | "gs";
+  function surface(E: number, N: number): { h: number; part: Part } | null {
+    if (E >= 0 && E < 24 && N >= 0 && N < 12) {
+      const dW = E, dE = 24 - E, dS = N, dN = 12 - N;
+      const m = Math.min(dW, dE, dS, dN);
+      const part: Part = m === dN ? "n" : m === dS ? "s" : m === dE ? "e" : "w";
+      return { h: 6 + tan * m, part };
+    }
+    if (E >= 24 && E < 32 && N >= 2 && N < 10) {
+      return { h: 3 + tan * (4 - Math.abs(N - 6)), part: N >= 6 ? "gn" : "gs" };
+    }
+    return null;
+  }
+  const mask = new Uint8Array(width * height);
+  const dsm = new Float32Array(width * height);
+  const pixels = new Map<Part, Array<[number, number]>>();
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      const E = (col + 0.5) * mpp - margin;
+      const N = (height - row - 0.5) * mpp - margin;
+      const hit = surface(E, N);
+      const index = row * width + col;
+      if (!hit) {
+        dsm[index] = 0.3 * rand();
+        continue;
+      }
+      mask[index] = 1;
+      let h = hit.h + (rand() + rand() + rand() - 1.5) * 0.15;
+      if (withTree && Math.hypot(E - 2, N - 11) < 2.5) h += 5; // tree canopy over the NW corner
+      if (rand() < 0.005) h = Number.NaN;
+      dsm[index] = h;
+      const list = pixels.get(hit.part) ?? [];
+      list.push([col, row]);
+      pixels.set(hit.part, list);
+    }
+  }
+  const spec: Record<Part, { az: number; pitchErr: number; azErr: number }> = {
+    n: { az: 0, pitchErr: 1, azErr: 2 },
+    s: { az: 180, pitchErr: -0.5, azErr: -1.5 },
+    e: { az: 90, pitchErr: 0.5, azErr: 1 },
+    w: { az: 270, pitchErr: 0, azErr: -2 },
+    gn: { az: 0, pitchErr: 1, azErr: 2.5 },
+    gs: { az: 180, pitchErr: -1, azErr: 0 },
+  };
+  const planes: RasterPlane[] = (Object.keys(spec) as Part[]).map((part) => {
+    const list = pixels.get(part)!;
+    let sc = 0, sr = 0, minCol = Infinity, maxCol = -Infinity, minRow = Infinity, maxRow = -Infinity;
+    for (const [c, r] of list) {
+      sc += c + 0.5; sr += r + 0.5;
+      minCol = Math.min(minCol, c); maxCol = Math.max(maxCol, c + 1);
+      minRow = Math.min(minRow, r); maxRow = Math.max(maxRow, r + 1);
+    }
+    const col = sc / list.length, row = sr / list.length;
+    const E = col * mpp - margin, N = (height - row) * mpp - margin;
+    return {
+      id: part,
+      col,
+      row,
+      bbox: { minCol, maxCol, minRow, maxRow },
+      pitchDegrees: sixTwelve + spec[part].pitchErr,
+      azimuthDegrees: (spec[part].az + spec[part].azErr + 360) % 360,
+      heightMeters: surface(E, N)!.h,
+      areaMeters2: (list.length * mpp * mpp) / Math.cos(Math.atan(0.5)),
+    };
+  });
+  return traceRoofRaster({ width, height, metersPerPixel: mpp, mask, dsm }, planes);
+}
+{
+  const clear = solarLikeHouse(false);
+  const ft = (m: number) => m * FT_PER_M;
+  const rakeTrue = 2 * Math.hypot(4, 2);
+  withinPct(clear.lengths.ridgesLf, ft(12 + 8), 0.04, "house ridge");
+  withinPct(clear.lengths.hipsLf, ft(4 * Math.hypot(6 * Math.SQRT2, 3)), 0.04, "house hip");
+  withinPct(clear.lengths.eavesLf, ft(2 * (24 + 12) + 2 * 8), 0.03, "house eave");
+  withinPct(clear.lengths.rakesLf, ft(rakeTrue), 0.04, "garage rake");
+  withinPct(clear.lengths.stepFlashingLf, ft(rakeTrue), 0.04, "garage step flashing");
+  assert.equal(clear.lengths.valleysLf, 0, "no valleys on a hip house");
+  assert.equal(clear.lengths.flashingLf, 0, "no headwall on this house");
+  assert.ok(clear.planeFit > 0.97, `house fit ${clear.planeFit}`);
+  // No seam may run across the roof: nothing longer than the house's long side.
+  const longest = Math.max(...clear.edges.map((edge) => edge.feet));
+  assert.ok(longest <= ft(24) * 1.03, `edge crosses the roof: ${longest}`);
+  for (const edge of clear.edges.filter((item) => item.kind === "hip")) {
+    assert.ok(edge.feet <= ft(Math.hypot(6 * Math.SQRT2, 3)) * 1.08, `hip too long: ${edge.feet}`);
+  }
+
+  // A tree hides part of one corner. Lengths drop a little there; nothing new appears.
+  const treed = solarLikeHouse(true);
+  assert.ok(treed.lengths.eavesLf > clear.lengths.eavesLf * 0.88, `tree eave ${treed.lengths.eavesLf}`);
+  assert.ok(treed.lengths.hipsLf > clear.lengths.hipsLf * 0.8, `tree hip ${treed.lengths.hipsLf}`);
+  assert.equal(treed.lengths.valleysLf, 0);
+  assert.ok(Math.abs(treed.lengths.ridgesLf - clear.lengths.ridgesLf) < 3, `tree ridge ${treed.lengths.ridgesLf}`);
 }
 
 console.log("solar-roof tests passed");

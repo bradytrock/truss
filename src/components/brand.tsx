@@ -20,12 +20,18 @@ export function TheRoofingCrmMark({ className }: { className?: string }) {
   );
 }
 
-export function ProductWordmark({ className }: { className?: string }) {
+export function ProductWordmark({
+  className,
+  leadClassName = "text-primary",
+}: {
+  className?: string;
+  leadClassName?: string;
+}) {
   const lead = "TheRoofing";
   const rest = PRODUCT_NAME.startsWith(lead) ? PRODUCT_NAME.slice(lead.length) : "";
   return (
     <span className={className}>
-      <span className="text-primary">{rest ? lead : PRODUCT_NAME}</span>
+      <span className={leadClassName}>{rest ? lead : PRODUCT_NAME}</span>
       {rest}
     </span>
   );

@@ -37,6 +37,7 @@ const mute = "border-border bg-transparent font-medium text-muted-foreground";
 const stageClass: Record<PipelineStage, string> = {
   pursuing: quiet,
   estimating: quiet,
+  inspection: quiet,
   bid_submitted: hot,
   interview: hot,
   supplementing: hot,
@@ -88,6 +89,7 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
 
 const workClass: Record<WorkColumn, string> = {
   lead: quiet,
+  inspection: quiet,
   proposal_sent: hot,
   in_progress: hot,
   supplementing: hot,

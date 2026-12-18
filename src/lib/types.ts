@@ -4,6 +4,7 @@ import type { LeadSource } from "@/lib/lead-sources";
 export const PIPELINE_STAGES = [
   "pursuing",
   "estimating",
+  "inspection",
   "bid_submitted",
   "interview",
   "supplementing",
@@ -702,9 +703,9 @@ export interface Estimate {
   selectedPackage: string;
   /** Markup % on the included line sum before discount and tax. Ignored when subtotalOverride is set. */
   marginPercent: number;
-  /** When set, customer/contract subtotal before discount and tax. Null uses the line sum (plus margin). */
+  /** When set, customer/contract subtotal before discount and tax. Customer-facing proposals then hide unit prices and line amounts. Null uses the line sum (plus margin). */
   subtotalOverride: number | null;
-  /** Hide unit prices and line amounts on customer-facing proposals, share links, and PDFs. */
+  /** Hide unit prices and line amounts on customer-facing proposals, share links, and PDFs. A lump-sum subtotal hides them even when this is off. */
   hideLinePrices: boolean;
   /** Company contract used for locked terms. Null means the company default. */
   contractTypeId: string | null;
@@ -863,6 +864,7 @@ export interface InvoiceLine {
   description: string;
   quantity: number;
   unit: string;
+  /** Homeowner price. Negative is a credit. */
   unitCost: number;
   sortOrder: number;
 }
@@ -1695,6 +1697,7 @@ export interface CrmState {
 export const STAGE_LABELS: Record<PipelineStage, string> = {
   pursuing: "Lead",
   estimating: "Supplementing",
+  inspection: "Inspection",
   bid_submitted: "Proposal sent",
   interview: "Follow-up",
   supplementing: "Supplementing",
@@ -1711,6 +1714,7 @@ export const SELECTABLE_PIPELINE_STAGES = PIPELINE_STAGES.filter(
 export const STAGE_PROBABILITY: Record<PipelineStage, number> = {
   pursuing: 15,
   estimating: 30,
+  inspection: 30,
   bid_submitted: 45,
   interview: 65,
   supplementing: 80,

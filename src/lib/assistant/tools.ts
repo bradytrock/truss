@@ -182,7 +182,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
   },
   {
     name: "move_job",
-    description: "Move a job on the board. Order: lead, proposal_sent, supplementing, in_progress, punch, complete, on_hold, unqualified, lost. Unqualified is not a delete and does not count against close rate. Supplementing is the combined estimating and supplementing column, immediately before In progress.",
+    description: "Move a job on the board. Order: lead, inspection, proposal_sent, supplementing, in_progress, punch, complete, on_hold, unqualified, lost. Inspection sits between lead and proposal sent and keeps the job in preconstruction. Unqualified is not a delete and does not count against close rate. Supplementing is the combined estimating and supplementing column, immediately before In progress.",
     status: "Moving the job…",
     gate: "any",
     parameters: object(
@@ -190,7 +190,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
         job: str("Job id or code"),
         column: {
           type: "string",
-          enum: ["lead", "proposal_sent", "supplementing", "in_progress", "punch", "complete", "on_hold", "unqualified", "lost"],
+          enum: ["lead", "inspection", "proposal_sent", "supplementing", "in_progress", "punch", "complete", "on_hold", "unqualified", "lost"],
         },
       },
       ["job", "column"],
@@ -371,7 +371,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
   {
     name: "convert_estimate_to_invoice",
     description:
-      "Turn an existing estimate’s included lines into a draft invoice. The invoice keeps the estimate name. Do not ask them to rename it or to fill in template, contract, or measurement fields.",
+      "Turn an existing estimate’s included lines into a draft invoice. Only after both homeowners have signed, or a signed contract is on file. The invoice keeps the estimate name. Do not ask them to rename it or to fill in template, contract, or measurement fields.",
     status: "Converting the estimate…",
     gate: "ops",
     parameters: object({ estimate: str("Estimate id or number") }, ["estimate"]),
