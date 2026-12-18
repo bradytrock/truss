@@ -12,6 +12,7 @@ import {
   type ShareDocumentChrome,
 } from "@/components/share-frame";
 import { downloadInvoicePdf } from "@/lib/document-pdf";
+import { filesForInvoicePdf, invoiceAttachmentSkipMessage } from "@/lib/invoice-pdf-attachments";
 import { useCrm } from "@/lib/crm-store";
 import { documentProjectManager, letterheadCompanyForRecord } from "@/lib/document-owner";
 import { derivedInvoiceStatus } from "@/lib/money";
@@ -106,7 +107,13 @@ export function ShareInvoiceClient({
                       name: job.name,
                     }
                   : { name: fromStore.name },
-              }).catch(() => toast.error("Could not build the PDF."))
+                files: filesForInvoicePdf(crm.invoiceFiles, fromStore.id),
+              })
+                .then((skipped) => {
+                  const skipMessage = invoiceAttachmentSkipMessage(skipped);
+                  if (skipMessage) toast.message(skipMessage);
+                })
+                .catch(() => toast.error("Could not build the PDF."))
             }
           />
         }
