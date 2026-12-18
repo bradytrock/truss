@@ -22,6 +22,7 @@ import {
   groupEstimateLines,
   lineAmount,
   lineIncluded,
+  proposalHidesLinePrices,
   toClientFacingProposal,
   totalsForPackage,
 } from "@/lib/estimate-totals";
@@ -137,7 +138,7 @@ export function EstimateTotals({
       <PaperTotals rows={rows} pill={{ label: "TOTAL", value: formatMoney(totals.total) }} />
       {totals.optionalCount > 0 ? (
         <p className="text-xs text-muted-foreground">
-          {estimate.hideLinePrices
+          {proposalHidesLinePrices(estimate)
             ? `${totals.optionalCount} optional item${totals.optionalCount === 1 ? "" : "s"} not in this total.`
             : `${formatMoney(totals.optionalTotal)} in optional work is not in this total.`}
         </p>
@@ -167,7 +168,7 @@ function ProposalLineList({
           <PaperTableRow
             key={line.id}
             muted={!included}
-            hidePrices={estimate.hideLinePrices}
+            hidePrices={proposalHidesLinePrices(estimate)}
             heading={
               <div className="flex flex-wrap items-center gap-2">
                 {line.optional && selectable && onToggleOptional ? (
@@ -367,7 +368,7 @@ export function ProposalDocument({
         <p className="text-sm text-muted-foreground">No line items on this proposal yet.</p>
       ) : (
         <div className="min-w-0 space-y-5">
-          <PaperTableHead hidePrices={estimate.hideLinePrices} />
+          <PaperTableHead hidePrices={proposalHidesLinePrices(estimate)} />
           {printSections.map((section) => (
             <section key={section.key || section.name || "items"}>
               {section.kind === "option" ? (

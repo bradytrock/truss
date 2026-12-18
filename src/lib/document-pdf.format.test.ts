@@ -218,6 +218,46 @@ async function main() {
   assert.match(markedUp, /\bsq\b/);
   assert.doesNotMatch(markedUp, /\bLS\b/);
 
+  const lumpLine = {
+    ...lines[0]!,
+    title: "CertainTeed Landmark AR",
+    description: "Lifetime warranty",
+    quantity: 27,
+    unit: "sq",
+    unitCost: 136.84,
+  };
+  const lumpPdf = await textFromPdf(
+    await buildEstimatePdf({
+      estimate: { ...estimate, subtotalOverride: 9565.76, hideLinePrices: false, number: "EST-LUMP" },
+      lines: [lumpLine],
+      company,
+      customer: "David Proctor",
+    }),
+  );
+  assert.match(lumpPdf, /CertainTeed Landmark AR/);
+  assert.match(lumpPdf, /Lifetime warranty/);
+  assert.match(lumpPdf, /\b27\b/);
+  assert.match(lumpPdf, /\bsq\b/);
+  assert.match(lumpPdf, /\$9,565\.76/);
+  assert.doesNotMatch(lumpPdf, /\$136\.84/);
+  assert.doesNotMatch(lumpPdf, /\$3,694\.68/);
+  assert.doesNotMatch(lumpPdf, /\bRATE\b/);
+  assert.doesNotMatch(lumpPdf, /\bAMOUNT\b/);
+
+  const itemizedPdf = await textFromPdf(
+    await buildEstimatePdf({
+      estimate: { ...estimate, subtotalOverride: null, hideLinePrices: false, number: "EST-ITEM" },
+      lines: [lumpLine],
+      company,
+      customer: "David Proctor",
+    }),
+  );
+  assert.match(itemizedPdf, /CertainTeed Landmark AR/);
+  assert.match(itemizedPdf, /\$136\.84/);
+  assert.match(itemizedPdf, /\$3,694\.68/);
+  assert.match(itemizedPdf, /\bRATE\b/);
+  assert.match(itemizedPdf, /\bAMOUNT\b/);
+
   const gbbText = await textFromPdf(
     await buildEstimatePdf({
       estimate: { ...estimate, packageMode: "gbb", selectedPackage: "better", number: "EST-GBB" },
