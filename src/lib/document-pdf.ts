@@ -5,9 +5,18 @@ import {
   gbbPrintSections,
   isGbbEstimate,
   listEstimateOptions,
+  resolveSelectedPackage,
   scopedEstimateLines,
 } from "@/lib/estimate-packages";
-import { formatDate, formatMoney, formatDateTimeUtc } from "@/lib/format";
+import {
+  buildGbbPdfModel,
+  gbbAuthorizationCopy,
+  gbbPdfLede,
+  gbbReviewCue,
+  type GbbPdfModel,
+  type GbbPdfOption,
+} from "@/lib/gbb-pdf-model";
+import { formatDate, formatMoney, formatPhone, formatDateTimeUtc } from "@/lib/format";
 import { formatJobSite } from "@/lib/leads";
 import { photosForEstimateLine } from "@/lib/estimate-line-photos";
 import { writePdfLetterhead, loadLogoForPdf } from "@/lib/letterhead-pdf";
@@ -90,6 +99,7 @@ type Doc = {
   setFillColor: (r: number, g?: number, b?: number) => void;
   text: (text: string | string[], x: number, y: number, options?: PdfTextOptions) => void;
   setCharSpace: (space: number) => void;
+  circle: (x: number, y: number, r: number, style?: string) => void;
   splitTextToSize: (text: string, width: number) => string[];
   getTextWidth: (text: string) => number;
   line: (x1: number, y1: number, x2: number, y2: number) => void;
@@ -1074,6 +1084,972 @@ async function writePaperAuthorization(
   return { y: y + 8, page };
 }
 
+type Rgb = { r: number; g: number; b: number };
+const GBB_BLACK: Rgb = { r: 17, g: 17, b: 17 };
+const GBB_WASH: Rgb = { r: 255, g: 241, b: 242 };
+const GBB_HAIR: Rgb = { r: 226, g: 226, b: 226 };
+const GBB_SOFT: Rgb = { r: 243, g: 243, b: 243 };
+const GBB_ON_BLACK: Rgb = { r: 188, g: 188, b: 188 };
+const GBB_WHITE: Rgb = { r: 255, g: 255, b: 255 };
+
+type GbbPageRefs = {
+  selection: number;
+  termsStart: number | null;
+  termsEnd: number | null;
+  sign: number;
+};
+
+type EstimatePdfSource = {
+  estimate: Estimate;
+  lines: EstimateLine[];
+  company: CompanySettings;
+  customer: string;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
+  secondCustomerPhone?: string | null;
+  secondCustomerEmail?: string | null;
+  projectManager?: ProjectManagerContact | null;
+  primaryCustomer?: string;
+  secondCustomer?: string | null;
+  contractorName?: string;
+  jobCode?: string | null;
+  files?: Array<{ name: string }>;
+};
+
+function writeTracked(
+  doc: Doc,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+  color: Rgb,
+  space = 0.35,
+) {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(size);
+  ink(doc, color);
+  doc.setCharSpace(space);
+  doc.text(text.toUpperCase(), x, y);
+  doc.setCharSpace(0);
+}
+
+function drawCheckBox(doc: Doc, x: number, y: number, size: number, checked: boolean, onDark: boolean) {
+  doc.setLineWidth(1);
+  draw(doc, onDark ? { r: 210, g: 210, b: 210 } : { r: 130, g: 130, b: 130 });
+  if (checked) {
+    fill(doc, onDark ? GBB_WHITE : PAPER_INK);
+    doc.roundedRect(x, y, size, size, 1.4, 1.4, "FD");
+    doc.setLineWidth(1.3);
+    draw(doc, onDark ? PAPER_INK : GBB_WHITE);
+    doc.line(x + 2, y + size * 0.52, x + size * 0.4, y + size - 2);
+    doc.line(x + size * 0.4, y + size - 2, x + size - 1.7, y + 2.2);
+  } else {
+    doc.roundedRect(x, y, size, size, 1.4, 1.4, "S");
+  }
+}
+
+function reservedLines(doc: Doc, texts: string[], width: number, fontSize: number) {
+  let count = 1;
+  for (const text of texts) {
+    count = Math.max(count, wrapText(doc, text, width, fontSize).filter(Boolean).length);
+  }
+  return count;
+}
+
+function writeGbbContinueHeader(doc: Doc, number: string, title: string) {
+  writeRedRule(doc);
+  const right = contentRight(doc);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  ink(doc, PAPER_RED);
+  doc.text(`ESTIMATE  ${number}`, PAPER_INSET, 28);
+  doc.setFont("helvetica", "normal");
+  ink(doc, PAPER_MUTED);
+  const titleLine = wrappedLines(doc, title, right - PAPER_INSET - 150)[0] ?? "";
+  doc.text(titleLine, right, 28, { align: "right" });
+  draw(doc, GBB_HAIR);
+  doc.setLineWidth(0.6);
+  doc.line(PAPER_INSET, 38, right, 38);
+  return 54;
+}
+
+async function drawGbbCoverHeader(doc: Doc, company: CompanySettings, number: string) {
+  writeRedRule(doc);
+  const right = contentRight(doc);
+  const lines = paperCompanyLines(company);
+  const logo = company.logoUrl?.trim() ? await loadLogoForPdf(company.logoUrl) : null;
+  let textX = PAPER_INSET;
+  let bottom = 22;
+  if (logo) {
+    const scale = Math.min(64 / logo.width, 36 / logo.height);
+    const w = logo.width * scale;
+    const h = logo.height * scale;
+    doc.addImage(logo.data, logo.format, PAPER_INSET, 16, w, h);
+    textX = PAPER_INSET + w + 10;
+    bottom = 16 + h;
+  }
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  ink(doc, PAPER_INK);
+  const nameWidth = Math.max(160, right - textX - 130);
+  const nameLines = wrappedLines(doc, lines.name, nameWidth);
+  doc.text(nameLines, textX, 26);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  ink(doc, PAPER_MUTED);
+  const phone = formatPhone(company.phone);
+  const contact = [phone && phone !== "—" ? phone : "", company.website?.trim() || company.email?.trim() || ""]
+    .filter(Boolean)
+    .join(" · ");
+  let next = 26 + nameLines.length * 12;
+  for (const line of [lines.address.join(" · "), contact, lines.license].filter(Boolean)) {
+    const wrapped = wrappedLines(doc, line, nameWidth);
+    doc.text(wrapped, textX, next);
+    next += wrapped.length * 10;
+  }
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  ink(doc, PAPER_RED);
+  doc.text("ESTIMATE", right, 26, { align: "right" });
+  doc.setFontSize(16);
+  ink(doc, PAPER_INK);
+  doc.text(number, right, 44, { align: "right" });
+  const ruleY = Math.max(next, bottom, 52) + 8;
+  draw(doc, GBB_HAIR);
+  doc.setLineWidth(0.7);
+  doc.line(PAPER_INSET, ruleY, right, ruleY);
+  return ruleY + 18;
+}
+
+function gbbPeopleHeight(doc: Doc, people: PaperPartyCard["people"], innerW: number) {
+  let height = 26;
+  for (const person of people) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    height += wrappedLines(doc, person.name || "—", innerW).length * 13;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    for (const row of person.rows) height += wrappedLines(doc, row.value, innerW).length * 11;
+    height += 6;
+  }
+  return Math.max(68, height + 8);
+}
+
+function drawGbbPartyCard(
+  doc: Doc,
+  label: string,
+  people: PaperPartyCard["people"],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  fill(doc, PAPER_CARD);
+  doc.roundedRect(x, y, width, height, 8, 8, "F");
+  writeTracked(doc, label, x + 12, y + 16, 7, PAPER_MUTED, 0.7);
+  let cursor = y + 32;
+  const innerW = width - 24;
+  for (const person of people) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    ink(doc, PAPER_INK);
+    const names = wrappedLines(doc, person.name || "—", innerW);
+    doc.text(names, x + 12, cursor);
+    cursor += names.length * 13;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    for (const row of person.rows) {
+      const bits = wrappedLines(doc, row.value, innerW);
+      doc.text(bits, x + 12, cursor);
+      cursor += bits.length * 11;
+    }
+    cursor += 6;
+  }
+}
+
+function gbbCardHeight(doc: Doc, option: GbbPdfOption, width: number) {
+  const inner = width - 20;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  const productLines = Math.min(3, Math.max(1, wrappedLines(doc, option.product, inner).length));
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  const noteLines = Math.min(2, Math.max(1, wrappedLines(doc, option.priceNote, inner).length));
+  let specs = 0;
+  if (option.specs.length) {
+    specs += 8;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    for (const spec of option.specs) {
+      specs += 10 + Math.min(2, Math.max(1, wrappedLines(doc, spec.value, inner).length)) * 10 + 3;
+    }
+  }
+  return 16 + 13 + productLines * 12 + 16 + noteLines * 9 + specs + 22 + 18;
+}
+
+function drawGbbOptionCard(
+  doc: Doc,
+  option: GbbPdfOption,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  checked: boolean,
+) {
+  const premium = option.tone === "premium";
+  const value = option.tone === "value";
+  const fg = premium ? GBB_WHITE : PAPER_INK;
+  const muted = premium ? GBB_ON_BLACK : PAPER_MUTED;
+  if (premium) {
+    fill(doc, GBB_BLACK);
+    doc.roundedRect(x, y, width, height, 8, 8, "F");
+  } else {
+    fill(doc, GBB_WHITE);
+    draw(doc, value ? PAPER_RED : GBB_HAIR);
+    doc.setLineWidth(value ? 1.6 : 0.9);
+    doc.roundedRect(x, y, width, height, 8, 8, "FD");
+  }
+  const inner = width - 20;
+  let cursor = y + 18;
+  writeTracked(doc, option.grade, x + 10, cursor, 7.5, muted, 0.7);
+  cursor += 13;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  ink(doc, fg);
+  const productLines = wrappedLines(doc, option.product, inner).slice(0, 3);
+  doc.text(productLines, x + 10, cursor);
+  cursor += productLines.length * 12 + 2;
+  doc.setFontSize(13);
+  doc.text(formatMoney(option.total), x + 10, cursor);
+  cursor += 14;
+  doc.setFont("helvetica", option.priceNoteEmphasis ? "bold" : "normal");
+  doc.setFontSize(7.5);
+  ink(doc, option.priceNoteEmphasis && !premium ? PAPER_RED : muted);
+  const noteLines = wrappedLines(doc, option.priceNote, inner).slice(0, 2);
+  doc.text(noteLines, x + 10, cursor);
+  cursor += noteLines.length * 9 + 4;
+  if (option.specs.length) {
+    draw(doc, premium ? { r: 55, g: 55, b: 55 } : GBB_HAIR);
+    doc.setLineWidth(0.6);
+    doc.line(x + 10, cursor, x + width - 10, cursor);
+    cursor += 12;
+    for (const spec of option.specs) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      ink(doc, muted);
+      doc.text(spec.label, x + 10, cursor);
+      cursor += 9;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      ink(doc, fg);
+      const valueLines = wrappedLines(doc, spec.value, inner).slice(0, 2);
+      doc.text(valueLines, x + 10, cursor);
+      cursor += valueLines.length * 10 + 3;
+    }
+  }
+  const buttonH = 22;
+  const buttonY = y + height - buttonH - 10;
+  const buttonX = x + 10;
+  const buttonW = width - 20;
+  fill(doc, premium ? { r: 42, g: 42, b: 42 } : value ? GBB_WASH : GBB_SOFT);
+  doc.roundedRect(buttonX, buttonY, buttonW, buttonH, 5, 5, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  const labelW = doc.getTextWidth(option.selectLabel);
+  const pairX = buttonX + Math.max(8, (buttonW - (labelW + 16)) / 2);
+  drawCheckBox(doc, pairX, buttonY + 6, 10, checked, premium);
+  ink(doc, fg);
+  doc.text(option.selectLabel, pairX + 14, buttonY + 15);
+  if (option.badge) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.5);
+    doc.setCharSpace(0.4);
+    const badge = "BEST VALUE";
+    const badgeW = doc.getTextWidth(badge) + 12;
+    doc.setCharSpace(0);
+    const badgeX = x + (width - badgeW) / 2;
+    const badgeY = y - 7;
+    fill(doc, PAPER_RED);
+    doc.roundedRect(badgeX, badgeY, badgeW, 14, 2, 2, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setCharSpace(0.4);
+    doc.text(badge, badgeX + 6, badgeY + 10);
+    doc.setCharSpace(0);
+  }
+}
+
+function drawGbbCards(doc: Doc, options: GbbPdfOption[], y: number, selectedKey: string) {
+  const n = options.length;
+  const gap = 8;
+  const available = contentRight(doc) - PAPER_INSET;
+  let cardW = (available - gap * (n - 1)) / Math.max(n, 1);
+  if (n === 1) cardW = Math.min(230, available);
+  if (n === 2) cardW = Math.min(250, (available - gap) / 2);
+  const height = Math.max(...options.map((option) => gbbCardHeight(doc, option, cardW)));
+  const top = y + 8;
+  options.forEach((option, index) => {
+    drawGbbOptionCard(doc, option, PAPER_INSET + index * (cardW + gap), top, cardW, height, option.key === selectedKey);
+  });
+  return top + height + 14;
+}
+
+function drawGbbIncluded(doc: Doc, items: string[], y: number) {
+  if (!items.length) return y;
+  writeTracked(doc, "Included in every option", PAPER_INSET, y, 7.5, PAPER_MUTED, 0.35);
+  y += 16;
+  const columns = 3;
+  const gap = 10;
+  const colW = (contentRight(doc) - PAPER_INSET - gap * (columns - 1)) / columns;
+  items.forEach((item, index) => {
+    const col = index % columns;
+    const row = Math.floor(index / columns);
+    const x = PAPER_INSET + col * (colW + gap);
+    const baseline = y + row * 14;
+    fill(doc, PAPER_RED);
+    doc.circle(x + 2.2, baseline - 2, 1.7, "F");
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    ink(doc, PAPER_INK);
+    doc.text(wrappedLines(doc, item, colW - 14)[0] ?? item, x + 9, baseline);
+  });
+  return y + Math.ceil(items.length / columns) * 14 + 2;
+}
+
+type GbbDetailCols = {
+  left: number;
+  right: number;
+  width: number;
+  descX: number;
+  descW: number;
+  qtyX: number;
+  unitX: number;
+  rateX: number;
+  amountX: number;
+  hidePrices: boolean;
+};
+
+function gbbDetailCols(doc: Doc, hidePrices: boolean): GbbDetailCols {
+  const left = PAPER_INSET;
+  const right = contentRight(doc);
+  const width = right - left;
+  if (hidePrices) {
+    return { left, right, width, descX: left + 8, descW: width - 120, qtyX: right - 64, unitX: right - 10, rateX: right, amountX: right, hidePrices };
+  }
+  return {
+    left,
+    right,
+    width,
+    descX: left + 8,
+    descW: width - 248,
+    qtyX: right - 188,
+    unitX: right - 142,
+    rateX: right - 72,
+    amountX: right - 8,
+    hidePrices,
+  };
+}
+
+function paintGbbDetailChunk(
+  doc: Doc,
+  cols: GbbDetailCols,
+  grade: string,
+  rows: Array<{ title: string; qty: string; unit: string; rate: string; amount: string; height: number }>,
+  showTotal: boolean,
+  totalText: string,
+  y: number,
+) {
+  const headerH = 20;
+  const totalH = showTotal ? 22 : 0;
+  const chunkH = headerH + rows.reduce((sum, row) => sum + row.height, 0) + totalH;
+  fill(doc, GBB_WHITE);
+  draw(doc, GBB_HAIR);
+  doc.setLineWidth(0.8);
+  doc.roundedRect(cols.left, y, cols.width, Math.max(chunkH, headerH), 6, 6, "FD");
+  fill(doc, PAPER_CARD);
+  doc.rect(cols.left + 1, y + 5, cols.width - 2, 14, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7);
+  ink(doc, PAPER_MUTED);
+  doc.text("DESCRIPTION", cols.descX, y + 14);
+  doc.text("QTY", cols.qtyX, y + 14, { align: "right" });
+  doc.text("UNIT", cols.unitX, y + 14, { align: "right" });
+  if (!cols.hidePrices) {
+    doc.text("RATE", cols.rateX, y + 14, { align: "right" });
+    doc.text("AMOUNT", cols.amountX, y + 14, { align: "right" });
+  }
+  let cursor = y + headerH;
+  rows.forEach((row, index) => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    ink(doc, PAPER_INK);
+    const lines = wrappedLines(doc, row.title, cols.descW);
+    doc.text(lines, cols.descX, cursor + 12);
+    doc.text(row.qty, cols.qtyX, cursor + 12, { align: "right" });
+    doc.text(row.unit, cols.unitX, cursor + 12, { align: "right" });
+    if (!cols.hidePrices) {
+      doc.text(row.rate, cols.rateX, cursor + 12, { align: "right" });
+      doc.setFont("helvetica", "bold");
+      doc.text(row.amount, cols.amountX, cursor + 12, { align: "right" });
+    }
+    cursor += row.height;
+    if (index < rows.length - 1 || showTotal) {
+      draw(doc, { r: 236, g: 236, b: 236 });
+      doc.setLineWidth(0.4);
+      doc.line(cols.left + 8, cursor, cols.right - 8, cursor);
+    }
+  });
+  if (showTotal) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    ink(doc, PAPER_INK);
+    doc.text(`${grade} total`, cols.descX, cursor + 15);
+    doc.text(totalText, cols.amountX, cursor + 15, { align: "right" });
+  }
+  return y + chunkH;
+}
+
+function drawGbbDetailBanner(doc: Doc, option: GbbPdfOption, hidePrices: boolean, y: number) {
+  const right = contentRight(doc);
+  const grade = option.grade.toUpperCase();
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  ink(doc, PAPER_RED);
+  doc.setCharSpace(0.45);
+  doc.text(grade, PAPER_INSET, y);
+  const gradeW = doc.getTextWidth(grade);
+  doc.setCharSpace(0);
+  const price = formatMoney(option.total);
+  doc.setFontSize(12);
+  ink(doc, PAPER_INK);
+  const priceW = hidePrices ? 0 : doc.getTextWidth(price);
+  if (!hidePrices) doc.text(price, right, y, { align: "right" });
+  const titleX = PAPER_INSET + gradeW + 8;
+  const titleW = Math.max(80, right - titleX - priceW - 10);
+  const titleLines = wrappedLines(doc, option.detailTitle, titleW);
+  doc.text(titleLines, titleX, y);
+  return y + Math.max(16, titleLines.length * 14) + 6;
+}
+
+function drawGbbSelection(
+  doc: Doc,
+  model: GbbPdfModel,
+  y: number,
+  selectedKey: string,
+  cue: string,
+  ensure: EnsureFn,
+) {
+  const width = contentRight(doc) - PAPER_INSET;
+  const rowH = 36;
+  const headerH = 34;
+  const boxH = headerH + 10 + model.options.length * (rowH + 4) + 8;
+  y = ensure(y, boxH + 22);
+  const page = doc.getNumberOfPages();
+  fill(doc, GBB_BLACK);
+  doc.roundedRect(PAPER_INSET, y, width, boxH, 8, 8, "F");
+  fill(doc, GBB_WHITE);
+  doc.roundedRect(PAPER_INSET + 1.2, y + headerH, width - 2.4, boxH - headerH - 1.2, 6, 6, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.setTextColor(255, 255, 255);
+  doc.text("Select your option", PAPER_INSET + 14, y + 22);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(190, 190, 190);
+  doc.text("Check one - it becomes your contract total", contentRight(doc) - 14, y + 21, { align: "right" });
+  let cursor = y + headerH + 8;
+  for (const option of model.options) {
+    const rowX = PAPER_INSET + 10;
+    const rowW = width - 20;
+    if (option.tone === "value") {
+      fill(doc, GBB_WASH);
+      doc.roundedRect(rowX, cursor, rowW, rowH, 6, 6, "F");
+    }
+    drawCheckBox(doc, rowX + 8, cursor + 11, 12, option.key === selectedKey, false);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    ink(doc, PAPER_INK);
+    doc.text(option.grade, rowX + 28, cursor + 16);
+    let textX = rowX + 28 + doc.getTextWidth(option.grade) + 8;
+    if (option.badge) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6);
+      doc.setCharSpace(0.3);
+      const badge = "BEST VALUE";
+      const badgeW = doc.getTextWidth(badge) + 8;
+      doc.setCharSpace(0);
+      fill(doc, PAPER_RED);
+      doc.roundedRect(textX, cursor + 7, badgeW, 11, 2, 2, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setCharSpace(0.3);
+      doc.text(badge, textX + 4, cursor + 15);
+      doc.setCharSpace(0);
+      textX += badgeW + 6;
+    }
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    ink(doc, PAPER_MUTED);
+    doc.text(wrappedLines(doc, option.subtitle, Math.max(40, rowW - 150))[0] ?? "", rowX + 28, cursor + 28);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    ink(doc, PAPER_INK);
+    doc.text(formatMoney(option.total), rowX + rowW - 10, cursor + 22, { align: "right" });
+    cursor += rowH + 4;
+  }
+  y = boxH + y + 14;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  ink(doc, PAPER_RED);
+  doc.text(cue, contentRight(doc), y, { align: "right" });
+  return { y: y + 16, page };
+}
+
+async function drawGbbEstimatePdf(input: EstimatePdfSource, refs: GbbPageRefs) {
+  const doc = await createDoc();
+  const found: GbbPageRefs = { selection: refs.selection, termsStart: null, termsEnd: null, sign: refs.sign };
+  const site = paperSiteTitle({
+    street: input.estimate.street,
+    city: input.estimate.city,
+    state: input.estimate.state,
+    postalCode: input.estimate.postalCode,
+    name: input.estimate.name,
+    kindTitle: "Estimate",
+  });
+  const continueTitle =
+    [input.estimate.street, input.estimate.city].map((part) => part?.trim() ?? "").filter(Boolean).join(", ") || site.title;
+  const addPage = () => {
+    doc.addPage();
+    return writeGbbContinueHeader(doc, input.estimate.number, continueTitle);
+  };
+  const ensure: EnsureFn = (y, needed) => (y + needed < contentBottom(doc) ? y : addPage());
+  const totalFor = (key: string) => totalsForPackage(input.estimate, input.lines, key).total;
+  const model = buildGbbPdfModel({
+    estimateName: input.estimate.name,
+    intro: input.estimate.intro,
+    lines: input.lines,
+    totalFor,
+  });
+  const locked =
+    input.estimate.status === "accepted" ||
+    Boolean(input.estimate.signatureImage?.trim()) ||
+    Boolean(input.estimate.acceptedAt);
+  const selectedKey = locked ? resolveSelectedPackage(input.estimate, input.lines) : "";
+  const ledeFor = (page: number) =>
+    gbbPdfLede({
+      intro: input.estimate.intro,
+      count: model.optionCount,
+      squares: model.squares,
+      roofing: model.roofing,
+      page,
+    });
+
+  let y = await drawGbbCoverHeader(doc, input.company, input.estimate.number);
+  const kicker = input.estimate.name?.trim() ?? "";
+  const showKicker =
+    Boolean(kicker) &&
+    kicker.toLowerCase() !== site.title.toLowerCase() &&
+    !site.title.toLowerCase().startsWith(kicker.toLowerCase());
+  if (showKicker) {
+    writeTracked(doc, kicker, PAPER_INSET, y, 8, PAPER_MUTED, 0.4);
+    y += 16;
+  }
+  const meta = [
+    { label: "Issued", value: paperIssuedAt(input.estimate) ? formatDate(paperIssuedAt(input.estimate)) : "—" },
+    { label: "Valid until", value: input.estimate.validUntil ? formatDate(input.estimate.validUntil) : "—" },
+    { label: "Job", value: input.jobCode?.trim() || "—" },
+  ];
+  const metaW = 228;
+  const leftW = contentRight(doc) - PAPER_INSET - metaW - 12;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(20);
+  ink(doc, PAPER_INK);
+  const streetLines = wrappedLines(doc, site.title, leftW);
+  doc.text(streetLines, PAPER_INSET, y);
+  meta.forEach((item, index) => {
+    const x = contentRight(doc) - metaW + index * (metaW / meta.length);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    ink(doc, PAPER_MUTED);
+    doc.text(item.label, x, y - 1);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    ink(doc, PAPER_INK);
+    doc.text(item.value, x, y + 12);
+  });
+  y += streetLines.length * 24;
+  if (site.locality) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    ink(doc, PAPER_MUTED);
+    doc.text(site.locality, PAPER_INSET, y);
+    y += 14;
+  }
+  y += 8;
+  const prepared = paperPreparedForCard({
+    customer: input.customer,
+    primary: input.primaryCustomer,
+    second: input.secondCustomer,
+    phone: input.customerPhone,
+    email: input.customerEmail,
+    secondPhone: input.secondCustomerPhone,
+    secondEmail: input.secondCustomerEmail,
+  });
+  const managerCard = paperManagerCard(input.projectManager, input.company.phone);
+  const managerName = managerCard.people[0]?.name?.trim() ?? "";
+  const showManager = Boolean(managerName && managerName !== "—");
+  const gap = 10;
+  const cards = showManager ? 2 : 1;
+  const cardW = (contentRight(doc) - PAPER_INSET - gap * (cards - 1)) / cards;
+  const partyH = Math.max(
+    gbbPeopleHeight(doc, prepared.people, cardW - 24),
+    showManager ? gbbPeopleHeight(doc, managerCard.people, cardW - 24) : 0,
+  );
+  drawGbbPartyCard(doc, "Prepared for", prepared.people, PAPER_INSET, y, cardW, partyH);
+  if (showManager) {
+    drawGbbPartyCard(doc, "Your project manager", managerCard.people, PAPER_INSET + cardW + gap, y, cardW, partyH);
+  }
+  y += partyH + 18;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(16);
+  ink(doc, PAPER_INK);
+  doc.text(model.heading, PAPER_INSET, y);
+  y += 16;
+  const ledeWidth = contentRight(doc) - PAPER_INSET;
+  const ledeCount = reservedLines(doc, [ledeFor(refs.selection), ledeFor(99)], ledeWidth, 9);
+  const ledeLines = wrapText(doc, ledeFor(refs.selection), ledeWidth, 9).filter(Boolean);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  ink(doc, { r: 70, g: 70, b: 70 });
+  ledeLines.forEach((line, index) => doc.text(line, PAPER_INSET, y + index * 12));
+  y += ledeCount * 12 + 10;
+  y = drawGbbCards(doc, model.options, y, selectedKey);
+  const includedH = model.included.length ? 16 + Math.ceil(model.included.length / 3) * 14 + 8 : 0;
+  if (includedH && y + includedH >= contentBottom(doc)) y = addPage();
+  const includedOnCover = doc.getNumberOfPages() === 1;
+  y = drawGbbIncluded(doc, model.included, y);
+  if (includedOnCover || y + 120 >= contentBottom(doc)) y = addPage();
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(16);
+  ink(doc, PAPER_INK);
+  doc.text("Line-item detail", PAPER_INSET, y);
+  y += 16;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  ink(doc, PAPER_MUTED);
+  doc.text("Every item that makes up each option total, largest first.", PAPER_INSET, y);
+  y += 18;
+  const cols = gbbDetailCols(doc, Boolean(input.estimate.hideLinePrices));
+  for (const option of model.options) {
+    const totals = totalsForPackage(input.estimate, input.lines, option.key);
+    const rows = option.lines.map((line) => {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      const pieces = wrappedLines(doc, line.title, cols.descW);
+      return {
+        title: line.title,
+        qty: paperQtyLabel(line.quantity),
+        unit: customerUnitLabel(line.unit),
+        rate: formatMoney(line.rate),
+        amount: formatMoney(line.amount),
+        height: Math.max(18, pieces.length * 11 + 6),
+      };
+    });
+    if (totals.discount > 0) {
+      rows.push({
+        title: discountLineLabel(input.estimate),
+        qty: "",
+        unit: "",
+        rate: "",
+        amount: `-${formatMoney(totals.discount)}`,
+        height: 18,
+      });
+    }
+    if (totals.tax > 0) {
+      rows.push({
+        title: `Tax (${input.estimate.taxRate}%)`,
+        qty: "",
+        unit: "",
+        rate: "",
+        amount: formatMoney(totals.tax),
+        height: 18,
+      });
+    }
+    const leadRows = Math.min(rows.length, 5);
+    const leadH =
+      32 +
+      20 +
+      rows.slice(0, leadRows).reduce((sum, row) => sum + row.height, 0) +
+      (leadRows === rows.length ? 22 : 0);
+    if (rows.length && y + leadH >= contentBottom(doc)) y = addPage();
+    y = drawGbbDetailBanner(doc, option, cols.hidePrices, y);
+    let index = 0;
+    while (index < rows.length) {
+      if (contentBottom(doc) - y < 48) y = addPage();
+      let count = 0;
+      let used = 20;
+      while (index + count < rows.length) {
+        const rowH = rows[index + count]!.height;
+        const isLast = index + count + 1 === rows.length;
+        if (used + rowH + (isLast ? 22 : 0) >= contentBottom(doc) - y) break;
+        used += rowH;
+        count += 1;
+      }
+      if (count === 0) {
+        if (y > 80) {
+          y = addPage();
+          continue;
+        }
+        count = 1;
+      }
+      if (index > 0 && y < 80) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        ink(doc, PAPER_RED);
+        doc.text(`${option.grade.toUpperCase()} continued`, PAPER_INSET, y);
+        y += 12;
+      }
+      const showTotal = index + count >= rows.length;
+      y = paintGbbDetailChunk(doc, cols, option.grade, rows.slice(index, index + count), showTotal, formatMoney(totals.total), y) + 8;
+      index += count;
+    }
+    y += 8;
+  }
+
+  const cue = gbbReviewCue({ termsStart: refs.termsStart, termsEnd: refs.termsEnd, signPage: refs.sign });
+  const selection = drawGbbSelection(doc, model, y, selectedKey, cue, ensure);
+  found.selection = selection.page;
+  y = selection.y;
+  const optionalCount = input.lines.filter((line) => line.optional && !line.selected).length;
+  if (optionalCount > 0) {
+    y = writeParagraph(
+      doc,
+      input.estimate.hideLinePrices
+        ? `${optionalCount} optional item${optionalCount === 1 ? "" : "s"} not in this total.`
+        : `${optionalCount} optional item${optionalCount === 1 ? "" : "s"} not in these totals.`,
+      y,
+      contentRight(doc) - PAPER_INSET,
+      8,
+      ensure,
+    );
+  }
+  if (input.estimate.notes?.trim()) {
+    y = ensure(y + 4, 24);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    ink(doc, PAPER_MUTED);
+    doc.text("NOTES", PAPER_INSET, y);
+    y += 12;
+    y = writeParagraph(doc, input.estimate.notes, y, contentRight(doc) - PAPER_INSET, 9, ensure);
+  }
+  const attachmentNames = (input.files ?? []).map((file) => file.name.trim()).filter(Boolean);
+  if (attachmentNames.length) {
+    y = ensure(y + 4, 24);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    ink(doc, PAPER_MUTED);
+    doc.text("ATTACHMENTS", PAPER_INSET, y);
+    y += 12;
+    y = writeParagraph(doc, attachmentNames.join("\n"), y, contentRight(doc) - PAPER_INSET, 9, ensure);
+  }
+
+  const estimateTerms = liveEstimateTerms({
+    estimate: input.estimate,
+    companyDefault: companyEstimateTermsFor(input.company, input.estimate.contractTypeId),
+  });
+  const filledTerms = filledEstimateTerms({
+    template: estimateTerms,
+    estimate: input.estimate,
+    lines: input.lines,
+    customer: input.customer,
+    company: input.company,
+  });
+  if (filledTerms.trim()) {
+    y = addPage();
+    found.termsStart = doc.getNumberOfPages();
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    ink(doc, PAPER_INK);
+    doc.text("TERMS", PAPER_INSET, y);
+    y += 18;
+    writeTermsSections(doc, filledTerms, y, { ensure, addPage });
+    found.termsEnd = doc.getNumberOfPages();
+  }
+
+  y = addPage();
+  found.sign = doc.getNumberOfPages();
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(20);
+  ink(doc, PAPER_INK);
+  doc.text("Authorization", PAPER_INSET, y);
+  y += 18;
+  const authWidth = contentRight(doc) - PAPER_INSET;
+  const authReal = gbbAuthorizationCopy(input.company.name, refs.selection);
+  const authWide = gbbAuthorizationCopy(input.company.name, 99);
+  const authCount = reservedLines(doc, [authReal, authWide], authWidth, 9.5);
+  const authLines = wrapText(doc, authReal, authWidth, 9.5).filter(Boolean);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  ink(doc, { r: 45, g: 45, b: 45 });
+  authLines.forEach((line, index) => doc.text(line, PAPER_INSET, y + index * 13));
+  y += authCount * 13 + 12;
+
+  const chipGap = 8;
+  const chipW = (authWidth - chipGap * (model.options.length - 1)) / Math.max(model.options.length, 1);
+  const chipH = 52;
+  model.options.forEach((option, index) => {
+    const x = PAPER_INSET + index * (chipW + chipGap);
+    const value = option.tone === "value";
+    fill(doc, value ? GBB_WASH : GBB_WHITE);
+    draw(doc, value ? PAPER_RED : GBB_HAIR);
+    doc.setLineWidth(value ? 1.5 : 0.9);
+    doc.roundedRect(x, y, chipW, chipH, 8, 8, "FD");
+    drawCheckBox(doc, x + 10, y + 18, 12, option.key === selectedKey, false);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    ink(doc, PAPER_INK);
+    doc.text(option.grade, x + 30, y + 22);
+    doc.setFontSize(11);
+    doc.text(formatMoney(option.total), x + 30, y + 38);
+  });
+  y += chipH + 12;
+  const barH = 36;
+  fill(doc, GBB_BLACK);
+  doc.roundedRect(PAPER_INSET, y, authWidth, barH, 8, 8, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(255, 255, 255);
+  doc.setCharSpace(0.6);
+  doc.text("CONTRACT TOTAL", PAPER_INSET + 14, y + 23);
+  doc.setCharSpace(0);
+  const chosen = model.options.find((option) => option.key === selectedKey);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(230, 230, 230);
+  doc.text(
+    chosen ? `= ${formatMoney(chosen.total)}` : "= the option checked above  ·  $ ________",
+    contentRight(doc) - 14,
+    y + 23,
+    { align: "right" },
+  );
+  y += barH + 8;
+  if (input.estimate.depositValue > 0) {
+    const deposit =
+      input.estimate.depositKind === "percent"
+        ? `A ${input.estimate.depositValue}% deposit is due when you sign.`
+        : `A ${formatMoney(input.estimate.depositValue)} deposit is due when you sign.`;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    ink(doc, PAPER_MUTED);
+    doc.text(deposit, PAPER_INSET, y + 10);
+    y += 18;
+  }
+  y += 8;
+  const names = {
+    contractor: input.contractorName || input.projectManager?.name || input.company.name,
+    primary: input.primaryCustomer || input.customer,
+    second: input.secondCustomer,
+  };
+  const signerLines = estimateSignatureLines(input.estimate, {
+    contractor: names.contractor,
+    primary: names.primary,
+    second: names.second?.trim() || input.estimate.secondSignatureName.trim() || null,
+  });
+  const homeowners = signerLines.filter((line) => line.party === "homeowner");
+  const contractor = signerLines.find((line) => line.party === "contractor");
+  const pmName = input.projectManager?.name.trim() || contractor?.name || names.contractor || input.company.name;
+  const pmImage = contractor && isSignaturePng(contractor.image) ? await loadLogoForPdf(contractor.image) : null;
+  if (homeowners.length === 1) {
+    const homeowner = homeowners[0]!;
+    const image = isSignaturePng(homeowner.image) ? await loadLogoForPdf(homeowner.image) : null;
+    const colW = (authWidth - 18) / 2;
+    const start = y;
+    const left = drawSignatureBlock(doc, {
+      image,
+      x: PAPER_INSET,
+      y: start,
+      width: colW,
+      caption: "Homeowner signature",
+      name: homeowner.name,
+      signedAt: homeowner.signedAt,
+      paper: homeowner.paper,
+      paperFileName: homeowner.paperFileName,
+    });
+    const right = drawSignatureBlock(doc, {
+      image: pmImage,
+      x: PAPER_INSET + colW + 18,
+      y: start,
+      width: colW,
+      caption: "Project manager signature",
+      name: pmName,
+      detail: paperManagerSignatureDetail(input.projectManager, input.company.name),
+      signedAt: contractor?.signedAt,
+      paper: contractor?.paper,
+      paperFileName: contractor?.paperFileName,
+    });
+    y = Math.max(left, right);
+  } else {
+    for (const line of homeowners) {
+      const image = isSignaturePng(line.image) ? await loadLogoForPdf(line.image) : null;
+      y = ensure(y, 78);
+      y = drawSignatureBlock(doc, {
+        image,
+        x: PAPER_INSET,
+        y,
+        width: authWidth,
+        caption: "Homeowner signature",
+        name: line.name,
+        signedAt: line.signedAt,
+        paper: line.paper,
+        paperFileName: line.paperFileName,
+      });
+    }
+    y = ensure(y, 92);
+    y = drawSignatureBlock(doc, {
+      image: pmImage,
+      x: PAPER_INSET,
+      y,
+      width: authWidth,
+      caption: "Project manager signature",
+      name: pmName,
+      detail: paperManagerSignatureDetail(input.projectManager, input.company.name),
+      signedAt: contractor?.signedAt,
+      paper: contractor?.paper,
+      paperFileName: contractor?.paperFileName,
+    });
+  }
+  y += 6;
+  const rescission = wrapText(doc, paperRescissionCopy(), authWidth - 24, 8).filter(Boolean);
+  const boxH = 22 + rescission.length * 11 + 10;
+  y = ensure(y, boxH);
+  fill(doc, PAPER_CARD);
+  doc.roundedRect(PAPER_INSET, y, authWidth, boxH, 8, 8, "F");
+  writeTracked(doc, "Your right to cancel", PAPER_INSET + 12, y + 16, 7, PAPER_MUTED, 0.6);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  ink(doc, { r: 50, g: 50, b: 50 });
+  rescission.forEach((line, index) => doc.text(line, PAPER_INSET + 12, y + 30 + index * 11));
+
+  stampFooters(doc, input.company);
+  return { blob: doc.output("blob"), refs: found };
+}
+
+async function renderGbbEstimatePdf(input: EstimatePdfSource) {
+  let refs: GbbPageRefs = { selection: 3, termsStart: 4, termsEnd: 5, sign: 6 };
+  let blob: Blob | null = null;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const drawn = await drawGbbEstimatePdf(input, refs);
+    blob = drawn.blob;
+    const same =
+      drawn.refs.selection === refs.selection &&
+      drawn.refs.termsStart === refs.termsStart &&
+      drawn.refs.termsEnd === refs.termsEnd &&
+      drawn.refs.sign === refs.sign;
+    refs = drawn.refs;
+    if (same) break;
+  }
+  return blob ?? new Blob();
+}
+
 export async function buildEstimatePdf(raw: {
   estimate: Estimate;
   lines: EstimateLine[];
@@ -1093,6 +2069,9 @@ export async function buildEstimatePdf(raw: {
 }) {
   const clientFacing = toClientFacingProposal(raw.estimate, raw.lines);
   const input = { ...raw, estimate: clientFacing.estimate, lines: clientFacing.lines };
+  if (isGbbEstimate(input.estimate) && listEstimateOptions(input.lines).length > 0) {
+    return renderGbbEstimatePdf(input);
+  }
   const doc = await createDoc();
   const site = paperSiteTitle({
     street: input.estimate.street,

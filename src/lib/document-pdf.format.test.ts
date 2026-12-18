@@ -279,7 +279,12 @@ async function main() {
   assert.match(gbbText, /3-tab shingles/);
   assert.match(gbbText, /Architectural shingles/);
   assert.match(gbbText, /Designer shingles/);
-  assert.match(gbbText, /Please choose the option you prefer/);
+  assert.match(gbbText, /Choose your roof/);
+  assert.match(gbbText, /Select your option/);
+  assert.match(gbbText, /Starting option/);
+  assert.match(gbbText, /Line-item detail/);
+  assert.match(gbbText, /Best value/i);
+  assert.doesNotMatch(gbbText, /Please choose the option you prefer/);
   assert.doesNotMatch(gbbText, /do not stack/);
   assert.doesNotMatch(gbbText, /This proposal is/);
 
@@ -498,13 +503,13 @@ async function main() {
   if (!/TOTAL/.test(longJoined[0] ?? "")) {
     assert.doesNotMatch(longJoined[0] ?? "", /Sign on page/, "sign cue must not float over page 1 line items");
   }
-  const signPage = longJoined.findIndex((text) => /Sign on page \d+ ->/.test(text));
+  const signPage = longJoined.findIndex((text) => /sign on page \d+ ->/i.test(text));
   assert.ok(signPage >= 0, "estimate should point at the authorization page");
-  assert.match(longJoined[signPage] ?? "", /TOTAL/);
-  const signMatch = (longJoined[signPage] ?? "").match(/Sign on page (\d+) ->/);
+  assert.match(longJoined[signPage] ?? "", /Select your option/);
+  const signMatch = (longJoined[signPage] ?? "").match(/sign on page (\d+) ->/i);
   const authPage = Number(signMatch?.[1] ?? "0") - 1;
-  assert.match(longJoined[authPage] ?? "", /AUTHORIZATION/);
-  const signItems = longEstimate[signPage]!.filter((item) => item.height > 0 && /Sign on page/.test(item.str));
+  assert.match(longJoined[authPage] ?? "", /Authorization/);
+  const signItems = longEstimate[signPage]!.filter((item) => item.height > 0 && /sign on page/i.test(item.str));
   assert.ok(signItems.length >= 1);
   const signY = signItems[0]!.y;
   const crowded = longEstimate[signPage]!.filter(
