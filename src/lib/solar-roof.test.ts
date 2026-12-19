@@ -952,3 +952,22 @@ function solarLikeHouse(withTree: boolean) {
 }
 
 console.log("solar-roof tests passed");
+
+// Unseen roof (Solar missed planes) lowers confidence and flags review.
+{
+  const { roofNeedsReview } = await import("./solar-roof.ts");
+  const unseen = deriveFromSegments([falcon], {
+    imageryDate: "2024-02-19",
+    imageryQuality: "HIGH",
+    wholeRoof: { areaMeters2: 400, groundAreaMeters2: 400 },
+    building: { areaMeters2: 520, groundAreaMeters2: 520 },
+    bounds: framed,
+    now: new Date("2026-12-08T00:00:00Z"),
+  });
+  assert.equal(unseen.areaScale, 1.3);
+  assert.ok(unseen.confidenceNotes.some((note) => note.tone === "warn" && note.text.includes("wasn't seen")));
+  assert.ok(unseen.confidenceScore < scaled.confidenceScore);
+  assert.ok(roofNeedsReview(unseen).some((reason) => reason.includes("estimated")));
+  assert.equal(roofNeedsReview(falconRoof).length, 0);
+  assert.ok(roofNeedsReview(scaled).length > 0);
+}
