@@ -915,7 +915,16 @@ export interface CompanyChartAccount {
   active: boolean;
 }
 
-export const EXPENSE_METHODS = ["credit_card", "debit", "check", "ach", "cash"] as const;
+export const EXPENSE_METHODS = [
+  "charge_account",
+  "receipt",
+  "reimbursement",
+  "credit_card",
+  "debit",
+  "check",
+  "ach",
+  "cash",
+] as const;
 export type ExpenseMethod = (typeof EXPENSE_METHODS)[number];
 
 export type PaymentPostingStatus = "pending" | "posted" | "rejected";
@@ -1862,6 +1871,9 @@ export const EXPENSE_ACCOUNT_LABELS: Record<ExpenseAccount, string> = {
 };
 
 export const EXPENSE_METHOD_LABELS: Record<ExpenseMethod, string> = {
+  charge_account: "Charge account",
+  receipt: "Receipt",
+  reimbursement: "Reimbursement",
   credit_card: "Credit card",
   debit: "Debit card",
   check: "Check",

@@ -1144,7 +1144,7 @@ async function runTool(
       let account: ExpenseAccount = isExpenseAccount(arg(args, "account"))
         ? (arg(args, "account") as ExpenseAccount)
         : guessExpenseAccount(vendor, arg(args, "memo"));
-      let method: ExpenseMethod = isExpenseMethod(arg(args, "method")) ? (arg(args, "method") as ExpenseMethod) : "credit_card";
+      let method: ExpenseMethod = isExpenseMethod(arg(args, "method")) ? (arg(args, "method") as ExpenseMethod) : "receipt";
       let date = arg(args, "date") || localYmd(new Date());
       let memo = arg(args, "memo");
       let invoiceNumber = arg(args, "invoiceNumber");

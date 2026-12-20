@@ -6,6 +6,7 @@ import {
   mentionCandidates,
   parseMentionedStaff,
 } from "@/lib/mentions";
+import { expenseQbPayWith } from "@/lib/accounting-books";
 import { invoiceTotal } from "@/lib/money";
 import { namesMatch } from "@/lib/seats";
 import type {
@@ -222,8 +223,10 @@ export function itemKindLabel(kind: QbReviewKind, item?: QbReviewItem) {
   if (kind === "invoice") return "Invoice";
   if (kind === "expense") {
     const expense = item?.kind === "expense" ? item.expense : null;
-    if (expense?.method !== "credit_card") return "Vendor bill";
-    return "Credit card charge";
+    if (expense && expenseQbPayWith(expense.method, expense.account) === "credit_card") {
+      return "Credit card charge";
+    }
+    return "Vendor bill";
   }
   return "Payment";
 }

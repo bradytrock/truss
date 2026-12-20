@@ -105,6 +105,22 @@ assert.equal(
   itemKindLabel("expense", { kind: "expense", id: "e3", expense: { jobId: "job_1", method: "credit_card" } as Expense }),
   "Credit card charge",
 );
+assert.equal(
+  itemKindLabel("expense", {
+    kind: "expense",
+    id: "e4",
+    expense: { jobId: "job_1", method: "charge_account", account: "materials" } as Expense,
+  }),
+  "Vendor bill",
+);
+assert.equal(
+  itemKindLabel("expense", {
+    kind: "expense",
+    id: "e5",
+    expense: { jobId: "job_1", method: "receipt", account: "materials" } as Expense,
+  }),
+  "Vendor bill",
+);
 
 assert.equal(parseAccountingTab("review"), "review");
 assert.equal(parseAccountingTab("expenses"), "expenses");
@@ -293,6 +309,25 @@ const achPreview = expenseQbPreview(
 assert.equal(achPreview.txnType, "Vendor bill");
 assert.equal(achPreview.customerJob, "Martinez:J-12");
 assert.equal(achPreview.payAccount, "Accounts Payable");
+
+for (const method of ["charge_account", "receipt", "reimbursement"] as const) {
+  const posted = expenseQbPreview(
+    { ...bill, method },
+    job({ id: "job_1", name: "Martinez", code: "J-12" }),
+    "Martinez",
+  );
+  assert.equal(posted.txnType, "Vendor bill");
+  assert.equal(posted.customerJob, "Martinez:J-12");
+  assert.equal(posted.payAccount, "Accounts Payable");
+}
+assert.equal(
+  expenseQbPreview(
+    { ...bill, method: "credit_card", account: "materials_material_reimbursements" },
+    job({ id: "job_1", name: "Martinez", code: "J-12" }),
+    "Martinez",
+  ).txnType,
+  "Vendor bill",
+);
 
 const jobCheckPreview = expenseQbPreview(
   { ...bill, method: "check" },

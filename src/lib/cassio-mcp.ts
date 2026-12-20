@@ -270,7 +270,7 @@ export function cassioMcpTools() {
             type: "string",
             enum: ["materials", "subcontractors", "equipment_rental", "dumpsters", "permits", "labor", "fuel", "office", "insurance", "other"],
           },
-          method: { type: "string", enum: ["credit_card", "debit", "check", "ach", "cash"] },
+          method: { type: "string", enum: ["charge_account", "receipt", "reimbursement", "credit_card", "debit", "check", "ach", "cash"] },
           date: { type: "string", description: "YYYY-MM-DD. Default today." },
           memo: { type: "string" },
           invoiceNumber: { type: "string" },
