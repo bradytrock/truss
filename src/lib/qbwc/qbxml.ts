@@ -630,7 +630,9 @@ export function readQbResponse(xml: string, fallbackMessage = ""): QbParsedRespo
   );
   const txnId = innerTag(trimmed, "TxnID");
   const listId = innerTag(ret, "ListID") || innerTag(trimmed, "ListID");
-  const fullName = innerTag(ret, "FullName") || innerTag(ret, "Name");
+  // QuickBooks returns "K&A" as "K&amp;A". Saving that escaped name makes the
+  // next job add look up a parent that is not on the Customers list.
+  const fullName = decodeEntities(innerTag(ret, "FullName") || innerTag(ret, "Name"));
   const parsed = { statusCode, statusMessage, txnId, listId, fullName };
   const code = Number(statusCode);
   if (code === 0 && (txnId || listId || /Ret>/i.test(trimmed))) {
