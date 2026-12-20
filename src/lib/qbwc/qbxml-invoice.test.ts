@@ -4,6 +4,7 @@ import {
   expenseRetHasJobCustomer,
   invoiceAddXml,
   paymentRetMatchesJob,
+  readQbResponse,
   receivePaymentAddXml,
   signedInvoiceQtyRate,
   txnVoidXml,
@@ -242,6 +243,31 @@ assert.equal(advanceFromResponse("job_add", jobOk, "", repairWork).step, "accoun
 const jobExists = "<CustomerAddRs statusCode=\"3100\" statusMessage=\"The name is already in use.\" />";
 assert.equal(advanceFromResponse("job_add", jobExists, "", expenseWork).step, "job_query");
 assert.equal(advanceFromResponse("job_add+alias", jobExists, "", expenseWork).step, "job_query+alias");
+const ampersandCustomer =
+  "<CustomerQueryRs statusCode=\"0\"><CustomerRet><ListID>80000099-1</ListID><FullName>K&amp;A Texas Rentals LLC</FullName></CustomerRet></CustomerQueryRs>";
+assert.equal(readQbResponse(ampersandCustomer).fullName, "K&A Texas Rentals LLC");
+assert.equal(
+  advanceFromResponse("customer_query", ampersandCustomer, "", {
+    kind: "invoice",
+    invoiceId: "inv-ka",
+    number: "INV-1035",
+    name: "122 Country Bend, Duncanville, TX",
+    issuedAt: "2026-12-18",
+    dueAt: "2027-01-17",
+    notes: "",
+    customerName: "K&A Texas Rentals LLC",
+    jobCode: "BJ111326-A",
+    jobName: "122 Country Bend",
+    street: "122 Country Bend",
+    city: "Duncanville",
+    state: "TX",
+    postalCode: "",
+    phone: "",
+    itemName: "Contract work",
+    lines: [],
+  }).customerName,
+  "K&A Texas Rentals LLC",
+);
 const jobFoundNoId = "<CustomerQueryRs statusCode=\"0\"><CustomerRet><FullName>Ojamaye:BJ091026-A</FullName></CustomerRet></CustomerQueryRs>";
 assert.equal(advanceFromResponse("job_query", jobFoundNoId, "", expenseWork).action, "fail");
 const billNoJob =
