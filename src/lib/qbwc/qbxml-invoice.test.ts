@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { billAddXml, expenseRetHasJobCustomer, invoiceAddXml, signedInvoiceQtyRate, txnVoidXml } from "./qbxml.ts";
+import {
+  billAddXml,
+  expenseRetHasJobCustomer,
+  invoiceAddXml,
+  paymentRetMatchesJob,
+  receivePaymentAddXml,
+  signedInvoiceQtyRate,
+  txnVoidXml,
+} from "./qbxml.ts";
 import { matchQbAccount, qbChartAccountFor } from "./accounts.ts";
 import { advanceFromResponse, receiveWorkAdvance, requestForStep } from "./steps.ts";
 import {
@@ -10,6 +18,7 @@ import {
   resolveQbwcStep,
   type QbExpenseWork,
   type QbInvoiceWork,
+  type QbPaymentWork,
 } from "./work.ts";
 
 assert.deepEqual(signedInvoiceQtyRate(1, 7482.12), { quantity: 1, unitCost: 7482.12 });
@@ -414,3 +423,44 @@ if (checkMethod && checkMethod.kind === "expense") {
   assert.match(requestForStep("expense_add", checkMethod), /<AccountQueryRq/);
   assert.doesNotMatch(requestForStep("expense_add", checkMethod), /<BillAddRq/);
 }
+
+const paymentWork: QbPaymentWork = {
+  kind: "payment",
+  paymentId: "pay-1",
+  amount: 3894.94,
+  txnDate: "2026-09-22",
+  reference: "5",
+  memo: "INV-1002",
+  customerName: "Don Ojamaye",
+  jobCode: "BJ091026-A",
+  jobName: "Ojamaye",
+  invoiceNumber: "INV-1002",
+  invoiceTxnId: "55-1789534759",
+  depositAccount: "Checking",
+  hasJob: true,
+};
+assert.equal(resolveQbwcStep("payment_add", paymentWork), "job_query");
+const paymentOnJob = { ...paymentWork, jobListId: "80000012-1789520000" };
+assert.equal(resolveQbwcStep("payment_add", paymentOnJob), "payment_add");
+const paymentXml = requestForStep("payment_add", paymentOnJob);
+assert.match(paymentXml, /<ReceivePaymentAdd>/);
+assert.match(paymentXml, /<CustomerRef>\s*<ListID>80000012-1789520000<\/ListID>/);
+assert.doesNotMatch(paymentXml, /<CustomerRef>\s*<FullName>/);
+assert.match(paymentXml, /<TxnID>55-1789534759<\/TxnID>/);
+assert.match(
+  receivePaymentAddXml({
+    requestId: "pay-parent",
+    customerName: "Homeowner",
+    txnDate: "2026-09-22",
+    amount: 10,
+  }),
+  /<CustomerRef>\s*<FullName>Homeowner<\/FullName>/,
+);
+const paymentOk =
+  '<ReceivePaymentAddRs statusCode="0"><ReceivePaymentRet><TxnID>70-1</TxnID><CustomerRef><ListID>80000012-1789520000</ListID><FullName>Don Ojamaye:BJ091026-A</FullName></CustomerRef></ReceivePaymentRet></ReceivePaymentAddRs>';
+const paymentOnParent =
+  '<ReceivePaymentAddRs statusCode="0"><ReceivePaymentRet><TxnID>71-1</TxnID><CustomerRef><ListID>80000001-1</ListID><FullName>Don Ojamaye</FullName></CustomerRef></ReceivePaymentRet></ReceivePaymentAddRs>';
+assert.equal(paymentRetMatchesJob(paymentOk, "80000012-1789520000", "Don Ojamaye:BJ091026-A"), true);
+assert.equal(paymentRetMatchesJob(paymentOnParent, "80000012-1789520000", "Don Ojamaye:BJ091026-A"), false);
+assert.equal(advanceFromResponse("payment_add", paymentOk, "", paymentOnJob).action, "complete");
+assert.equal(advanceFromResponse("payment_add", paymentOnParent, "", paymentOnJob).action, "fail");

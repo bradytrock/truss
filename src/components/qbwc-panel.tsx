@@ -216,7 +216,7 @@ export function QbwcPanel({ compact = false }: { compact?: boolean } = {}) {
           <p className="mt-2 text-xs leading-relaxed text-[#6f6a64]">
             Approved invoices land on Customer:Job. Charge-account purchases, receipts, and reimbursements post as
             a vendor bill on that same Customer:Job. Credit card charges stay credit card charges for now. Payments
-            receive against an invoice that is already in QuickBooks. The Web Connector on the office PC picks up
+            receive against an invoice that is already in QuickBooks, on that same Customer:Job. The Web Connector on the office PC picks up
             the queue on its next update.
           </p>
         </details>
@@ -232,7 +232,7 @@ export function QbwcPanel({ compact = false }: { compact?: boolean } = {}) {
           Approved invoices, expenses, and payments post into QuickBooks Desktop after you push them
           from Accounting. Invoices land on Customer:Job. Expenses post as a vendor bill or a credit card
           charge on that same Customer:Job. Office and insurance can stay on the company. Payments
-          receive against the invoice that is already in QuickBooks.
+          receive against the invoice that is already in QuickBooks, on that same Customer:Job.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 pt-4">

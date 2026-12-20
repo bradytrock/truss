@@ -7,6 +7,7 @@ import {
   customerAliasName,
   customerQueryXml,
   expenseRetMatchesJob,
+  paymentRetMatchesJob,
   invoiceAddXml,
   isQbLockMessage,
   isQbNotFoundMessage,
@@ -130,7 +131,7 @@ export function requestForStep(rawStep: string, work: QbwcWork) {
       return receivePaymentAddXml({
         requestId,
         customerName: paymentCustomerRef(work, useAlias),
-        customerListId: work.hasJob ? work.jobListId : work.customerListId,
+        customerListId: work.hasJob ? work.jobListId : undefined,
         txnDate: work.txnDate,
         refNumber: work.reference,
         amount: work.amount,
@@ -162,15 +163,15 @@ function expenseRequest(requestId: string, work: QbwcWork, useAlias: boolean) {
 }
 
 function customerAddress(work: QbwcWork) {
-  if (work.kind === "payment" || work.kind === "vendor_sync") {
+  if (work.kind === "vendor_sync") {
     return { phone: "", street: "", city: "", state: "", postalCode: "" };
   }
   return {
-    phone: work.phone,
-    street: work.street,
-    city: work.city,
-    state: work.state,
-    postalCode: work.postalCode,
+    phone: work.phone ?? "",
+    street: work.street ?? "",
+    city: work.city ?? "",
+    state: work.state ?? "",
+    postalCode: work.postalCode ?? "",
   };
 }
 
@@ -277,16 +278,20 @@ export function advanceFromResponse(
       };
     case "job_query":
       if (missing) return { action: "next", step: taggedQbwcStep("job_add", useAlias) };
-      if (needsExpenseJobListId(work) && !result.listId) {
+      if (needsJobListId(work) && !result.listId) {
         return {
           action: "fail",
           error: "QuickBooks found the job but did not return a ListID. Run the connector again.",
         };
       }
-      if (work?.kind === "expense" && result.fullName && !result.fullName.includes(":")) {
+      if (
+        (work?.kind === "expense" || work?.kind === "payment") &&
+        result.fullName &&
+        !result.fullName.includes(":")
+      ) {
         return {
           action: "fail",
-          error: `QuickBooks returned "${result.fullName}" for that job. A job expense has to hang on Customer:Job, not the customer alone.`,
+          error: `QuickBooks returned "${result.fullName}" for that job. A job payment or expense has to hang on Customer:Job, not the customer alone.`,
         };
       }
       return {
@@ -320,8 +325,9 @@ export function advanceFromResponse(
         ? { action: "fail", error: qbMessage }
         : { action: "next", step: taggedQbwcStep("invoice_add", useAlias) };
     case "invoice_add":
-    case "payment_add":
       return missing ? { action: "fail", error: qbMessage } : { action: "complete", txnId: result.txnId };
+    case "payment_add":
+      return paymentAddAdvance(result, qbMessage, responseXml, work);
     case "expense_add":
       return expenseAddAdvance(result, qbMessage, responseXml, work);
   }
@@ -367,8 +373,8 @@ export function receiveWorkAdvance(input: {
   return advanceFromResponse(resolvedStep, responseXml, message, input.work);
 }
 
-function needsExpenseJobListId(work?: QbwcWork | null) {
-  return work?.kind === "expense" && work.hasJob;
+function needsJobListId(work?: QbwcWork | null) {
+  return (work?.kind === "expense" || work?.kind === "payment") && work.hasJob;
 }
 
 function expenseAddAdvance(
@@ -380,7 +386,7 @@ function expenseAddAdvance(
   if (result.kind === "missing") return { action: "fail", error: qbMessage };
   const jobListId = work?.kind === "expense" ? work.jobListId?.trim() ?? "" : "";
   const accountListId = work?.kind === "expense" ? work.accountListId?.trim() ?? "" : "";
-  if (needsExpenseJobListId(work) && !expenseRetMatchesJob(responseXml, jobListId, accountListId)) {
+  if (needsJobListId(work) && !expenseRetMatchesJob(responseXml, jobListId, accountListId)) {
     if (work?.kind === "expense" && work.payWith === "credit_card") {
       return {
         action: "fail",
@@ -394,6 +400,29 @@ function expenseAddAdvance(
         "That vendor bill landed in Accounts Payable without Customer:Job. We saved it so the next connector run can void it and post it on the job.",
       txnId: result.txnId,
     };
+  }
+  return { action: "complete", txnId: result.txnId };
+}
+
+function paymentAddAdvance(
+  result: ReturnType<typeof readQbResponse>,
+  qbMessage: string,
+  responseXml: string,
+  work?: QbwcWork | null,
+): StepAdvance {
+  if (result.kind === "missing") return { action: "fail", error: qbMessage };
+  if (work?.kind === "payment" && work.hasJob) {
+    const jobListId = work.jobListId?.trim() ?? "";
+    const matched =
+      paymentRetMatchesJob(responseXml, jobListId, jobFullName(work)) ||
+      paymentRetMatchesJob(responseXml, jobListId, jobFullName(work, true));
+    if (!matched) {
+      return {
+        action: "fail",
+        error:
+          "That payment posted without Customer:Job. Void it in QuickBooks and run the connector again.",
+      };
+    }
   }
   return { action: "complete", txnId: result.txnId };
 }

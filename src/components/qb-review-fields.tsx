@@ -414,7 +414,7 @@ function PaymentFields({ paymentId, locked }: { paymentId: string; locked: boole
   return (
     <div className="space-y-3">
       <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs leading-relaxed">
-        QuickBooks will receive this payment against the invoice you pick. Push that invoice first.
+        QuickBooks receives this payment on the invoice’s Customer:Job. Push that invoice first.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Amount">
