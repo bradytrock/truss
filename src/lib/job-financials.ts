@@ -1,13 +1,14 @@
-import type {
-  Expense,
-  ExpenseAccount,
-  ExpenseMethod,
-  ForecastedExpense,
-  Invoice,
-  InvoiceLine,
-  Job,
-  Payment,
-  QbSyncStatus,
+import {
+  EXPENSE_METHODS,
+  type Expense,
+  type ExpenseAccount,
+  type ExpenseMethod,
+  type ForecastedExpense,
+  type Invoice,
+  type InvoiceLine,
+  type Job,
+  type Payment,
+  type QbSyncStatus,
 } from "@/lib/types";
 import { QUICKBOOKS_EXPENSE_APPROVAL } from "@/lib/launch-gates";
 import { invoiceTotal, paidOnInvoice } from "@/lib/money";
@@ -184,13 +185,7 @@ export function isExpenseAccount(value: string): value is ExpenseAccount {
 }
 
 export function isExpenseMethod(value: string): value is ExpenseMethod {
-  return (
-    value === "credit_card" ||
-    value === "debit" ||
-    value === "check" ||
-    value === "ach" ||
-    value === "cash"
-  );
+  return (EXPENSE_METHODS as readonly string[]).includes(value);
 }
 
 const RECEIPT_JPEG_MAX_CHARS = 700_000;

@@ -262,7 +262,7 @@ function ExpenseDetail({
   const categories = expenseCategoriesOrDefaults(crm.expenseCategories);
   const chart = expenseChartAccount(expense.account, categories);
   const jobs = crm.jobs.filter((item) => !item.deletedAt);
-  const payNoun = expenseQbPayWith(expense.method) === "credit_card" ? "a credit card charge" : "a vendor bill";
+  const payNoun = expenseQbPayWith(expense.method, expense.account) === "credit_card" ? "a credit card charge" : "a vendor bill";
   const where = job
     ? `${customer || job.name}${job.code ? ` · ${job.code}` : ""}`
     : "company overhead";

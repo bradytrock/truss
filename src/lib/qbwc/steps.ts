@@ -25,6 +25,7 @@ import {
   customerFullName,
   expenseQbRefNumber,
   expenseRepairsBill,
+  expenseReplacesCharge,
   jobFullName,
   paymentCustomerRef,
   splitQbwcStep,
@@ -113,7 +114,12 @@ export function requestForStep(rawStep: string, work: QbwcWork) {
         if (replaceId) {
           return txnVoidXml({
             requestId,
-            txnType: work.replaceTxnKind === "bill" ? "Bill" : "Check",
+            txnType:
+              work.replaceTxnKind === "bill"
+                ? "Bill"
+                : work.replaceTxnKind === "credit_card"
+                  ? "CreditCardCharge"
+                  : "Check",
             txnId: replaceId,
           });
         }
@@ -191,14 +197,15 @@ export function advanceFromResponse(
   // Unattached bills we are replacing must void (or be deleted) or we would
   // add a second A/P bill.
   if (step === "txn_void") {
-    if (work?.kind === "expense" && expenseRepairsBill(work)) {
+    if (work?.kind === "expense" && (expenseRepairsBill(work) || expenseReplacesCharge(work))) {
       const result = readQbResponse(responseXml, fallbackMessage);
       const qbMessage = result.statusMessage || fallbackMessage;
       if (result.kind === "error" && isQbLockMessage(qbMessage)) {
         return {
           action: "fail",
-          error:
-            "Close that vendor bill in QuickBooks so we can hang it on the job, then run the connector again.",
+          error: expenseReplacesCharge(work)
+            ? "Close that credit card charge in QuickBooks so we can replace it with a vendor bill, then run the connector again."
+            : "Close that vendor bill in QuickBooks so we can hang it on the job, then run the connector again.",
         };
       }
     }
@@ -341,11 +348,16 @@ export function receiveWorkAdvance(input: {
   const hasXml = Boolean(responseXml.trim());
   if (!hasXml && hresultFailed(hresult) && !isQbNotFoundMessage(message)) {
     if (step === "txn_void") {
-      if (input.work?.kind === "expense" && expenseRepairsBill(input.work) && isQbLockMessage(message)) {
+      if (
+        input.work?.kind === "expense" &&
+        (expenseRepairsBill(input.work) || expenseReplacesCharge(input.work)) &&
+        isQbLockMessage(message)
+      ) {
         return {
           action: "fail",
-          error:
-            "Close that vendor bill in QuickBooks so we can hang it on the job, then run the connector again.",
+          error: expenseReplacesCharge(input.work)
+            ? "Close that credit card charge in QuickBooks so we can replace it with a vendor bill, then run the connector again."
+            : "Close that vendor bill in QuickBooks so we can hang it on the job, then run the connector again.",
         };
       }
       return { action: "next", step: taggedQbwcStep("expense_add", useAlias) };
@@ -431,7 +443,7 @@ function afterJob(work: QbwcWork | null | undefined, useAlias: boolean) {
 }
 
 function afterAccount(work: QbwcWork | null | undefined, useAlias: boolean) {
-  if (work?.kind === "expense" && expenseRepairsBill(work)) {
+  if (work?.kind === "expense" && (expenseRepairsBill(work) || expenseReplacesCharge(work))) {
     return taggedQbwcStep("txn_void", useAlias);
   }
   return taggedQbwcStep("expense_add", useAlias);

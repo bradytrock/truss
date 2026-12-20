@@ -126,9 +126,9 @@ export type QbExpenseWork = {
   jobListId?: string;
   /** ListID of the numbered chart account the bill line must hit. */
   accountListId?: string;
-  /** Previous Check or unattached Bill TxnID to void before posting the job bill. */
+  /** Previous Check, unattached Bill, or credit card charge TxnID to void before posting the job bill. */
   replaceTxnId?: string;
-  replaceTxnKind?: "check" | "bill";
+  replaceTxnKind?: "check" | "bill" | "credit_card";
 };
 
 export type QbPaymentWork = {
@@ -356,12 +356,22 @@ export function expenseQbRefNumber(input: { number: string; invoiceNumber?: stri
 
 /** Leftover check from an earlier mistaken CheckAdd. */
 export function expenseReplacesCheck(work: QbExpenseWork) {
-  return work.payWith === "bill" && Boolean(work.replaceTxnId?.trim()) && work.replaceTxnKind !== "bill";
+  return (
+    work.payWith === "bill" &&
+    Boolean(work.replaceTxnId?.trim()) &&
+    work.replaceTxnKind !== "bill" &&
+    work.replaceTxnKind !== "credit_card"
+  );
 }
 
 /** Bill already in A/P with no Customer:Job — void it, then add it on the job. */
 export function expenseRepairsBill(work: QbExpenseWork) {
   return work.payWith === "bill" && Boolean(work.replaceTxnId?.trim()) && work.replaceTxnKind === "bill";
+}
+
+/** Credit card charge that should now be a vendor bill — void the charge, then add the bill. */
+export function expenseReplacesCharge(work: QbExpenseWork) {
+  return work.payWith === "bill" && Boolean(work.replaceTxnId?.trim()) && work.replaceTxnKind === "credit_card";
 }
 
 function resolvedIds(row: Record<string, unknown>) {
@@ -475,7 +485,7 @@ function asPayWith(value: unknown, payAccount = ""): QbExpenseWork["payWith"] {
 }
 
 function asReplaceTxnKind(value: unknown): QbExpenseWork["replaceTxnKind"] | undefined {
-  return value === "bill" || value === "check" ? value : undefined;
+  return value === "bill" || value === "check" || value === "credit_card" ? value : undefined;
 }
 
 function asString(value: unknown, fallback = "") {

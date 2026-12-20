@@ -1125,13 +1125,16 @@ export function mapExpense(row: Database["public"]["Tables"]["expenses"]["Row"])
     amount: Number(row.amount),
     incurredAt: row.incurred_at,
     method:
+      method === "charge_account" ||
+      method === "receipt" ||
+      method === "reimbursement" ||
       method === "credit_card" ||
       method === "debit" ||
       method === "check" ||
       method === "ach" ||
       method === "cash"
         ? method
-        : "credit_card",
+        : "receipt",
     memo: row.memo,
     receiptUrl: resolveStoredFileUrl({
       storagePath: row.receipt_storage_path,

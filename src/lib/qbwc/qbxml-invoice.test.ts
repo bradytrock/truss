@@ -4,6 +4,7 @@ import { matchQbAccount, qbChartAccountFor } from "./accounts.ts";
 import { advanceFromResponse, receiveWorkAdvance, requestForStep } from "./steps.ts";
 import {
   expenseRepairsBill,
+  expenseReplacesCharge,
   expenseReplacesCheck,
   parseWorkPayload,
   resolveQbwcStep,
@@ -158,6 +159,18 @@ const repairWork = {
 assert.equal(expenseRepairsBill(repairWork), true);
 assert.equal(expenseReplacesCheck(repairWork), false);
 assert.match(requestForStep("txn_void", repairWork), /<TxnVoidType>Bill<\/TxnVoidType>/);
+const chargeRepairWork = {
+  ...expenseWork,
+  replaceTxnId: "60-1789525000",
+  replaceTxnKind: "credit_card" as const,
+  jobListId,
+  accountListId,
+};
+assert.equal(expenseReplacesCharge(chargeRepairWork), true);
+assert.equal(expenseReplacesCheck(chargeRepairWork), false);
+assert.equal(expenseRepairsBill(chargeRepairWork), false);
+assert.match(requestForStep("txn_void", chargeRepairWork), /<TxnVoidType>CreditCardCharge<\/TxnVoidType>/);
+assert.match(requestForStep("txn_void", chargeRepairWork), /<TxnID>60-1789525000<\/TxnID>/);
 const voidXml = requestForStep("txn_void", replaceWork);
 assert.match(voidXml, /<TxnVoidRq/);
 assert.match(voidXml, /<TxnVoidType>Check<\/TxnVoidType>/);
@@ -378,6 +391,21 @@ const repairPayload = parseWorkPayload({
   accountListId: "8000001B-2",
 });
 assert.equal(repairPayload && repairPayload.kind === "expense" && repairPayload.replaceTxnKind, "bill");
+const chargeRepairPayload = parseWorkPayload({
+  kind: "expense",
+  expenseId: "exp-charge-repair",
+  vendor: "Home Depot",
+  payWith: "bill",
+  hasJob: true,
+  customerName: "Don Ojamaye",
+  jobCode: "BJ091026-A",
+  replaceTxnId: "60-1789525000",
+  replaceTxnKind: "credit_card",
+});
+assert.equal(
+  chargeRepairPayload && chargeRepairPayload.kind === "expense" && chargeRepairPayload.replaceTxnKind,
+  "credit_card",
+);
 if (repairPayload && repairPayload.kind === "expense") {
   assert.match(requestForStep("expense_add", repairPayload), /<ListID>80000012-1789520000<\/ListID>/);
   assert.match(requestForStep("expense_add", repairPayload), /<AccountRef>[\s\S]*<ListID>8000001B-2<\/ListID>/);

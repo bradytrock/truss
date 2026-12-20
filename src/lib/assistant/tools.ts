@@ -405,7 +405,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
         },
         method: {
           type: "string",
-          enum: ["credit_card", "debit", "check", "ach", "cash"],
+          enum: ["charge_account", "receipt", "reimbursement", "credit_card", "debit", "check", "ach", "cash"],
         },
         date: str("YYYY-MM-DD. Default today."),
         memo: str("What it was for"),

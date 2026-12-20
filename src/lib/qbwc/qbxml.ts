@@ -348,7 +348,11 @@ export function checkAddXml(input: {
   );
 }
 
-export function txnVoidXml(input: { requestId: string; txnType: "Check" | "Bill"; txnId: string }) {
+export function txnVoidXml(input: {
+  requestId: string;
+  txnType: "Check" | "Bill" | "CreditCardCharge";
+  txnId: string;
+}) {
   return wrapQbxml(
     `    <TxnVoidRq requestID="${xmlEscape(input.requestId)}">\r\n` +
       `      <TxnVoidType>${xmlEscape(input.txnType)}</TxnVoidType>\r\n` +

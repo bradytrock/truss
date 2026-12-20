@@ -9,6 +9,7 @@ import { JobFilesPanel } from "@/components/job-files";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { expenseQbPayWith } from "@/lib/accounting-books";
 import { useCrm } from "@/lib/crm-store";
 import { formatCurrencyFull, formatDate } from "@/lib/format";
 import {
@@ -422,7 +423,7 @@ function VendorBillsCard({
                           >
                             <span className="min-w-0">
                               <span className="block truncate text-foreground/90">
-                                {expense.method === "credit_card" ? "Card charge" : "Vendor bill"}
+                                {expenseQbPayWith(expense.method, expense.account) === "credit_card" ? "Card charge" : "Vendor bill"}
                                 {expense.invoiceNumber ? ` #${expense.invoiceNumber}` : ""}
                               </span>
                               <span className="block truncate text-xs text-muted-foreground">
