@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCrm } from "@/lib/crm-store";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type CompanyCamLink = {
   projectId: string;
@@ -138,9 +139,9 @@ export function JobCompanyCamPanel({
     if (mappingDisabled) return;
     if (
       action === "unlink" &&
-      !window.confirm(
+      !(await confirmDialog(
         "Unlink this CompanyCam project from the job? It stays off this address until someone links a project.",
-      )
+      ))
     ) {
       return;
     }

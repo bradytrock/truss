@@ -109,12 +109,34 @@ export const SYSTEM_EMAIL_CATALOG: Array<{
   },
 ];
 
+/** Opening line of the estimate email. Filled tokens match `estimateEmailHeadline`. */
+export const ESTIMATE_EMAIL_HEADLINE = "Hi {{name}}, your proposal from {{company}} is ready.";
+
+/** Sentence after the project manager's name on the estimate email. */
+export const ESTIMATE_EMAIL_INTRO =
+  "Review the details, choose the option that fits, and sign right from your phone.";
+
+export const ESTIMATE_EMAIL_BUTTON = "Review & sign your proposal";
+
+export function estimateEmailHeadline(customerFirst: string, company: string) {
+  const who = customerFirst.trim() || "there";
+  const office = company.trim() || "Your contractor";
+  return `Hi ${who}, your proposal from ${office} is ready.`;
+}
+
+/** "Alex put this together for your project. " — blank when no manager is named. */
+export function estimateManagerLine(managerFirstName: string) {
+  const name = managerFirstName.trim();
+  if (!name || name.toLowerCase() === "there") return "";
+  return `${name} put this together for your project. `;
+}
+
 export const SYSTEM_EMAIL_DEFAULTS: Record<SystemEmailKind, SystemEmailDraft> = {
   estimate: {
     subject: "Your Proposal from {{company}}{{addressClause}}",
-    headline: "Hi {{name}}, your estimate from {{company}} is ready.",
-    message: "{{managerLine}}Take a look, pick the option that fits, and sign right from your phone.",
-    button: "Review & sign",
+    headline: ESTIMATE_EMAIL_HEADLINE,
+    message: `{{managerLine}}${ESTIMATE_EMAIL_INTRO}`,
+    button: ESTIMATE_EMAIL_BUTTON,
   },
   invoice: {
     subject: "Your Invoice from {{company}}{{addressClause}}",

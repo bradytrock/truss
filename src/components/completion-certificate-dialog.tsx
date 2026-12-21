@@ -245,7 +245,7 @@ function Field({
 }) {
   return (
     <label className={cn("grid gap-1", className)}>
-      <span className="text-[10px] font-semibold tracking-[0.14em] uppercase text-muted-foreground">{label}</span>
+      <span className="text-[11px] font-semibold tracking-[0.14em] uppercase text-muted-foreground">{label}</span>
       {children}
     </label>
   );

@@ -69,7 +69,7 @@ export function HomeDayCalendar({
               className="absolute right-0 left-0 border-t border-black/5"
               style={{ top: index * HOME_DAY_HOUR_PX }}
             >
-              <span className="absolute top-0 left-2 -translate-y-1/2 bg-[#f8fafc] px-1 text-[10px] text-[#706e6b]">
+              <span className="absolute top-0 left-2 -translate-y-1/2 bg-[#f8fafc] px-1 text-xs text-[#706e6b]">
                 {hour === 12 ? "12 PM" : hour > 12 ? `${hour - 12} PM` : `${hour} AM`}
               </span>
             </div>
@@ -89,8 +89,8 @@ export function HomeDayCalendar({
                   background: HOME_EVENT_COLORS[event.kind],
                 }}
               >
-                <span className="block truncate text-[11px] font-semibold">{event.title}</span>
-                <span className="block text-[10px] opacity-80">
+                <span className="block truncate text-xs font-semibold">{event.title}</span>
+                <span className="block text-xs opacity-80">
                   {formatTime(event.startsAt)}–{formatTime(event.endsAt)}
                 </span>
               </Link>

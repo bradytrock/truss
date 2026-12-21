@@ -348,7 +348,11 @@ export function checkAddXml(input: {
   );
 }
 
-export function txnVoidXml(input: { requestId: string; txnType: "Check" | "Bill"; txnId: string }) {
+export function txnVoidXml(input: {
+  requestId: string;
+  txnType: "Check" | "Bill" | "CreditCardCharge";
+  txnId: string;
+}) {
   return wrapQbxml(
     `    <TxnVoidRq requestID="${xmlEscape(input.requestId)}">\r\n` +
       `      <TxnVoidType>${xmlEscape(input.txnType)}</TxnVoidType>\r\n` +
@@ -438,10 +442,16 @@ export function receivePaymentAddXml(input: {
   const ref = qbAscii(input.refNumber ?? "", QB_REF_MAX);
   const deposit = qbAscii(input.depositAccount ?? "", 31);
   const txnId = input.invoiceTxnId?.trim() ?? "";
+  const listId = input.customerListId?.trim() ?? "";
+  // ListID hangs the payment on Customer:Job. FullName is only for a payment
+  // that has no job, where the customer itself is the right target.
+  const customerRef = listId
+    ? `          <ListID>${xmlEscape(listId)}</ListID>\r\n`
+    : `          <FullName>${xmlEscape(input.customerName)}</FullName>\r\n`;
   return wrapQbxml(
     `    <ReceivePaymentAddRq requestID="${xmlEscape(input.requestId)}">\r\n` +
       `      <ReceivePaymentAdd>\r\n` +
-      `        <CustomerRef>\r\n          <FullName>${xmlEscape(input.customerName)}</FullName>\r\n        </CustomerRef>\r\n` +
+      `        <CustomerRef>\r\n${customerRef}        </CustomerRef>\r\n` +
       `        <TxnDate>${xmlEscape(qbDate(input.txnDate))}</TxnDate>\r\n` +
       (ref ? `        <RefNumber>${xmlEscape(ref)}</RefNumber>\r\n` : "") +
       `        <TotalAmount>${xmlEscape(qbMoney(input.amount))}</TotalAmount>\r\n` +
@@ -573,6 +583,20 @@ export function expenseRetHasJobCustomer(xml: string) {
   return lines.every((line) => Boolean(line.customerListId || line.customerName));
 }
 
+/** ReceivePaymentRet must name the same Customer:Job the invoice hangs on. */
+export function paymentRetMatchesJob(xml: string, jobListId: string, jobFullName = "") {
+  const trimmed = xml.trim();
+  if (!trimmed || !jobListId.trim()) return false;
+  const block = /<ReceivePaymentRet\b[\s\S]*?<\/ReceivePaymentRet>/i.exec(trimmed)?.[0] ?? trimmed;
+  const customer = innerBlock(block, "CustomerRef");
+  const listId = innerTag(customer, "ListID");
+  const name = decodeEntities(innerTag(customer, "FullName"));
+  if (listId) return listId === jobListId.trim();
+  if (!name || !name.includes(":")) return false;
+  const expected = jobFullName.trim();
+  return !expected || name === expected;
+}
+
 /** Saved bill line is the job we queried, on the chart account we queried. */
 export function expenseRetMatchesJob(xml: string, jobListId: string, accountListId = "") {
   const lines = expenseLineRefs(xml);
@@ -606,7 +630,9 @@ export function readQbResponse(xml: string, fallbackMessage = ""): QbParsedRespo
   );
   const txnId = innerTag(trimmed, "TxnID");
   const listId = innerTag(ret, "ListID") || innerTag(trimmed, "ListID");
-  const fullName = innerTag(ret, "FullName") || innerTag(ret, "Name");
+  // QuickBooks returns "K&A" as "K&amp;A". Saving that escaped name makes the
+  // next job add look up a parent that is not on the Customers list.
+  const fullName = decodeEntities(innerTag(ret, "FullName") || innerTag(ret, "Name"));
   const parsed = { statusCode, statusMessage, txnId, listId, fullName };
   const code = Number(statusCode);
   if (code === 0 && (txnId || listId || /Ret>/i.test(trimmed))) {

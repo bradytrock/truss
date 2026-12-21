@@ -114,6 +114,7 @@ import {
 } from "@/lib/inbox-desk";
 import { emptyJobInsurance } from "@/lib/insurance";
 import type { Estimate, EstimateStatus, Job, Opportunity, TextMessage } from "@/lib/types";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 const CLOSED_KEY = "truss.inbox.closed";
 
 function textOf(value: unknown) {
@@ -133,7 +134,7 @@ function estimatesFor(
   );
 }
 
-type DeskMark = "Sold" | "Proposal" | "Lead" | "Production" | "Done" | "";
+type DeskMark = "Sold" | "Proposal" | "Inspection" | "Lead" | "Production" | "Done" | "";
 
 function deskMark(input: {
   jobStatus?: string | null;
@@ -153,6 +154,7 @@ function deskMark(input: {
   ) {
     return "Proposal";
   }
+  if (input.stage === "inspection") return "Inspection";
   if (input.jobStatus || input.stage) return "Lead";
   return "";
 }
@@ -160,6 +162,7 @@ function deskMark(input: {
 const MARK_CLASS: Record<Exclude<DeskMark, "">, string> = {
   Sold: "bg-[#e7f6ec] text-[#1c7a42]",
   Proposal: "bg-[#e7eefc] text-[#2f4fa8]",
+  Inspection: "bg-[#e0f5f8] text-[#0e7490]",
   Lead: "bg-[#efefef] text-[#5e5e5e]",
   Production: "bg-[#f6efe4] text-[#8a5a24]",
   Done: "bg-[#ececec] text-[#3a3a3a]",
@@ -168,6 +171,7 @@ const MARK_CLASS: Record<Exclude<DeskMark, "">, string> = {
 const HEADER_MARK: Record<Exclude<DeskMark, "">, string> = {
   Sold: "Job sold",
   Proposal: "Proposal out",
+  Inspection: "Inspection",
   Lead: "New lead",
   Production: "In production",
   Done: "Job done",
@@ -271,6 +275,22 @@ function cassioChips(name: string, mark: DeskMark) {
       },
     ];
   }
+  if (mark === "Inspection") {
+    return [
+      {
+        label: "Send the findings",
+        body: `Hi ${who}, we finished the inspection. I'll send what we found and the next step.`,
+      },
+      {
+        label: "Draft the proposal",
+        body: `Hi ${who}, the inspection is done. I'm putting the proposal together now.`,
+      },
+      {
+        label: "Ask a follow-up",
+        body: `Hi ${who}, one question from the inspection before I write the proposal.`,
+      },
+    ];
+  }
   if (mark === "Proposal") {
     return [
       {
@@ -312,7 +332,7 @@ const LIST_FILTERS: { id: ListFilter; label: string }[] = [
   { id: "signed", label: "Signed" },
 ];
 
-const PIPELINE_STEPS = ["Lead", "Proposal", "Sold", "Production", "Done"] as const;
+const PIPELINE_STEPS = ["Lead", "Inspection", "Proposal", "Sold", "Production", "Done"] as const;
 
 const EMPTY_CLOSED: Record<string, string> = {};
 const closedListeners = new Set<() => void>();
@@ -1132,7 +1152,7 @@ export function MessagesInbox() {
   const unsend = useCallback(
     async (message: TextMessage) => {
       if (!message.handle || !looksLikePhone(sendTo) || sendingLock.current) return;
-      if (!window.confirm("Unsend this text? It leaves the phone when Apple still allows it.")) return;
+      if (!(await confirmDialog("Unsend this text? It leaves the phone when Apple still allows it."))) return;
       sendingLock.current = true;
       setSending(true);
       try {
@@ -1427,7 +1447,7 @@ export function MessagesInbox() {
                 fallbackDescription="The conversation is still on the right."
               >
                 {ordered.week.length > 0 ? (
-                  <p className="px-3 pt-2 pb-1 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                  <p className="px-3 pt-2 pb-1 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                     This week
                   </p>
                 ) : null}
@@ -1435,7 +1455,7 @@ export function MessagesInbox() {
                   <ThreadRow key={row.key} row={row} active={row.key === activeKey} onOpen={openRow} />
                 ))}
                 {ordered.earlier.length > 0 ? (
-                  <p className="px-3 pt-3 pb-1 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                  <p className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                     Earlier
                   </p>
                 ) : null}
@@ -1445,7 +1465,7 @@ export function MessagesInbox() {
               </RecordErrorBoundary>
             )}
           </div>
-          <div className="border-t px-3 py-2 text-[11px] text-muted-foreground">
+          <div className="border-t px-3 py-2 text-xs text-muted-foreground">
             {hiddenTestCount > 0 ? (
               <p>
                 {hiddenTestCount} test {hiddenTestCount === 1 ? "contact" : "contacts"} hidden ·{" "}
@@ -1538,7 +1558,7 @@ export function MessagesInbox() {
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   {viewerLabel ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ece7f8] py-1 pr-2.5 pl-1 text-xs text-[#5c4d86]">
-                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#ddd4f3] text-[9px] font-semibold">
+                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#ddd4f3] text-[10px] font-semibold">
                         {initials(viewing[0]?.name) || "·"}
                       </span>
                       {viewerLabel} is viewing
@@ -2156,23 +2176,23 @@ function ThreadRow({
       )}
     >
       <Avatar className="mt-0.5 size-9">
-        <AvatarFallback className={cn("text-[11px] font-semibold", avatarTone(row.title))}>
+        <AvatarFallback className={cn("text-xs font-semibold", avatarTone(row.title))}>
           {initials(row.title) || "#"}
         </AvatarFallback>
       </Avatar>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className={cn("min-w-0 truncate text-sm", row.unread ? "font-semibold" : "font-medium")}>{row.title}</span>
-          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{formatInboxTime(row.at)}</span>
+          <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatInboxTime(row.at)}</span>
         </span>
         <span className="mt-0.5 flex items-center gap-2">
           <span className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">{row.preview || "No message yet"}</span>
           {row.unread ? <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="Unread" /> : null}
         </span>
         {row.mark || place ? (
-          <span className="mt-1 flex items-center gap-1.5 text-[11px]">
+          <span className="mt-1 flex items-center gap-1.5 text-xs">
             {row.mark ? (
-              <span className={cn("shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium", MARK_CLASS[row.mark])}>
+              <span className={cn("shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium", MARK_CLASS[row.mark])}>
                 {row.mark}
               </span>
             ) : null}
@@ -2275,7 +2295,7 @@ function SeenBy({
   if (names.length === 0) return null;
   return (
     <p
-      className="pt-1 text-right text-[11px] text-muted-foreground"
+      className="pt-1 text-right text-xs text-muted-foreground"
       title={missing.length > 0 ? `Not yet: ${missing.join(", ")}` : undefined}
     >
       Seen by {names.join(", ")}
@@ -2336,7 +2356,7 @@ function TimelineEntry({
   if (entry.kind === "note") {
     return (
       <div className="rounded-lg border border-[#eadc9a] bg-[#f8f1d8] px-3 py-2.5 text-sm">
-        <p className="text-[11px] text-[#8a7340]">
+        <p className="text-xs text-[#8a7340]">
           {shortStaffName(entry.author) || "Office"} · Internal note · {formatTime(entry.at)} · not visible to customer
         </p>
         <NoteBody body={entry.body} />
@@ -2349,7 +2369,7 @@ function TimelineEntry({
     const card = cardForText(`${entry.message.subject} ${entry.message.snippet} ${entry.message.bodyText}`, cards);
     return (
       <div className="mx-auto max-w-md rounded-xl border bg-background px-4 py-3 shadow-sm">
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Email</p>
+        <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Email</p>
         <p className="mt-1 text-sm font-semibold">{entry.message.subject || "Email"}</p>
         {card ? (
           <div className="mt-3 flex items-center gap-3 rounded-lg border px-3 py-2">
@@ -2367,7 +2387,7 @@ function TimelineEntry({
         ) : (
           <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{entry.message.snippet || entry.message.bodyText}</p>
         )}
-        <p className="mt-2 text-right text-[11px] text-muted-foreground">
+        <p className="mt-2 text-right text-xs text-muted-foreground">
           {[who, formatTime(entry.at), outbound ? "Delivered" : ""].filter(Boolean).join(" · ")}
         </p>
       </div>
@@ -2423,7 +2443,7 @@ function TextBubble({
     <div className={cn("group max-w-[36rem]", outbound ? "ml-auto" : "mr-auto")}>
       {outbound && automated ? (
         <p className="mb-1 text-right">
-          <span className="rounded-full bg-[#ece8f6] px-1.5 py-0.5 text-[10px] text-[#5c4d86]">Automation</span>
+          <span className="rounded-full bg-[#ece8f6] px-1.5 py-0.5 text-xs text-[#5c4d86]">Automation</span>
         </p>
       ) : null}
       <div
@@ -2437,7 +2457,7 @@ function TextBubble({
           <img src={message.mediaUrl} alt="" className="mb-2 max-h-56 w-full rounded-md object-cover" />
         ) : null}
         {addonNote(message) ? (
-          <p className={cn("mb-1 text-[10px] font-medium tracking-wide uppercase", outbound ? "text-white/70" : "text-muted-foreground")}>
+          <p className={cn("mb-1 text-[11px] font-medium tracking-wide uppercase", outbound ? "text-white/70" : "text-muted-foreground")}>
             {addonNote(message)}
           </p>
         ) : null}
@@ -2484,7 +2504,7 @@ function TextBubble({
             <button
               type="button"
               className={cn(
-                "rounded px-1 text-[10px] tracking-wide uppercase",
+                "rounded px-1 text-[11px] tracking-wide uppercase",
                 outbound ? "text-white/80" : "text-muted-foreground",
               )}
               onClick={() => onReply(message)}
@@ -2492,7 +2512,7 @@ function TextBubble({
               Reply
             </button>
             {outbound ? (
-              <button type="button" className="rounded px-1 text-[10px] tracking-wide text-white/80 uppercase" onClick={() => onUnsend(message)}>
+              <button type="button" className="rounded px-1 text-[11px] tracking-wide text-white/80 uppercase" onClick={() => onUnsend(message)}>
                 Unsend
               </button>
             ) : null}
@@ -2501,7 +2521,7 @@ function TextBubble({
       </div>
       <p
         className={cn(
-          "mt-1 text-[10px]",
+          "mt-1 text-xs",
           outbound ? "text-right" : "text-left",
           tone === "bad" ? "text-destructive" : tone === "ok" && outbound ? "text-emerald-600" : "text-muted-foreground",
         )}
@@ -2542,7 +2562,7 @@ function WebsiteConversation({ messages }: { messages: WebsiteChatThread["messag
               {showDay ? <p className="py-2 text-center text-xs text-muted-foreground">{day}</p> : null}
               <div className={cn("max-w-[36rem] rounded-2xl px-3 py-2.5 text-sm", outbound ? "ml-auto bg-primary text-primary-foreground" : "mr-auto border bg-background shadow-sm")}>
                 <p className="whitespace-pre-wrap">{messageText(message.body)}</p>
-                <p className="mt-1 text-[10px] text-muted-foreground">
+                <p className={cn("mt-1 text-xs", outbound ? "text-primary-foreground/75" : "text-muted-foreground")}>
                   {outbound ? "Reply" : "Visitor"} · {formatTime(message.createdAt)}
                 </p>
               </div>
@@ -2658,7 +2678,18 @@ function JobContext({
     signed: sent?.status === "accepted" || opportunity?.stage === "awarded",
     proposal: Boolean(sent),
   });
-  const stepIndex = railMark === "Done" ? 4 : railMark === "Production" ? 3 : railMark === "Sold" ? 2 : railMark === "Proposal" ? 1 : 0;
+  const stepIndex =
+    railMark === "Done"
+      ? 5
+      : railMark === "Production"
+        ? 4
+        : railMark === "Sold"
+          ? 3
+          : railMark === "Proposal"
+            ? 2
+            : railMark === "Inspection"
+              ? 1
+              : 0;
   const proposalLabel = sent
     ? `${sent.number}${sent.status === "accepted" ? " · Signed" : sent.status === "viewed" ? " · Viewed" : sent.status === "sent" ? " · Sent" : ""}`
     : "";
@@ -2714,13 +2745,13 @@ function JobContext({
 
   return (
     <div className="px-4 py-4">
-      <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+      <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
         {job ? "Job" : "Lead"} {job?.code || opportunity?.code || ""}
       </p>
       <h2 className="mt-1 font-heading text-[1.65rem] leading-tight font-medium tracking-tight">{address.street}</h2>
       {address.line2 ? <p className="mt-0.5 text-sm text-muted-foreground">{address.line2}</p> : null}
       <div className="mt-4">
-        <div className="grid grid-cols-5 text-center text-[11px]">
+        <div className="grid grid-cols-6 text-center text-[11px]">
           {PIPELINE_STEPS.map((label, index) => (
             <span
               key={label}
@@ -2786,15 +2817,15 @@ function JobContext({
       </div>
       <div className="mt-4 grid grid-cols-3 gap-2">
         <div className="rounded-lg border px-2 py-2">
-          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Contract</p>
+          <p className="text-[11px] tracking-wide text-muted-foreground uppercase">Contract</p>
           <p className="mt-0.5 text-sm font-semibold tabular-nums">{inboxMoney(contract)}</p>
         </div>
         <div className="rounded-lg border px-2 py-2">
-          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Paid</p>
+          <p className="text-[11px] tracking-wide text-muted-foreground uppercase">Paid</p>
           <p className="mt-0.5 text-sm font-semibold tabular-nums">{inboxMoney(paid)}</p>
         </div>
         <div className={cn("rounded-lg px-2 py-2", balance > 0 ? "bg-[#fde8ea]" : "border")}>
-          <p className="text-[10px] tracking-wide text-muted-foreground uppercase">Balance</p>
+          <p className="text-[11px] tracking-wide text-muted-foreground uppercase">Balance</p>
           <p className={cn("mt-0.5 text-sm font-semibold tabular-nums", balance > 0 && "text-primary")}>{inboxMoney(balance)}</p>
         </div>
       </div>

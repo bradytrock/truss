@@ -285,7 +285,7 @@ export function AutomationBuilder({ automationId }: { automationId?: string }) {
           aria-invalid={validation.fieldErrors.name ? true : undefined}
           className="h-8 max-w-sm border-transparent bg-transparent px-1 text-sm font-medium shadow-none focus-visible:border-border"
         />
-        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-muted-foreground">
+        <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-semibold tracking-wide text-muted-foreground">
           {enabled ? "LIVE" : "DRAFT"}
         </span>
         <div className="ml-auto flex items-center gap-2">

@@ -47,9 +47,7 @@ import { useCrm } from "@/lib/crm-store";
 import { PermitCloseoutHost } from "@/components/permit-closeout-host";
 import { onboardingStep } from "@/lib/invite-onboarding";
 import { createClient } from "@/lib/supabase/client";
-import { jobRecordHref } from "@/lib/job-record";
-import { formatTaskAssignees, taskAssignees } from "@/lib/task-desk";
-import { phoneSearchText } from "@/lib/phone";
+import { APP_CREATE_EVENT } from "@/lib/app-search";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,9 +81,6 @@ import {
   canManageSettings,
   canManageAutomations,
   canViewAccounting,
-  canViewInsurance,
-  canViewLiens,
-  canViewPayAtClose,
   canViewProjectFinancials,
   canViewTraining,
   canCreateEstimates,
@@ -100,8 +95,8 @@ import { useSavedNotificationPrefs } from "@/lib/notification-prefs-client";
 import { actionableReturningClientNotices } from "@/lib/returning-client";
 import { actionableJobCodeReviews } from "@/lib/job-code";
 import { isBusinessDevelopment } from "@/lib/bd";
-import { COURSE } from "@/lib/training/engine";
 import { SEAT_ROLE_LABELS, type SeatRole } from "@/lib/types";
+import { AppSearch } from "@/components/app-search";
 import { cn } from "@/lib/utils";
 import { ProductWordmark } from "@/components/brand";
 import { PRODUCT_NAME } from "@/lib/product";
@@ -216,6 +211,25 @@ export function AppShell({ children }: { children: ReactNode }) {
     }, 1200);
     return () => window.clearTimeout(warm);
   }, [router]);
+
+  useEffect(() => {
+    function onCreate(event: Event) {
+      const action = (event as CustomEvent<{ action?: string }>).detail?.action;
+      if (
+        action === "opportunity" ||
+        action === "client" ||
+        action === "event" ||
+        action === "task" ||
+        action === "payment" ||
+        action === "expense" ||
+        action === "forecast"
+      ) {
+        setCreate(action);
+      }
+    }
+    window.addEventListener(APP_CREATE_EVENT, onCreate);
+    return () => window.removeEventListener(APP_CREATE_EVENT, onCreate);
+  }, []);
 
   const launcherApps = appLauncherItems();
   const inboxLayout = isInboxPath(pathname);
@@ -582,7 +596,7 @@ function SidebarChrome({
         >
           <Search className="size-4 shrink-0" />
           <span className={cn("truncate text-left", revealed ? "min-w-0 flex-1" : "sr-only")}>Search</span>
-          <span className={cn("shrink-0 text-[11px] tracking-wide text-white/35", revealed ? "inline" : "hidden")}>
+          <span className={cn("shrink-0 text-xs tracking-wide text-white/35", revealed ? "inline" : "hidden")}>
             ⌘K
           </span>
         </button>
@@ -654,7 +668,7 @@ function SidebarBrand({
           leadClassName="text-white"
           className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-white"
         />
-        <span className="mt-0.5 block truncate text-[11px] leading-tight text-white/45">{company}</span>
+        <span className="mt-0.5 block truncate text-xs leading-tight text-white/45">{company}</span>
       </Link>
       <AppLauncher apps={apps} pathname={pathname} onPeekLock={onPeekLock} />
     </div>
@@ -695,7 +709,7 @@ function AppLauncher({
         <LayoutGrid className="size-4" />
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} className="w-64 gap-0 p-2">
-        <p className="px-2 py-1 text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+        <p className="px-2 py-1 text-[11px] tracking-[0.14em] text-muted-foreground uppercase">
           Apps
         </p>
         <div className="flex flex-col gap-0.5 p-1">
@@ -914,7 +928,7 @@ function Nav({
         <div key={section.id} className="flex flex-col gap-0.5">
           {section.label ? (
             expandedChrome ? (
-              <p className="pt-3 pr-2 pb-1 pl-14 text-[10px] font-medium tracking-[0.16em] text-white/35 uppercase">
+              <p className="pt-3 pr-2 pb-1 pl-14 text-[11px] font-medium tracking-[0.16em] text-white/35 uppercase">
                 {section.label}
               </p>
             ) : (
@@ -975,15 +989,6 @@ export function SearchTrigger({ hideOnDesktop = false }: { hideOnDesktop?: boole
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const onSettings = pathname.startsWith("/settings") && !isAutomationBuilderPath(pathname);
-  const router = useRouter();
-  const { opportunities, jobs, contacts, estimates, invoices, materialOrders, materialOrderTemplates, viewer, effectiveStaff, tasks, jobInsurance, jobLiens, jobPayAtClose } = useCrm();
-  const seatRole = effectiveStaff?.role ?? viewer?.role;
-  const showFinancials = canViewProjectFinancials(seatRole);
-  const showInsurance = canViewInsurance(seatRole);
-  const showLiens = canViewLiens(seatRole);
-  const showPayAtClose = canViewPayAtClose(seatRole);
-  const showEstimates = canCreateEstimates(seatRole);
-  const showTraining = canViewTraining(seatRole);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -1022,343 +1027,13 @@ export function SearchTrigger({ hideOnDesktop = false }: { hideOnDesktop?: boole
         {onSettings ? (
           <>
             <span className="truncate text-sm">Search jobs, contacts, people</span>
-            <span className="ml-auto hidden rounded-md border bg-white px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
+            <span className="ml-auto hidden rounded-md border bg-white px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">
               ⌘K
             </span>
           </>
         ) : null}
       </Button>
-      {open ? (
-      <CommandDialog
-        open={open}
-        onOpenChange={setOpen}
-        title="Search TheRoofingCRM"
-        description="Jump to a pursuit, job, or contact"
-        className="sm:max-w-lg"
-      >
-        <Command>
-          <CommandInput placeholder="Search by project, owner, city, or phone..." />
-          <CommandList>
-            <CommandEmpty>No matching records.</CommandEmpty>
-            <CommandGroup heading="Pursuits">
-              {opportunities.map((opportunity) => (
-                <CommandItem
-                  key={opportunity.id}
-                  value={`${opportunity.code} ${opportunity.name} ${opportunity.location}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/opportunities/${opportunity.id}`);
-                  }}
-                >
-                  <span className="min-w-0 truncate">{opportunity.name}</span>
-                  {opportunity.code ? (
-                    <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-                      {opportunity.code}
-                    </span>
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            <CommandGroup heading="Jobs">
-              {jobs.map((job) => {
-                const homeowner = contacts.find((contact) => contact.id === job.primaryContactId);
-                return (
-                <CommandItem
-                  key={job.id}
-                  value={`${job.code} ${job.name} ${job.location} ${homeowner?.name ?? ""} ${phoneSearchText(homeowner?.phone)}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/jobs?job=${job.id}`);
-                  }}
-                >
-                  <span className="min-w-0 truncate">{job.name}</span>
-                  {job.code ? (
-                    <span className="ml-auto font-mono text-[10px] text-muted-foreground">{job.code}</span>
-                  ) : null}
-                </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            <CommandGroup heading="Tasks">
-              <CommandItem
-                value="tasks todo desk reminders deadline assign"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/tasks");
-                }}
-              >
-                Task desk
-              </CommandItem>
-              {tasks
-                .filter((task) => !task.completed)
-                .slice(0, 12)
-                .map((task) => (
-                  <CommandItem
-                    key={task.id}
-                    value={`${task.title} ${taskAssignees(task).join(" ")} task`}
-                    onSelect={() => {
-                      setOpen(false);
-                      router.push("/tasks");
-                    }}
-                  >
-                    <span className="min-w-0 truncate">{task.title}</span>
-                    {taskAssignees(task).length ? (
-                      <span className="ml-auto max-w-[45%] truncate text-[10px] text-muted-foreground">
-                        {formatTaskAssignees(task)}
-                      </span>
-                    ) : null}
-                  </CommandItem>
-                ))}
-            </CommandGroup>
-            <CommandGroup heading="Inbox">
-              <CommandItem
-                value="inbox messages texts sms photon homeowner"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/messages");
-                }}
-              >
-                Texts with homeowners
-              </CommandItem>
-              <CommandItem
-                value="inbox mail gmail email job"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/mail");
-                }}
-              >
-                Mail tagged to jobs
-              </CommandItem>
-            </CommandGroup>
-            <CommandGroup heading="Photos">
-              <CommandItem
-                value="photos company feed field"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/photos");
-                }}
-              >
-                All company photos
-              </CommandItem>
-            </CommandGroup>
-            <CommandGroup heading="Contacts">
-              {contacts.map((contact) => (
-                <CommandItem
-                  key={contact.id}
-                  value={`${contact.name} ${contact.title} ${contact.email} ${phoneSearchText(contact.phone)}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/contacts?contact=${contact.id}`);
-                  }}
-                >
-                  {contact.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            {showInsurance ? (
-            <CommandGroup heading="Insurance">
-              <CommandItem
-                value="insurance claims supplements checks carrier"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/insurance");
-                }}
-              >
-                Insurance desk
-              </CommandItem>
-              {(jobInsurance ?? []).map((claim) => {
-                const job = jobs.find((item) => item.id === claim.jobId);
-                return (
-                  <CommandItem
-                    key={claim.id}
-                    value={`${claim.carrier} ${claim.claimNumber} ${claim.policyNumber} ${claim.adjusterName} ${claim.adjusterEmail} ${phoneSearchText(claim.adjusterPhone)} ${job?.name ?? ""} ${job?.code ?? ""} supplement`}
-                    onSelect={() => {
-                      setOpen(false);
-                      router.push(jobRecordHref(claim.jobId, { tab: "insurance" }));
-                    }}
-                  >
-                    <span className="min-w-0 truncate">
-                      {claim.carrier || "Claim"}
-                      {claim.claimNumber ? ` · ${claim.claimNumber}` : ""}
-                    </span>
-                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{job?.name}</span>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            ) : null}
-            {showLiens ? (
-            <CommandGroup heading="Liens">
-              <CommandItem
-                value="liens lien tracker mechanic materialman waiver deadline"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/liens");
-                }}
-              >
-                Lien tracker
-              </CommandItem>
-              {(jobLiens ?? []).map((record) => {
-                const job = jobs.find((item) => item.id === record.jobId);
-                return (
-                  <CommandItem
-                    key={record.id}
-                    value={`${record.ownerName} ${record.propertyAddress} ${record.state} ${job?.name ?? ""} ${job?.code ?? ""} lien waiver`}
-                    onSelect={() => {
-                      setOpen(false);
-                      router.push(jobRecordHref(record.jobId, { tab: "liens" }));
-                    }}
-                  >
-                    <span className="min-w-0 truncate">
-                      {job?.name ?? "Lien file"}
-                      {record.ownerName ? ` · ${record.ownerName}` : ""}
-                    </span>
-                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{job?.code}</span>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            ) : null}
-            {showPayAtClose ? (
-            <CommandGroup heading="Pay at close">
-              <CommandItem
-                value="pay at close desk equity risk closing title escrow"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/pay-at-close");
-                }}
-              >
-                Pay at close desk
-              </CommandItem>
-              {(jobPayAtClose ?? []).map((record) => {
-                const job = jobs.find((item) => item.id === record.jobId);
-                return (
-                  <CommandItem
-                    key={record.id}
-                    value={`${record.titleCompany} ${record.escrowOfficer} ${record.escrowFileNumber} ${record.listingAgent} ${record.signerNames} ${job?.name ?? ""} ${job?.code ?? ""} pay at close`}
-                    onSelect={() => {
-                      setOpen(false);
-                      router.push(jobRecordHref(record.jobId, { tab: "pay-at-close" }));
-                    }}
-                  >
-                    <span className="min-w-0 truncate">
-                      {job?.name ?? "Pay at close"}
-                      {record.titleCompany ? ` · ${record.titleCompany}` : ""}
-                    </span>
-                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{job?.code}</span>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            ) : null}
-            {showEstimates ? (
-            <CommandGroup heading="Estimates">
-              {viewer && canManageSettings(viewer.role, viewer) ? (
-                <CommandItem
-                  value="price book catalog labor material settings"
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push("/settings/price-book");
-                  }}
-                >
-                  Price book
-                </CommandItem>
-              ) : null}
-              <CommandItem
-                value="estimate templates company"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/estimates/templates");
-                }}
-              >
-                Company templates
-              </CommandItem>
-              {estimates.map((estimate) => (
-                <CommandItem
-                  key={estimate.id}
-                  value={`${estimate.number} ${estimate.name}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/estimates/${estimate.id}`);
-                  }}
-                >
-                  {estimate.number} · {estimate.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            ) : null}
-            {showFinancials ? (
-            <CommandGroup heading="Invoices">
-              {invoices.map((invoice) => (
-                <CommandItem
-                  key={invoice.id}
-                  value={`${invoice.number} ${invoice.name}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/invoices/${invoice.id}`);
-                  }}
-                >
-                  {invoice.number} · {invoice.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            ) : null}
-            <CommandGroup heading="Material orders">
-              <CommandItem
-                value="material order templates company hail roof"
-                onSelect={() => {
-                  setOpen(false);
-                  router.push("/material-orders/templates");
-                }}
-              >
-                Material order templates
-              </CommandItem>
-              {(materialOrders ?? []).map((order) => (
-                <CommandItem
-                  key={order.id}
-                  value={`${order.number} ${order.vendor} material order`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/material-orders/${order.id}`);
-                  }}
-                >
-                  {order.number}
-                  {order.vendor.trim() ? ` · ${order.vendor}` : ""}
-                </CommandItem>
-              ))}
-              {(materialOrderTemplates ?? []).map((template) => (
-                <CommandItem
-                  key={template.id}
-                  value={`${template.name} ${template.vendor} material order template`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/material-orders/templates/${template.id}`);
-                  }}
-                >
-                  {template.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            {showTraining ? (
-            <CommandGroup heading="Training">
-              {COURSE.chapters.map((chapter) => (
-                <CommandItem
-                  key={chapter.id}
-                  value={`${chapter.title} ${chapter.tagline} training ${chapter.id}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/training/${chapter.id}`);
-                  }}
-                >
-                  {chapter.title}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            ) : null}
-          </CommandList>
-        </Command>
-      </CommandDialog>
-      ) : null}
+      {open ? <AppSearch open={open} onOpenChange={setOpen} /> : null}
     </>
   );
 }
@@ -1380,7 +1055,7 @@ function ScopeBanners() {
           </Button>
         </div>
       ) : (
-        <p className="border-b px-4 py-1.5 text-[11px] text-muted-foreground">{scopeLabel}</p>
+        <p className="border-b px-4 py-1.5 text-xs text-muted-foreground">{scopeLabel}</p>
       )}
     </div>
   );

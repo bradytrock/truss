@@ -34,6 +34,7 @@ import {
   type PhotoStroke,
 } from "@/lib/photo-annotate";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type Draft =
   | { kind: "draw"; mark: PhotoStroke }
@@ -353,8 +354,8 @@ export function PhotoAnnotateEditor({
           <button
             type="button"
             aria-label="Close editor"
-            onClick={() => {
-              if (dirty && !window.confirm("Discard markup on this photo?")) return;
+            onClick={async () => {
+              if (dirty && !(await confirmDialog("Discard markup on this photo?"))) return;
               onClose();
             }}
             className="flex size-9 items-center justify-center rounded-full border border-white/20 text-white/80 hover:bg-white/10"

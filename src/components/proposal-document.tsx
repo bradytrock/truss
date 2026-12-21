@@ -22,6 +22,7 @@ import {
   groupEstimateLines,
   lineAmount,
   lineIncluded,
+  proposalHidesLinePrices,
   toClientFacingProposal,
   totalsForPackage,
 } from "@/lib/estimate-totals";
@@ -137,7 +138,7 @@ export function EstimateTotals({
       <PaperTotals rows={rows} pill={{ label: "TOTAL", value: formatMoney(totals.total) }} />
       {totals.optionalCount > 0 ? (
         <p className="text-xs text-muted-foreground">
-          {estimate.hideLinePrices
+          {proposalHidesLinePrices(estimate)
             ? `${totals.optionalCount} optional item${totals.optionalCount === 1 ? "" : "s"} not in this total.`
             : `${formatMoney(totals.optionalTotal)} in optional work is not in this total.`}
         </p>
@@ -167,7 +168,7 @@ function ProposalLineList({
           <PaperTableRow
             key={line.id}
             muted={!included}
-            hidePrices={estimate.hideLinePrices}
+            hidePrices={proposalHidesLinePrices(estimate)}
             heading={
               <div className="flex flex-wrap items-center gap-2">
                 {line.optional && selectable && onToggleOptional ? (
@@ -367,7 +368,7 @@ export function ProposalDocument({
         <p className="text-sm text-muted-foreground">No line items on this proposal yet.</p>
       ) : (
         <div className="min-w-0 space-y-5">
-          <PaperTableHead hidePrices={estimate.hideLinePrices} />
+          <PaperTableHead hidePrices={proposalHidesLinePrices(estimate)} />
           {printSections.map((section) => (
             <section key={section.key || section.name || "items"}>
               {section.kind === "option" ? (
@@ -494,7 +495,7 @@ export function ProposalSignature({
       <PaperPageTitle>AUTHORIZATION</PaperPageTitle>
       {total ? (
         <div className="flex items-center justify-between gap-4 rounded-md bg-[#f5f5f5] px-3.5 py-3">
-          <p className="text-[10px] font-semibold tracking-[0.14em] text-[#6e6e6e] uppercase">Contract total</p>
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-[#6e6e6e] uppercase">Contract total</p>
           <p className="text-lg font-semibold tabular-nums">{total}</p>
         </div>
       ) : null}
@@ -554,15 +555,15 @@ function SignatureLineCell({
       )}
       <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] items-start gap-4">
         <div className="border-t border-[#d0d0d0] pt-1">
-          <p className="text-[11px] text-[#6e6e6e]">
+          <p className="text-xs text-[#6e6e6e]">
             {line.caption}
             {signed ? ` · ${formatDate(line.signedAt)}` : ""}
           </p>
           <p className="mt-1 text-sm font-semibold">{line.name}</p>
-          {detail ? <p className="text-[11px] text-[#6e6e6e]">{detail}</p> : null}
+          {detail ? <p className="text-xs text-[#6e6e6e]">{detail}</p> : null}
         </div>
         <div className="border-t border-[#d0d0d0] pt-1">
-          <p className="text-[11px] text-[#6e6e6e]">Date</p>
+          <p className="text-xs text-[#6e6e6e]">Date</p>
         </div>
       </div>
     </div>

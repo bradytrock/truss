@@ -382,7 +382,7 @@ function InvoiceGroup({
 
 function Chip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="rounded-full bg-[#f8ead3] px-2 py-0.5 text-[11px] font-medium text-[#9a6230]">{children}</span>
+    <span className="rounded-full bg-[#f8ead3] px-2 py-0.5 text-xs font-medium text-[#9a6230]">{children}</span>
   );
 }
 

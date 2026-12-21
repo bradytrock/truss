@@ -64,7 +64,8 @@
   --muted-foreground: #6b6b6b;
   --accent: #ececec;
   --accent-foreground: #1a1a1a;
-  --destructive: #d71c27;
+  /* Danger is its own red (deeper, warmer) so Delete never reads as the brand's primary action. */
+  --destructive: #b42318;
   --border: #e2e2e2;
   --input: #d9d9d9;
   --ring: #d71c27;
@@ -99,7 +100,7 @@
   --muted-foreground: #a3a3a3;
   --accent: #2a2a2a;
   --accent-foreground: #f3f3f3;
-  --destructive: #ff5c64;
+  --destructive: #f97066;
   --border: #ffffff1f;
   --input: #ffffff24;
   --ring: #ff4d57;

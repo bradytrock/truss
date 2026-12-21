@@ -36,7 +36,7 @@ export function WorkOrderEditor({
   return (
     <div className="mx-auto flex w-full max-w-[28rem] flex-col gap-3">
       <section className="rounded-xl border bg-background px-3 py-3 shadow-sm">
-        <p className="text-[11px] text-muted-foreground">Document title</p>
+        <p className="text-xs text-muted-foreground">Document title</p>
         <Input
           value={title}
           onChange={(event) => onTitleChange(event.target.value)}
@@ -46,7 +46,7 @@ export function WorkOrderEditor({
       </section>
 
       <section className="rounded-xl border bg-background px-3 py-3 shadow-sm">
-        <p className="text-[11px] text-muted-foreground">Heading</p>
+        <p className="text-xs text-muted-foreground">Heading</p>
         <Input
           value={page.heading}
           onChange={(event) => onChange({ ...page, heading: event.target.value })}
@@ -56,7 +56,7 @@ export function WorkOrderEditor({
       </section>
 
       <section className="rounded-xl border bg-background px-3 py-2 shadow-sm">
-        <p className="px-0.5 pt-1 text-[11px] text-muted-foreground">Detail fields</p>
+        <p className="px-0.5 pt-1 text-xs text-muted-foreground">Detail fields</p>
         <ul className="mt-1 divide-y">
           {page.fields.map((field) => (
             <li key={field.id} className="flex items-center gap-3 py-2">
@@ -112,7 +112,7 @@ export function WorkOrderEditor({
       </section>
 
       <section className="rounded-xl border bg-background px-3 py-3 shadow-sm">
-        <p className="text-[11px] text-muted-foreground">Heading</p>
+        <p className="text-xs text-muted-foreground">Heading</p>
         <Input
           value={page.tasksHeading}
           onChange={(event) => onChange({ ...page, tasksHeading: event.target.value })}
@@ -122,7 +122,7 @@ export function WorkOrderEditor({
       </section>
 
       <section className="rounded-xl border bg-background px-3 py-2 shadow-sm">
-        <p className="px-0.5 pt-1 text-[11px] text-muted-foreground">Checklist</p>
+        <p className="px-0.5 pt-1 text-xs text-muted-foreground">Checklist</p>
         <ul className="mt-1 divide-y">
           {page.items.map((item) => (
             <li key={item.id} className="flex items-center gap-2 py-2">

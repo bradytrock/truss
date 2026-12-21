@@ -149,7 +149,7 @@ function PrintStudio() {
           <article className="mx-auto max-w-md bg-white p-6 shadow-sm">
             <div className="flex items-center justify-between">
               <ToneBadge>{template?.badge}</ToneBadge>
-              <span className="text-[10px] tracking-wide text-[#8a8680] uppercase">{crm.company.name}</span>
+              <span className="text-[11px] tracking-wide text-[#8a8680] uppercase">{crm.company.name}</span>
             </div>
             <PhotoWell src={photo?.imageUrl} className="mt-3 h-40" label={photo?.caption || "Photo · front elevation, after"} />
             <h2 className="font-heading mt-4 text-[1.8rem] leading-tight font-medium">{headline}</h2>

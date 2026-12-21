@@ -7,11 +7,12 @@ import { estimatesForJob } from "@/lib/won";
 
 /**
  * Working columns on the jobs board, in the order a job actually moves.
- * Lead, then the proposal, then the supplement, then production.
+ * Lead, then the inspection, then the proposal, then the supplement, then production.
  * Complete, on hold, lost, unqualified, and deleted sit off this path.
  */
 export const PIPELINE_PATH_COLUMNS = [
   "lead",
+  "inspection",
   "proposal_sent",
   "supplementing",
   "in_progress",

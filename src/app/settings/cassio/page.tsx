@@ -11,6 +11,7 @@ import { EmptyState, ErrorBanner, LoadingScreen } from "@/components/page-chrome
 import { useCrm } from "@/lib/crm-store";
 import { ASSISTANT_NAME } from "@/lib/product";
 import { ZEROSETTLE_CONSOLE } from "@/lib/zerosettle";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type LineChoice = { id: string; number: string; groupId: string };
 
@@ -61,7 +62,7 @@ export default function CassioLineSettingsPage() {
   }, []);
 
   async function connect(extra?: { refresh?: boolean; disconnect?: boolean }) {
-    if (extra?.disconnect && !window.confirm(`Disconnect ${ASSISTANT_NAME} from this ZeroSettle number? The assistant keeps answering there until you turn it off in ZeroSettle.`)) {
+    if (extra?.disconnect && !(await confirmDialog(`Disconnect ${ASSISTANT_NAME} from this ZeroSettle number? The assistant keeps answering there until you turn it off in ZeroSettle.`))) {
       return;
     }
     setPending(true);

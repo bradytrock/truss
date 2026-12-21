@@ -1,14 +1,25 @@
 import assert from "node:assert/strict";
-import { billAddXml, expenseRetHasJobCustomer, invoiceAddXml, signedInvoiceQtyRate, txnVoidXml } from "./qbxml.ts";
+import {
+  billAddXml,
+  expenseRetHasJobCustomer,
+  invoiceAddXml,
+  paymentRetMatchesJob,
+  readQbResponse,
+  receivePaymentAddXml,
+  signedInvoiceQtyRate,
+  txnVoidXml,
+} from "./qbxml.ts";
 import { matchQbAccount, qbChartAccountFor } from "./accounts.ts";
 import { advanceFromResponse, receiveWorkAdvance, requestForStep } from "./steps.ts";
 import {
   expenseRepairsBill,
+  expenseReplacesCharge,
   expenseReplacesCheck,
   parseWorkPayload,
   resolveQbwcStep,
   type QbExpenseWork,
   type QbInvoiceWork,
+  type QbPaymentWork,
 } from "./work.ts";
 
 assert.deepEqual(signedInvoiceQtyRate(1, 7482.12), { quantity: 1, unitCost: 7482.12 });
@@ -158,6 +169,18 @@ const repairWork = {
 assert.equal(expenseRepairsBill(repairWork), true);
 assert.equal(expenseReplacesCheck(repairWork), false);
 assert.match(requestForStep("txn_void", repairWork), /<TxnVoidType>Bill<\/TxnVoidType>/);
+const chargeRepairWork = {
+  ...expenseWork,
+  replaceTxnId: "60-1789525000",
+  replaceTxnKind: "credit_card" as const,
+  jobListId,
+  accountListId,
+};
+assert.equal(expenseReplacesCharge(chargeRepairWork), true);
+assert.equal(expenseReplacesCheck(chargeRepairWork), false);
+assert.equal(expenseRepairsBill(chargeRepairWork), false);
+assert.match(requestForStep("txn_void", chargeRepairWork), /<TxnVoidType>CreditCardCharge<\/TxnVoidType>/);
+assert.match(requestForStep("txn_void", chargeRepairWork), /<TxnID>60-1789525000<\/TxnID>/);
 const voidXml = requestForStep("txn_void", replaceWork);
 assert.match(voidXml, /<TxnVoidRq/);
 assert.match(voidXml, /<TxnVoidType>Check<\/TxnVoidType>/);
@@ -220,6 +243,31 @@ assert.equal(advanceFromResponse("job_add", jobOk, "", repairWork).step, "accoun
 const jobExists = "<CustomerAddRs statusCode=\"3100\" statusMessage=\"The name is already in use.\" />";
 assert.equal(advanceFromResponse("job_add", jobExists, "", expenseWork).step, "job_query");
 assert.equal(advanceFromResponse("job_add+alias", jobExists, "", expenseWork).step, "job_query+alias");
+const ampersandCustomer =
+  "<CustomerQueryRs statusCode=\"0\"><CustomerRet><ListID>80000099-1</ListID><FullName>K&amp;A Texas Rentals LLC</FullName></CustomerRet></CustomerQueryRs>";
+assert.equal(readQbResponse(ampersandCustomer).fullName, "K&A Texas Rentals LLC");
+assert.equal(
+  advanceFromResponse("customer_query", ampersandCustomer, "", {
+    kind: "invoice",
+    invoiceId: "inv-ka",
+    number: "INV-1035",
+    name: "122 Country Bend, Duncanville, TX",
+    issuedAt: "2026-12-18",
+    dueAt: "2027-01-17",
+    notes: "",
+    customerName: "K&A Texas Rentals LLC",
+    jobCode: "BJ111326-A",
+    jobName: "122 Country Bend",
+    street: "122 Country Bend",
+    city: "Duncanville",
+    state: "TX",
+    postalCode: "",
+    phone: "",
+    itemName: "Contract work",
+    lines: [],
+  }).customerName,
+  "K&A Texas Rentals LLC",
+);
 const jobFoundNoId = "<CustomerQueryRs statusCode=\"0\"><CustomerRet><FullName>Ojamaye:BJ091026-A</FullName></CustomerRet></CustomerQueryRs>";
 assert.equal(advanceFromResponse("job_query", jobFoundNoId, "", expenseWork).action, "fail");
 const billNoJob =
@@ -378,6 +426,21 @@ const repairPayload = parseWorkPayload({
   accountListId: "8000001B-2",
 });
 assert.equal(repairPayload && repairPayload.kind === "expense" && repairPayload.replaceTxnKind, "bill");
+const chargeRepairPayload = parseWorkPayload({
+  kind: "expense",
+  expenseId: "exp-charge-repair",
+  vendor: "Home Depot",
+  payWith: "bill",
+  hasJob: true,
+  customerName: "Don Ojamaye",
+  jobCode: "BJ091026-A",
+  replaceTxnId: "60-1789525000",
+  replaceTxnKind: "credit_card",
+});
+assert.equal(
+  chargeRepairPayload && chargeRepairPayload.kind === "expense" && chargeRepairPayload.replaceTxnKind,
+  "credit_card",
+);
 if (repairPayload && repairPayload.kind === "expense") {
   assert.match(requestForStep("expense_add", repairPayload), /<ListID>80000012-1789520000<\/ListID>/);
   assert.match(requestForStep("expense_add", repairPayload), /<AccountRef>[\s\S]*<ListID>8000001B-2<\/ListID>/);
@@ -386,3 +449,44 @@ if (checkMethod && checkMethod.kind === "expense") {
   assert.match(requestForStep("expense_add", checkMethod), /<AccountQueryRq/);
   assert.doesNotMatch(requestForStep("expense_add", checkMethod), /<BillAddRq/);
 }
+
+const paymentWork: QbPaymentWork = {
+  kind: "payment",
+  paymentId: "pay-1",
+  amount: 3894.94,
+  txnDate: "2026-09-22",
+  reference: "5",
+  memo: "INV-1002",
+  customerName: "Don Ojamaye",
+  jobCode: "BJ091026-A",
+  jobName: "Ojamaye",
+  invoiceNumber: "INV-1002",
+  invoiceTxnId: "55-1789534759",
+  depositAccount: "Checking",
+  hasJob: true,
+};
+assert.equal(resolveQbwcStep("payment_add", paymentWork), "job_query");
+const paymentOnJob = { ...paymentWork, jobListId: "80000012-1789520000" };
+assert.equal(resolveQbwcStep("payment_add", paymentOnJob), "payment_add");
+const paymentXml = requestForStep("payment_add", paymentOnJob);
+assert.match(paymentXml, /<ReceivePaymentAdd>/);
+assert.match(paymentXml, /<CustomerRef>\s*<ListID>80000012-1789520000<\/ListID>/);
+assert.doesNotMatch(paymentXml, /<CustomerRef>\s*<FullName>/);
+assert.match(paymentXml, /<TxnID>55-1789534759<\/TxnID>/);
+assert.match(
+  receivePaymentAddXml({
+    requestId: "pay-parent",
+    customerName: "Homeowner",
+    txnDate: "2026-09-22",
+    amount: 10,
+  }),
+  /<CustomerRef>\s*<FullName>Homeowner<\/FullName>/,
+);
+const paymentOk =
+  '<ReceivePaymentAddRs statusCode="0"><ReceivePaymentRet><TxnID>70-1</TxnID><CustomerRef><ListID>80000012-1789520000</ListID><FullName>Don Ojamaye:BJ091026-A</FullName></CustomerRef></ReceivePaymentRet></ReceivePaymentAddRs>';
+const paymentOnParent =
+  '<ReceivePaymentAddRs statusCode="0"><ReceivePaymentRet><TxnID>71-1</TxnID><CustomerRef><ListID>80000001-1</ListID><FullName>Don Ojamaye</FullName></CustomerRef></ReceivePaymentRet></ReceivePaymentAddRs>';
+assert.equal(paymentRetMatchesJob(paymentOk, "80000012-1789520000", "Don Ojamaye:BJ091026-A"), true);
+assert.equal(paymentRetMatchesJob(paymentOnParent, "80000012-1789520000", "Don Ojamaye:BJ091026-A"), false);
+assert.equal(advanceFromResponse("payment_add", paymentOk, "", paymentOnJob).action, "complete");
+assert.equal(advanceFromResponse("payment_add", paymentOnParent, "", paymentOnJob).action, "fail");

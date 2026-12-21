@@ -149,12 +149,21 @@ export function crmExpenseActors(crm: {
   ]);
 }
 
+/** Reimbursement categories post as bills even if the slip was paid by card. */
+export function expenseIsReimbursement(account?: string | null) {
+  return /reimburs/i.test(account ?? "");
+}
+
+/**
+ * Charge-account purchases, receipts, and reimbursements post as vendor bills
+ * on Customer:Job. Credit card charges stay credit card charges until that
+ * path is built.
+ */
 export function expenseQbPayWith(
   method: ExpenseMethod,
-  _hasJob = false,
+  account?: string | null,
 ): "credit_card" | "bill" {
-  void _hasJob;
-  if (method === "credit_card") return "credit_card";
+  if (method === "credit_card" && !expenseIsReimbursement(account)) return "credit_card";
   return "bill";
 }
 
@@ -168,7 +177,7 @@ export function expenseQbPreview(
     categories?: readonly { key: string; requiresJob: boolean; qbAccountNumber: string; qbAccountName: string }[];
   },
 ) {
-  const payWith = expenseQbPayWith(expense.method, Boolean(job));
+  const payWith = expenseQbPayWith(expense.method, expense.account);
   const hasJob = Boolean(job);
   const jobLabel = job
     ? `${customerName || "Customer"}:${job.code || job.name}`

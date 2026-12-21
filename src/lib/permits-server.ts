@@ -5,6 +5,7 @@ import { appOrigin } from "@/lib/app-origin";
 import { deliverPermitEmails } from "@/lib/permits-send";
 import {
   isNotificationGroupKey,
+  permitGroupAssignees,
   permitSubmissionRecipients,
   type NotificationGroupKey,
 } from "@/lib/notification-groups";
@@ -19,6 +20,7 @@ import {
   mapPermitInspection,
   nextPermitNumber,
   normalizePermitNotificationSettings,
+  normalizePermitRequestDetails,
   parseInspectionResult,
   parsePermitStatus,
   parsePermitType,
@@ -99,6 +101,15 @@ async function loadNotificationGroups(supabase: Client, companyId: string) {
     groups.set(row.staff_id, current);
   }
   return groups;
+}
+
+function assigneeInPermitGroup(staff: PermitStaff[], groups: Map<string, NotificationGroupKey[]>, staffId: string) {
+  return permitGroupAssignees(
+    staff.map((member) => ({
+      ...member,
+      notificationGroups: groups.get(member.id) ?? [],
+    })),
+  ).some((member) => member.id === staffId);
 }
 
 async function loadStaff(supabase: Client, companyId: string): Promise<PermitStaff[]> {
@@ -257,9 +268,12 @@ export async function handlePermitRequest(supabase: Client, body: Record<string,
       .eq("company_id", actor.companyId)
       .maybeSingle();
     if (job.error || !job.data) return { status: 400, body: { error: "That job is not in this company." } };
-    const staff = await loadStaff(supabase, actor.companyId);
-    if (!staff.some((member) => member.id === assigneeStaffId && !member.locked)) {
-      return { status: 400, body: { error: "Choose an assignee in this company." } };
+    const [staff, groups] = await Promise.all([
+      loadStaff(supabase, actor.companyId),
+      loadNotificationGroups(supabase, actor.companyId),
+    ]);
+    if (!assigneeInPermitGroup(staff, groups, assigneeStaffId)) {
+      return { status: 400, body: { error: "Assign this permit to someone in the Permits group." } };
     }
     const existing = await supabase.from("permits").select("number").eq("company_id", actor.companyId);
     const number = nextPermitNumber((existing.data ?? []).map((row) => row.number));
@@ -275,6 +289,7 @@ export async function handlePermitRequest(supabase: Client, body: Record<string,
         jurisdiction: typeof body.jurisdiction === "string" ? body.jurisdiction.trim().slice(0, 160) : "",
         needed_by: dayOrNull(body.neededBy),
         notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 4000) : "",
+        request_details: normalizePermitRequestDetails(body.details) as unknown as Json,
         assignee_staff_id: assigneeStaffId,
         requested_by: actor.staffId && isUuid(actor.staffId) ? actor.staffId : null,
         requested_by_name: actor.name,
@@ -285,7 +300,6 @@ export async function handlePermitRequest(supabase: Client, body: Record<string,
     if (inserted.error || !inserted.data) return { status: 400, body: { error: inserted.error?.message ?? "Could not request the permit." } };
     const permit = mapPermit(inserted.data as unknown as Record<string, unknown>);
     const company = await loadCompanyEmail(supabase, actor.companyId);
-    const groups = await loadNotificationGroups(supabase, actor.companyId);
     const roster = staff.map((member) => ({
       ...member,
       notificationGroups: groups.get(member.id) ?? [],
@@ -386,6 +400,19 @@ export async function handlePermitRequest(supabase: Client, body: Record<string,
       today: utcDay(),
     });
     if (statusError) return { status: 400, body: { error: statusError } };
+    const nextAssigneeId =
+      typeof body.assigneeStaffId === "string" && isUuid(body.assigneeStaffId) && body.assigneeStaffId !== permit.assigneeStaffId
+        ? body.assigneeStaffId
+        : null;
+    if (nextAssigneeId) {
+      const [assigneeStaff, assigneeGroups] = await Promise.all([
+        loadStaff(supabase, actor.companyId),
+        loadNotificationGroups(supabase, actor.companyId),
+      ]);
+      if (!assigneeInPermitGroup(assigneeStaff, assigneeGroups, nextAssigneeId)) {
+        return { status: 400, body: { error: "Assign this permit to someone in the Permits group." } };
+      }
+    }
 
     if (pendingInspection) {
       const saved = await supabase.from("permit_inspections").insert({
@@ -415,9 +442,7 @@ export async function handlePermitRequest(supabase: Client, body: Record<string,
       final_document_url: finalDocument?.url || permit.finalDocumentUrl,
       deny_reason: typeof body.denyReason === "string" ? body.denyReason.trim().slice(0, 1000) : permit.denyReason,
     };
-    if (typeof body.assigneeStaffId === "string" && isUuid(body.assigneeStaffId)) {
-      patch.assignee_staff_id = body.assigneeStaffId;
-    }
+    if (nextAssigneeId) patch.assignee_staff_id = nextAssigneeId;
     if (typeof body.notes === "string" && action === "status") patch.notes = body.notes.trim().slice(0, 4000);
     const updated = await supabase.from("permits").update(patch).eq("id", permit.id).select("*").single();
     if (updated.error || !updated.data) return { status: 400, body: { error: updated.error?.message ?? "Could not update the permit." } };

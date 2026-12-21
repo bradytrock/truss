@@ -185,7 +185,7 @@ export function PersonAvatar({ name, photoUrl, size = "default" }: { name: strin
     <Avatar size={size} className="after:border-transparent">
       {photo ? <AvatarImage src={photo} alt="" /> : null}
       <AvatarFallback
-        className={cn("font-semibold", size === "lg" ? "text-sm" : "text-[11px]")}
+        className={cn("font-semibold", size === "lg" ? "text-sm" : "text-xs")}
         style={{ backgroundColor: REPORT_COLORS.blueTint, color: REPORT_COLORS.blue }}
       >
         {initials(name) || "?"}
@@ -226,7 +226,7 @@ export function PersonCell({
 export function YouBadge() {
   return (
     <span
-      className="inline-flex h-4 items-center rounded-full px-1.5 text-[9px] font-bold tracking-wider text-white uppercase"
+      className="inline-flex h-4 items-center rounded-full px-1.5 text-[10px] font-bold tracking-wider text-white uppercase"
       style={{ backgroundColor: REPORT_COLORS.blue }}
     >
       You
@@ -255,7 +255,7 @@ export function Pill({ children, tone = "orange" }: { children: ReactNode; tone?
       ? { backgroundColor: REPORT_COLORS.orangeTint, color: REPORT_COLORS.orangeText }
       : { backgroundColor: REPORT_COLORS.tint, color: REPORT_COLORS.ink };
   return (
-    <span className="inline-flex max-w-[11rem] items-center truncate rounded-full px-2 py-0.5 text-[11px] font-medium" style={style}>
+    <span className="inline-flex max-w-[11rem] items-center truncate rounded-full px-2 py-0.5 text-xs font-medium" style={style}>
       {children}
     </span>
   );

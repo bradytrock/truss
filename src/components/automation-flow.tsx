@@ -702,7 +702,7 @@ function FlowNode({
         <Icon className="size-4" />
       </span>
       <span className="min-w-0">
-        <span className={cn("block text-[10px] font-semibold tracking-[0.14em] uppercase", kickerClass)}>{kicker}</span>
+        <span className={cn("block text-[11px] font-semibold tracking-[0.14em] uppercase", kickerClass)}>{kicker}</span>
         <span className="block truncate text-sm font-semibold">{title}</span>
         <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
       </span>

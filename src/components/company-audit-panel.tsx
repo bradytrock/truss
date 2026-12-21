@@ -20,6 +20,7 @@ import {
 import { useCrm } from "@/lib/crm-store";
 import { formatDateTimeUtc } from "@/lib/format";
 import type { CompanyAuditAction, CompanyAuditEntityType, CompanyAuditEvent } from "@/lib/types";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export function CompanyAuditPanel() {
   const crm = useCrm();
@@ -75,9 +76,9 @@ export function CompanyAuditPanel() {
   async function revert(event: CompanyAuditEvent) {
     if (!canRevertCompanyAudit(event)) return;
     if (
-      !window.confirm(
+      !(await confirmDialog(
         `Revert this change?\n\n${event.summary}\n\nThe audit trail keeps both the original and the revert.`,
-      )
+      ))
     ) {
       return;
     }

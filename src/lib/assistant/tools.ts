@@ -182,7 +182,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
   },
   {
     name: "move_job",
-    description: "Move a job on the board. Order: lead, proposal_sent, supplementing, in_progress, punch, complete, on_hold, unqualified, lost. Unqualified is not a delete and does not count against close rate. Supplementing is the combined estimating and supplementing column, immediately before In progress.",
+    description: "Move a job on the board. Order: lead, inspection, proposal_sent, supplementing, in_progress, punch, complete, on_hold, unqualified, lost. Inspection sits between lead and proposal sent and keeps the job in preconstruction. Unqualified is not a delete and does not count against close rate. Supplementing is the combined estimating and supplementing column, immediately before In progress.",
     status: "Moving the job…",
     gate: "any",
     parameters: object(
@@ -190,7 +190,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
         job: str("Job id or code"),
         column: {
           type: "string",
-          enum: ["lead", "proposal_sent", "supplementing", "in_progress", "punch", "complete", "on_hold", "unqualified", "lost"],
+          enum: ["lead", "inspection", "proposal_sent", "supplementing", "in_progress", "punch", "complete", "on_hold", "unqualified", "lost"],
         },
       },
       ["job", "column"],
@@ -405,7 +405,7 @@ export const ASSISTANT_TOOLS: AssistantToolDef[] = [
         },
         method: {
           type: "string",
-          enum: ["credit_card", "debit", "check", "ach", "cash"],
+          enum: ["charge_account", "receipt", "reimbursement", "credit_card", "debit", "check", "ach", "cash"],
         },
         date: str("YYYY-MM-DD. Default today."),
         memo: str("What it was for"),

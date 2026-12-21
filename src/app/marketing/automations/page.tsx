@@ -53,7 +53,7 @@ export default function AutomationsPage() {
             >
               <span className="flex items-center justify-between gap-2">
                 <span className="font-medium">{item.name}</span>
-                <span className={cn("text-[10px] tracking-wide uppercase", item.active ? "text-emerald-700" : "text-[#8a8680]")}>{item.active ? "On" : "Off"}</span>
+                <span className={cn("text-[11px] tracking-wide uppercase", item.active ? "text-emerald-700" : "text-[#8a8680]")}>{item.active ? "On" : "Off"}</span>
               </span>
               <span className="mt-1 block text-xs text-[#6f6a64]">{item.summary}</span>
             </button>
@@ -83,7 +83,7 @@ export default function AutomationsPage() {
                     step.kind === "wait" && "border-dashed text-center text-[#6f6a64]",
                   )}
                 >
-                  <p className="text-[10px] tracking-[0.14em] uppercase opacity-70">{step.kind}</p>
+                  <p className="text-[11px] tracking-[0.14em] uppercase opacity-70">{step.kind}</p>
                   <p className="font-medium">{"title" in step ? step.title : `Wait ${step.kind === "wait" ? step.days : ""} days`}</p>
                   {"detail" in step ? <p className="mt-1 text-xs opacity-80">{step.detail}</p> : null}
                 </div>

@@ -50,6 +50,7 @@ const report = buildPerformance(
     jobs: [],
     opportunities: [
       lead({ id: "won", stage: "awarded" }),
+      lead({ id: "insp", stage: "inspection" }),
       lead({ id: "lost", stage: "lost", lostReason: "Price" }),
       lead({ id: "uq-1", stage: "unqualified" }),
       lead({ id: "uq-2", stage: "unqualified" }),
@@ -68,7 +69,10 @@ const report = buildPerformance(
 
 assert.equal(report.kpis.unqualified, 3, "unqualified leads are counted on their own");
 assert.equal(report.kpis.lostCount, 1, "unqualified is not a loss");
-assert.equal(report.kpis.closeRate, 0.5, "unqualified does not lower close rate");
+assert.equal(report.kpis.qualified, 2, "inspection counts as qualified and is not a win or a loss");
+assert.equal(report.kpis.closeRate, 0.5, "inspection and unqualified do not lower close rate");
+assert.equal(report.pipeline.find((row) => row.id === "inspection")?.label, "Inspection");
+assert.equal(report.pipeline.find((row) => row.id === "inspection")?.count, 0, "no job is backfilled into inspection");
 assert.equal(report.byTeam[0]?.closeRate, 0.5, "team close rate ignores unqualified");
 assert.equal(report.byTeam[0]?.lost, 1, "team lost count stays on lost");
 

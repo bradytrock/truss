@@ -360,7 +360,7 @@ function AlertRow({
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm font-medium">{alert.title}</p>
             {alert.badge ? (
-              <span className="rounded-full bg-[#f3efe9] px-2 py-0.5 text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+              <span className="rounded-full bg-[#f3efe9] px-2 py-0.5 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
                 {alert.badge}
               </span>
             ) : null}
@@ -384,7 +384,7 @@ function AlertRow({
               {locked ? <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden /> : null}
               <span className="min-w-0 flex-1 leading-tight">
                 <span className="block truncate text-sm">{NOTIFY_CHANNEL_LABELS[channel]}</span>
-                {locked ? <span className="block truncate text-[11px] text-muted-foreground">Always on</span> : null}
+                {locked ? <span className="block truncate text-xs text-muted-foreground">Always on</span> : null}
               </span>
               <SettingsToggle
                 checked={on}

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import {
+  ESTIMATE_EMAIL_BUTTON,
+  ESTIMATE_EMAIL_INTRO,
   clearEmailTemplate,
   emailTemplateFieldValue,
   emailTemplateHasOverride,
+  estimateEmailHeadline,
+  estimateManagerLine,
   parseEmailTemplates,
   resolveSystemEmail,
   systemEmailText,
@@ -28,22 +32,23 @@ const resolved = resolveSystemEmail("estimate", stored, {
 });
 assert.equal(resolved.headline, "Hi Dana, T Rock Roofing sent your estimate.");
 assert.equal(resolved.subject, "Your Proposal from T Rock Roofing for 100 Main St");
-assert.equal(resolved.button, "Review & sign");
-assert.match(resolved.message, /Take a look/);
+assert.equal(resolved.button, ESTIMATE_EMAIL_BUTTON);
+assert.equal(resolved.message, ESTIMATE_EMAIL_INTRO);
 
 const defaults = resolveSystemEmail("estimate", {}, {
   name: "Dana",
   company: "T Rock Roofing",
   addressClause: "",
-  managerLine: "Alex put this together after walking your roof. ",
+  managerLine: estimateManagerLine("Alex"),
 });
-assert.equal(defaults.headline, "Hi Dana, your estimate from T Rock Roofing is ready.");
+assert.equal(defaults.headline, estimateEmailHeadline("Dana", "T Rock Roofing"));
 assert.equal(defaults.subject, "Your Proposal from T Rock Roofing");
-assert.match(defaults.message, /^Alex put this together/);
+assert.equal(defaults.message, `${estimateManagerLine("Alex")}${ESTIMATE_EMAIL_INTRO}`);
+assert.match(defaults.message, /^Alex put this together for your project\./);
 
 assert.equal(
   emailTemplateFieldValue(stored, "estimate", "button"),
-  "Review & sign",
+  ESTIMATE_EMAIL_BUTTON,
 );
 const edited = updateEmailTemplateDraft(stored, "invoice", "button", "Open invoice");
 assert.equal(edited.invoice?.button, "Open invoice");

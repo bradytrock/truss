@@ -233,7 +233,7 @@ export function LogExpenseDialog({
   const [amount, setAmount] = useState("");
   const [incurredAt, setIncurredAt] = useState(localYmd(new Date()));
   const [account, setAccount] = useState("materials");
-  const [method, setMethod] = useState<ExpenseMethod>("credit_card");
+  const [method, setMethod] = useState<ExpenseMethod>("receipt");
   const [jobId, setJobId] = useState(defaultJobId ?? "");
   const [memo, setMemo] = useState("");
   const [extractedByAi, setExtractedByAi] = useState(false);
@@ -252,7 +252,7 @@ export function LogExpenseDialog({
     setAmount("");
     setIncurredAt(localYmd(new Date()));
     setAccount("materials");
-    setMethod("credit_card");
+    setMethod("receipt");
     setJobId(defaultJobId ?? "");
     setMemo("");
     setExtractedByAi(false);
@@ -328,11 +328,14 @@ export function LogExpenseDialog({
   }
 
   const paidWith: { value: ExpenseMethod; label: string }[] = [
-    { value: "credit_card", label: "Card" },
+    { value: "charge_account", label: "Charge account" },
+    { value: "receipt", label: "Receipt" },
+    { value: "reimbursement", label: "Reimbursement" },
+    { value: "credit_card", label: "Credit card" },
     { value: "check", label: "Check" },
     { value: "cash", label: "Cash" },
   ];
-  if (method === "debit") paidWith.splice(1, 0, { value: "debit", label: "Debit" });
+  if (method === "debit") paidWith.push({ value: "debit", label: "Debit" });
   if (method === "ach") paidWith.push({ value: "ach", label: "ACH" });
   const jobs = jobChoices(crm);
   const logger = crm.effectiveStaff?.name.trim() || crm.user.name.trim() || "you";
@@ -554,7 +557,7 @@ export function LogPaymentDialog({
     const invoice = crm.invoices.find((item) => item.id === invoiceId);
     if (!invoice) return;
     const balance = invoiceBalance(invoice.id, crm.invoiceLines, crm.payments);
-    setAmount(String(balance || ""));
+    setAmount(balance > 0 ? String(balance) : "");
     if (invoice.jobId) setJobId(invoice.jobId);
   }, [invoiceId, crm.invoices, crm.invoiceLines, crm.payments]);
 

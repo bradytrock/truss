@@ -39,7 +39,7 @@ import { moneyAmount } from "@/lib/money-input";
 import type { InvoiceLine } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const ROW_GRID = "md:grid-cols-[minmax(0,1fr)_7.5rem_7.25rem_6.5rem_2rem]";
+const ROW_GRID = "md:grid-cols-[minmax(0,1fr)_8.25rem_8.75rem_8rem_2rem]";
 
 const QUIET_INPUT =
   "h-7 rounded-sm border-0 bg-transparent px-1 shadow-none focus-visible:bg-muted/60 focus-visible:ring-0 disabled:pointer-events-auto disabled:bg-transparent disabled:text-foreground disabled:opacity-100";
@@ -78,7 +78,7 @@ export function InvoiceLinesEditor({
 
       <div
         className={cn(
-          "hidden items-center gap-x-3 border-y bg-muted/40 px-4 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase md:grid",
+          "hidden items-center gap-x-3 border-y bg-muted/40 px-4 py-1.5 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase md:grid",
           ROW_GRID,
         )}
       >
@@ -165,14 +165,17 @@ function InvoiceLineRow({
   const qtyAndUnit = editable ? (
     <span className="inline-flex items-center justify-end">
       <CommitInput
-        type="number"
-        min={0}
-        step="0.01"
+        type="text"
+        inputMode="decimal"
         aria-label="Quantity"
-        className={cn(QUIET_INPUT, "w-[3.6rem] text-right tabular-nums")}
+        className={cn(QUIET_INPUT, "w-[4.25rem] text-right tabular-nums")}
         value={model.quantity}
+        parse={(raw) => {
+          const quantity = Number(raw);
+          return Number.isFinite(quantity) ? String(quantity) : String(model.quantity);
+        }}
         onCommit={(value) => {
-          const quantity = Math.max(0, Number(value) || 0);
+          const quantity = Number(value);
           if (quantity !== model.quantity) onPatch({ quantity });
         }}
       />

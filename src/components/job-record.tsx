@@ -7,8 +7,11 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Copy,
   Ellipsis,
+  FileText,
+  Hammer,
   ImageIcon,
   Mail,
   MapPin,
@@ -19,6 +22,7 @@ import {
   Phone,
   Plus,
   RotateCcw,
+  Send,
   Trash2,
   User,
   XIcon,
@@ -95,7 +99,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TradesMenu } from "@/components/trades-field";
 import { EstimateStatusBadge, InvoiceStatusBadge } from "@/components/status-badge";
 import { useCrm } from "@/lib/crm-store";
-import { formatCurrencyFull, formatDate, formatDateShort, formatInboxTime, formatPhone, localYmd, localYmdPlusDays } from "@/lib/format";
+import { formatCurrencyFull, formatDate, formatInboxTime, formatPhone, localYmd } from "@/lib/format";
 import { telHref } from "@/lib/card";
 import { sortPhotos } from "@/lib/photos-feed";
 import { mailHref } from "@/lib/job-emails";
@@ -131,7 +135,7 @@ import { amountForEstimate, featuredEstimateForJob, jobSoldAmount } from "@/lib/
 import { jobProfitAndLoss } from "@/lib/job-financials";
 import { hasEstimateSignature } from "@/lib/estimate-signature";
 import { workMarket } from "@/lib/market";
-import { nextStepFor, readNextStepFacts } from "@/lib/next-steps";
+import { displayNextStep, nextStepFor, nextStepWhen, readNextStepFacts, type NextStepId } from "@/lib/next-steps";
 import { WORK_COLUMNS, WORK_COLUMN_LABELS, workColumnFor, type WorkColumn } from "@/lib/work-board";
 import { COURSE } from "@/lib/training/engine";
 import { recommendedChapterIds } from "@/lib/training/recommend";
@@ -142,6 +146,7 @@ import {
   type LeadSource,
   type PageTemplateId,
   type PhotoPageLayout,
+  type ScheduleEvent,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { PhotoReportBuilder } from "@/components/photo-report-builder";
@@ -170,13 +175,16 @@ import { useStartMaterialOrder } from "@/lib/start-material-order";
 import { materialOrderLinesFor, materialOrderTotal } from "@/lib/material-orders";
 import { archivedPaper, livePaper } from "@/lib/paper-archive";
 import { MaterialOrderFromTemplateDialog } from "@/components/material-order-from-template-dialog";
+import { JobCalendarPanel } from "@/components/job-calendar";
+import { JobEventDialog } from "@/components/job-event-dialog";
+import { eventsOnJob, splitJobEvents } from "@/lib/job-event";
 import { JobNewMenu } from "@/components/job-new-menu";
 import { PayAtCloseInterviewDialog } from "@/components/pay-at-close-interview";
 import { JobRelatedContacts } from "@/components/job-related-contacts";
 import { JobTagField } from "@/components/job-tag-field";
 import { jobTagSuggestions } from "@/lib/job-tags";
 
-const JOB_TABS = ["overview", "photos", "files", "dropbox", "insurance", "liens", "pay-at-close", "financials", "closeout", "paper"] as const;
+const JOB_TABS = ["overview", "calendar", "photos", "files", "dropbox", "insurance", "liens", "pay-at-close", "financials", "closeout", "paper"] as const;
 type JobTab = (typeof JOB_TABS)[number];
 
 function parseJobTab(raw: string | null): JobTab {
@@ -262,6 +270,7 @@ function formatJobRange(start?: string | null, end?: string | null) {
 
 const COLUMN_PILL: Record<WorkColumn, string> = {
   lead: "border-amber-200 bg-amber-50 text-amber-950",
+  inspection: "border-cyan-200 bg-cyan-50 text-cyan-950",
   proposal_sent: "border-sky-200 bg-sky-50 text-sky-950",
   supplementing: "border-blue-200 bg-blue-50 text-blue-950",
   in_progress: "border-emerald-200 bg-emerald-50 text-emerald-950",
@@ -275,6 +284,7 @@ const COLUMN_PILL: Record<WorkColumn, string> = {
 
 const COLUMN_DOT: Record<WorkColumn, string> = {
   lead: "bg-amber-500",
+  inspection: "bg-cyan-600",
   proposal_sent: "bg-sky-500",
   supplementing: "bg-blue-500",
   in_progress: "bg-emerald-500",
@@ -360,11 +370,11 @@ function SummaryCard({
   );
   const body = (
     <>
-      <p className="text-[10px] leading-tight font-semibold tracking-[0.14em] text-muted-foreground uppercase">{eyebrow}</p>
+      <p className="text-[11px] leading-tight font-semibold tracking-[0.14em] text-muted-foreground uppercase">{eyebrow}</p>
       <p className="mt-2 text-sm leading-snug font-semibold @min-[52rem]/job-overview:text-base">{title}</p>
       <div className="mt-1 line-clamp-3 text-sm leading-snug text-muted-foreground">{detail}</div>
       <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-        <span className={cn("inline-flex max-w-[78%] truncate rounded-full px-2 py-0.5 text-[11px] font-medium", SUMMARY_TONE[tone])}>
+        <span className={cn("inline-flex max-w-[78%] truncate rounded-full px-2 py-0.5 text-xs font-medium", SUMMARY_TONE[tone])}>
           {chip}
         </span>
         {interactive ? <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /> : null}
@@ -382,16 +392,24 @@ function SummaryCard({
   return <div className={className}>{body}</div>;
 }
 
-function nextStepWhen(dueAt: string | null | undefined, now = new Date()) {
-  if (!dueAt) return "No date";
-  const dueDay = dueAt.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDay)) return "No date";
-  const today = localYmd(now);
-  if (dueDay === today) return "Due today";
-  if (dueDay === localYmdPlusDays(1, now)) return "Due tomorrow";
-  if (dueDay === localYmdPlusDays(-1, now)) return "Due yesterday";
-  if (dueDay < today) return "Overdue";
-  return `Due ${formatDateShort(dueAt)}`;
+function NextStepIcon({ id }: { id?: NextStepId }) {
+  const Icon =
+    id === "text"
+      ? MessageSquare
+      : id === "schedule"
+        ? Calendar
+        : id === "estimate" || id === "send" || id === "supplement" || id === "follow_up"
+          ? FileText
+          : id === "production" || id === "punch" || id === "resume"
+            ? Hammer
+            : id === "closeout" || id === "sold" || id === "warranty"
+              ? ClipboardCheck
+              : Phone;
+  return <Icon className="size-4" aria-hidden />;
+}
+
+function isCallbackTask(title: string) {
+  return /^call\b.*\bback$/i.test(title.trim());
 }
 
 function estimateChip(estimate: { status: string; signatureImage?: string | null } | undefined): { label: string; tone: SummaryTone } {
@@ -446,6 +464,7 @@ function NextStepBanner({
   title,
   when,
   hint,
+  icon,
   callHref,
   callLabel,
   onSecondary,
@@ -455,6 +474,7 @@ function NextStepBanner({
   title: string;
   when: string;
   hint?: string;
+  icon?: ReactNode;
   callHref?: string;
   callLabel?: string;
   onSecondary?: () => void;
@@ -465,7 +485,7 @@ function NextStepBanner({
     <div className="flex flex-col gap-3 rounded-[12px] bg-rose-50 px-3.5 py-3 @min-[36rem]/job-overview:flex-row @min-[36rem]/job-overview:items-center dark:bg-rose-950/40">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700 dark:bg-rose-900/80 dark:text-rose-100">
-          <Phone className="size-4" aria-hidden />
+          {icon ?? <Phone className="size-4" aria-hidden />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold tracking-[0.14em] text-rose-700 uppercase dark:text-rose-300">
@@ -603,6 +623,7 @@ export function JobRecord({
   const lienLabel = lienFile ? lienUrgencyLabel(lienFile, lienToday) : null;
   const lienTone = lienFile ? lienUrgency(lienFile, lienToday) : "none";
   const lienOpen = Boolean(lienFile && lienIsOpen(lienFile.status));
+  const claim = (crm.jobInsurance ?? []).find((item) => item.jobId === job.id);
   // The tab and overview card only appear once a request has been started from New.
   const payAtCloseStarted = showPayAtClose && payAtClose != null;
   const allowEstimates = canCreateEstimates(seatRole);
@@ -613,7 +634,12 @@ export function JobRecord({
   const managePhotos = canManageJobPhotos(seatRole);
   const closeout = (crm.commissionCloseouts ?? []).find((item) => item.jobId === job.id) ?? null;
   const showCloseout = showFinancials && closeout != null;
-  const requestedTab = parseJobTab(searchParams.get("tab"));
+  // Dropbox lives inside Files now; old ?tab=dropbox links (and the Dropbox OAuth return) land there.
+  const rawTab = parseJobTab(searchParams.get("tab"));
+  const requestedTab = rawTab === "dropbox" ? "files" : rawTab;
+  // Insurance and Liens only take a tab once the job has one (or someone opens it from New).
+  const showInsuranceTab = showInsurance && (claim != null || requestedTab === "insurance");
+  const showLiensTab = showLiens && (lienFile != null || requestedTab === "liens");
   const tab =
     (requestedTab === "financials" && !showFinancials) ||
     (requestedTab === "paper" && !showPaper) ||
@@ -647,6 +673,10 @@ export function JobRecord({
   const [codeDraft, setCodeDraft] = useState(job.code);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [permitRequestOpen, setPermitRequestOpen] = useState(false);
+  const [eventOpen, setEventOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<ScheduleEvent | null>(null);
+  const [eventDay, setEventDay] = useState<string | undefined>(undefined);
+  const [calendarFocus, setCalendarFocus] = useState<{ day: string; nonce: number } | null>(null);
   const [closeoutFormOpen, setCloseoutFormOpen] = useState(false);
 
   const canTrash = canDeleteJobs(crm.viewer) && !crm.impersonatedStaff;
@@ -723,6 +753,12 @@ export function JobRecord({
     window.setTimeout(() => setActivityFocus((value) => value + 1), 50);
   }
 
+  function openJobEvent(day?: string, existing?: ScheduleEvent | null) {
+    setEditingEvent(existing ?? null);
+    setEventDay(existing ? undefined : day);
+    setEventOpen(true);
+  }
+
   const opportunity = job.opportunityId ? crm.getOpportunity(job.opportunityId) : undefined;
   const referralSource = job.leadSource || opportunity?.leadSource || "";
   const referralLabel =
@@ -730,7 +766,6 @@ export function JobRecord({
       ? opportunity?.referralName?.trim() ||
         (opportunity?.referralContactId ? (crm.getContact(opportunity.referralContactId)?.name ?? "") : "")
       : "";
-  const claim = (crm.jobInsurance ?? []).find((item) => item.jobId === job.id);
   const payAtCloseHighFlags = (payAtClose?.report?.flags ?? []).filter((flag) => flag.severity === "high").length;
   const claimMath = claim ? claimTotals(claim) : null;
   const client = crm.getClient(job.clientId);
@@ -834,9 +869,14 @@ export function JobRecord({
       0,
     );
   const featuredEstimate = featuredEstimateForJob(estimates);
-  const nextTask = tasks
-    .filter((task) => !task.completed)
-    .slice()
+  const hintTask = [...tasks, ...crm.tasks.filter(
+    (task) =>
+      !task.completed &&
+      Boolean(opportunity) &&
+      task.relatedType === "opportunity" &&
+      task.relatedId === opportunity?.id,
+  )]
+    .filter((task) => !task.completed && !isCallbackTask(task.title))
     .sort((left, right) => (left.dueAt || "z").localeCompare(right.dueAt || "z"))[0];
   const pipelineColumn = workColumnFor(job, opportunity);
   const step = nextStepFor(
@@ -853,20 +893,16 @@ export function JobRecord({
       address: job.street || address,
     }),
   );
-  const nextStepTitle = step?.title || WORK_COLUMN_LABELS[pipelineColumn];
-  const nextStepDetail = nextTask?.dueAt
-    ? [nextTask.title.trim(), formatDate(nextTask.dueAt)].filter(Boolean).join(" · ")
-    : step?.detail || "";
-  const nextStepAction = deleted || !step?.action ? undefined : step.action;
-  const phoneHref = (primary?.phone || "").replace(/[^\d+]/g, "");
+  const savedTitle = displayNextStep(opportunity?.nextStep);
+  const nextStepTitle = savedTitle || step?.title || WORK_COLUMN_LABELS[pipelineColumn];
+  const taskHint = hintTask
+    ? [hintTask.title.trim(), hintTask.dueAt ? formatDate(hintTask.dueAt) : ""].filter(Boolean).join(" · ")
+    : "";
+  const nextStepDetail = taskHint || (savedTitle ? "" : step?.detail || "");
+  const nextStepAction = deleted || !step?.action ? undefined : step.id === "call" ? "Log call" : step.action;
+  const markTask = step?.id === "call" ? undefined : hintTask;
   const nextStepHref =
-    deleted || !step
-      ? undefined
-      : step.id === "text" && primary
-        ? `/messages?job=${job.id}&contact=${primary.id}`
-        : step.id === "call" && phoneHref
-          ? `tel:${phoneHref}`
-          : undefined;
+    deleted || step?.id !== "text" || !primary ? undefined : `/messages?job=${job.id}&contact=${primary.id}`;
   const hasWork =
     estimates.length + invoices.length + tasks.length + materialOrders.length + jobChangeOrders.length > 0;
   const dateRange = formatJobRange(job.startDate, job.substantialCompletion);
@@ -876,6 +912,17 @@ export function JobRecord({
   const jobMail = (crm.gmailMessages ?? [])
     .filter((message) => message.jobId === job.id)
     .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+
+  async function logCall() {
+    const name = primary?.name?.trim();
+    const ok = await crm.addActivity({
+      entityType: "job",
+      entityId: job.id,
+      type: "call",
+      body: name ? `Called ${name}.` : "Called.",
+    });
+    if (ok) toast.success(name ? `Logged a call with ${name}.` : "Call logged.");
+  }
 
   function setPrimaryHomeowner(contactId: string) {
     if (deleted) return;
@@ -1035,6 +1082,16 @@ export function JobRecord({
     }
   }
 
+  // One obvious next move for the stage the job is in; everything else stays in New.
+  const nextStep: { label: string; icon: typeof FileText; run: () => void } | null =
+    deleted
+      ? null
+      : pipelineColumn === "lead" && allowEstimates && estimates.length === 0
+        ? { label: "Write estimate", icon: FileText, run: () => openNew("estimate") }
+        : pipelineColumn === "complete" && canSendCloseout && !closeout
+          ? { label: "Send for closeout", icon: Send, run: () => openCloseoutForm() }
+          : null;
+
   function openCloseoutForm() {
     if (!expanded) onToggleExpand?.();
     setCloseoutFormOpen(true);
@@ -1056,6 +1113,9 @@ export function JobRecord({
     );
   }
 
+  const jobEvents = eventsOnJob(crm.events ?? [], job.id);
+  const upcomingJobEvents = splitJobEvents(jobEvents).upcoming;
+
   const newMenu = !deleted ? (
     <JobNewMenu
       pending={estimatePending || materialPending || changePending}
@@ -1071,10 +1131,13 @@ export function JobRecord({
       onMaterialTemplate={() => setMaterialTemplateOpen(true)}
       onInteraction={() => openNew("interaction")}
       onExpense={() => openNew("expense")}
+      onEvent={() => openJobEvent()}
       showPayAtClose={showPayAtClose && allowPayAtCloseRequest}
       payAtCloseStarted={Boolean(payAtClose)}
       onPayAtClose={() => openNew("pay-at-close")}
       onRequestPermit={() => setPermitRequestOpen(true)}
+      onInsurance={showInsurance && !claim && !deleted ? () => setJobTab("insurance") : undefined}
+      onLien={showLiens && !lienFile && !deleted ? () => setJobTab("liens") : undefined}
       onCloseout={canSendCloseout ? openCloseoutForm : undefined}
       closeoutReturned={closeout?.status === "returned"}
     />
@@ -1266,6 +1329,12 @@ export function JobRecord({
               <Mail data-icon="inline-start" />
               Mail
             </Button>
+            {nextStep ? (
+              <Button type="button" size="sm" className="rounded-lg" onClick={nextStep.run}>
+                <nextStep.icon data-icon="inline-start" />
+                {nextStep.label}
+              </Button>
+            ) : null}
             {newMenu}
           </div>
         </div>
@@ -1281,6 +1350,12 @@ export function JobRecord({
         <div className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b px-4 sm:px-5">
           <TabsList variant="line" className="h-auto justify-start gap-4 overflow-visible rounded-none bg-transparent px-0 pt-3 pb-0">
             <TabsTrigger value="overview" className="flex-none px-0 after:bg-primary">Overview</TabsTrigger>
+            <TabsTrigger value="calendar" className="flex-none px-0 after:bg-primary">
+              Calendar
+              {upcomingJobEvents.length ? (
+                <span className="text-primary tabular-nums">{upcomingJobEvents.length}</span>
+              ) : null}
+            </TabsTrigger>
             <TabsTrigger value="photos" className="flex-none px-0 after:bg-primary">
               Photos
               <span className="text-primary tabular-nums">{photos.length}</span>
@@ -1289,16 +1364,13 @@ export function JobRecord({
               Files
               <span className="text-primary tabular-nums">{filesTabCount}</span>
             </TabsTrigger>
-            <TabsTrigger value="dropbox" className="flex-none px-0 after:bg-primary">
-              Dropbox
-            </TabsTrigger>
             {showPaper ? (
               <TabsTrigger value="paper" className="flex-none px-0 after:bg-primary">
                 Paper
                 <span className="text-primary tabular-nums">{estimates.length + invoices.length}</span>
               </TabsTrigger>
             ) : null}
-            {showInsurance ? (
+            {showInsuranceTab ? (
               <TabsTrigger value="insurance" className="flex-none px-0 after:bg-primary">
                 Insurance
                 {claimMath?.openCount ? (
@@ -1306,7 +1378,7 @@ export function JobRecord({
                 ) : null}
               </TabsTrigger>
             ) : null}
-            {showLiens ? (
+            {showLiensTab ? (
               <TabsTrigger value="liens" className="flex-none px-0 after:bg-primary">
                 Liens
                 {lienOpen ? (
@@ -1426,11 +1498,11 @@ export function JobRecord({
           <div
             className={cn(
               "grid gap-6 px-4 py-5 sm:px-5 lg:items-start",
-              tab !== "paper" && tab !== "files" && tab !== "dropbox" && tab !== "liens" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
+              tab !== "paper" && tab !== "files" && tab !== "liens" && tab !== "calendar" && "lg:grid-cols-[17.75rem_minmax(0,1fr)]",
             )}
           >
-            {/* Paper, Files, Dropbox, and Liens are full-width views; the job sidebar stays on every other tab. */}
-            {tab === "paper" || tab === "files" || tab === "dropbox" || tab === "liens" ? null : (
+            {/* Paper, Files, Liens, and Calendar are full-width views. Dropbox is folded into Files. */}
+            {tab === "paper" || tab === "files" || tab === "liens" || tab === "calendar" ? null : (
             <aside className="min-w-0 space-y-4">
               <section>
                 <p className="mb-2 text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
@@ -1528,7 +1600,7 @@ export function JobRecord({
                   </div>
                 )}
                 {shownPhoto && job.primaryPhotoId === shownPhoto.id ? (
-                  <span className="absolute top-2 left-2 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase">
+                  <span className="absolute top-2 left-2 rounded-md bg-black/75 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white uppercase">
                     Primary
                   </span>
                 ) : null}
@@ -1722,48 +1794,49 @@ export function JobRecord({
           <div className="@container/job-overview mb-6 space-y-3">
             <NextStepBanner
               title={nextStepTitle}
-              when={nextStepWhen(nextTask?.dueAt)}
-              hint={nextTask ? undefined : nextStepDetail}
-              callHref={!deleted && primary?.phone ? telHref(primary.phone) : undefined}
+              when={nextStepWhen(step?.dueAt)}
+              hint={nextStepDetail || undefined}
+              icon={<NextStepIcon id={step?.id} />}
+              callHref={!deleted && step?.id === "call" && primary?.phone ? telHref(primary.phone) : undefined}
               callLabel={primary?.name ? `Call ${primary.name}` : "Call now"}
               onSecondary={
                 deleted
                   ? undefined
-                  : nextTask
-                    ? () => void crm.toggleTask(nextTask.id)
-                    : () => {
-                        if (nextStepHref?.startsWith("tel:")) {
-                          window.location.href = nextStepHref;
-                          return;
-                        }
-                        if (nextStepHref) {
-                          router.push(nextStepHref);
-                          return;
-                        }
-                        if (step?.column) {
-                          void crm.moveWork(job.id, step.column);
-                          toast.success(step.title);
-                          return;
-                        }
-                        if (step?.stage && opportunity) {
-                          void crm.moveOpportunity(opportunity.id, step.stage);
-                          toast.success(step.title);
-                          return;
-                        }
-                        if (step?.id === "estimate" || step?.id === "send") {
-                          const draft = estimates.find((estimate) => estimate.status === "draft");
-                          if (step.id === "send" && draft) {
-                            router.push(`/estimates/${draft.id}`);
+                  : step?.id === "call"
+                    ? () => void logCall()
+                    : markTask
+                      ? () => void crm.toggleTask(markTask.id)
+                      : nextStepAction
+                        ? () => {
+                          if (nextStepHref) {
+                            router.push(nextStepHref);
                             return;
                           }
-                          promptJobEstimate();
-                          return;
+                          if (step?.column) {
+                            void crm.moveWork(job.id, step.column);
+                            toast.success(step.title);
+                            return;
+                          }
+                          if (step?.stage && opportunity) {
+                            void crm.moveOpportunity(opportunity.id, step.stage);
+                            toast.success(step.title);
+                            return;
+                          }
+                          if (step?.id === "estimate" || step?.id === "send") {
+                            const draft = estimates.find((estimate) => estimate.status === "draft");
+                            if (step.id === "send" && draft) {
+                              router.push(`/estimates/${draft.id}`);
+                              return;
+                            }
+                            promptJobEstimate();
+                            return;
+                          }
+                          if (showPaper && !hasWork) setJobTab("paper");
+                          else setTaskOpen(true);
                         }
-                        if (nextTask && showPaper && !hasWork) setJobTab("paper");
-                        else setTaskOpen(true);
-                      }
+                        : undefined
               }
-              secondaryLabel={nextTask ? "Mark done" : nextStepAction}
+              secondaryLabel={step?.id === "call" && !deleted ? "Log call" : markTask ? "Mark done" : nextStepAction}
               onAllTasks={
                 deleted
                   ? undefined
@@ -2166,7 +2239,7 @@ export function JobRecord({
                           <span className="truncate text-sm font-medium">
                             {message.subject.trim() || "(no subject)"}
                           </span>
-                          <span className="shrink-0 text-[10px] text-muted-foreground">
+                          <span className="shrink-0 text-xs text-muted-foreground">
                             {formatInboxTime(message.receivedAt)}
                           </span>
                         </span>
@@ -2190,6 +2263,17 @@ export function JobRecord({
           </section>
         </TabsContent>
 
+        <TabsContent value="calendar" className="mt-0">
+          <JobCalendarPanel
+            events={jobEvents}
+            viewerName={crm.user.name}
+            canCreate={!deleted}
+            focus={calendarFocus}
+            onCreate={(day) => openJobEvent(day)}
+            onOpen={(event) => openJobEvent(undefined, event)}
+          />
+        </TabsContent>
+
         <TabsContent value="photos" className="mt-0">
           <JobCompanyCamPanel
             jobId={job.id}
@@ -2203,10 +2287,6 @@ export function JobRecord({
               if (managePhotos) setPhotoOpen(true);
             }}
           />
-        </TabsContent>
-
-        <TabsContent value="dropbox" className="mt-0">
-          <JobDropboxPanel key={job.id} jobId={job.id} disabled={deleted} />
         </TabsContent>
 
         <TabsContent value="files" className="mt-0">
@@ -2232,6 +2312,9 @@ export function JobRecord({
             showBills={showFinancials}
             onOpenExpense={(id) => router.push(jobDocumentHref(job.id, "expense", id), { scroll: false })}
           />
+          <section aria-label="Dropbox" className="mt-8 border-t pt-6">
+            <JobDropboxPanel key={job.id} jobId={job.id} disabled={deleted} />
+          </section>
         </TabsContent>
 
         {showInsurance ? (
@@ -2401,6 +2484,23 @@ export function JobRecord({
         jobId={job.id}
         open={materialTemplateOpen}
         onOpenChange={setMaterialTemplateOpen}
+      />
+      <JobEventDialog
+        open={eventOpen}
+        onOpenChange={(open) => {
+          setEventOpen(open);
+          if (!open) {
+            setEditingEvent(null);
+            setEventDay(undefined);
+          }
+        }}
+        job={job}
+        event={editingEvent}
+        defaultDay={eventDay}
+        onSaved={(saved) => {
+          setCalendarFocus({ day: localYmd(new Date(saved.startsAt)), nonce: Date.now() });
+          setJobTab("calendar");
+        }}
       />
       <StartEstimateDialogHost flow={startEstimateFlow} />
       {openReport ? (

@@ -1,22 +1,41 @@
 "use client";
 
-import { Calendar, Check } from "lucide-react";
+import { Calendar, Check, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { initials } from "@/lib/format";
 import {
+  PERMIT_LAYER_LABELS,
+  PERMIT_LAYERS,
   PERMIT_TYPE_LABELS,
   PERMIT_TYPES,
+  filterPermitAssignees,
   formatPermitNeededBy,
+  permitCityRequirements,
   type PermitNeededByPreset,
+  type PermitRequestDetails,
   type PermitType,
 } from "@/lib/permits";
 import { cn } from "@/lib/utils";
 
 const ASSIGNEE_COLORS = ["bg-[#6d28d9]", "bg-[#0f6f8a]", "bg-[#4d7c0f]", "bg-[#1d4ed8]", "bg-[#b45309]", "bg-[#9d174d]"];
 
+export type PermitJobSource = {
+  requestor: string;
+  requestorEmailOnFile: boolean;
+  clientName: string;
+  phoneOnFile: boolean;
+  emailOnFile: boolean;
+  address: string;
+};
+
+export type PermitContactDraft = {
+  name: string;
+  phone: string;
+  email: string;
+};
 
 export type PermitRequestFormProps = {
   jobCode: string;
@@ -26,10 +45,22 @@ export type PermitRequestFormProps = {
   jurisdiction: string;
   onJurisdiction: (value: string) => void;
   showJobAddressHint: boolean;
+  changedFromJobAddress: string;
   neededBy: string;
   onNeededBy: (day: string) => void;
   presets: Array<{ id: PermitNeededByPreset; label: string; selected: boolean; disabled: boolean }>;
   onPreset: (id: PermitNeededByPreset) => void;
+  jobSource: PermitJobSource;
+  editingContact: boolean;
+  canEditContact: boolean;
+  onEditContact: () => void;
+  contactDraft: PermitContactDraft;
+  onContactDraft: (patch: Partial<PermitContactDraft>) => void;
+  onSaveContact: () => void;
+  contactBusy: boolean;
+  scope: PermitRequestDetails;
+  onScope: (patch: Partial<PermitRequestDetails>) => void;
+  requestKey: number;
   assignees: Array<{ id: string; name: string; caption: string; selected: boolean }>;
   onAssignee: (id: string) => void;
   notes: string;
@@ -54,10 +85,22 @@ export function PermitRequestForm({
   jurisdiction,
   onJurisdiction,
   showJobAddressHint,
+  changedFromJobAddress,
   neededBy,
   onNeededBy,
   presets,
   onPreset,
+  jobSource,
+  editingContact,
+  canEditContact,
+  onEditContact,
+  contactDraft,
+  onContactDraft,
+  onSaveContact,
+  contactBusy,
+  scope,
+  onScope,
+  requestKey,
   assignees,
   onAssignee,
   notes,
@@ -76,6 +119,14 @@ export function PermitRequestForm({
   const jurisdictionRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [assigneeQuery, setAssigneeQuery] = useState("");
+  const [seenRequest, setSeenRequest] = useState(requestKey);
+  if (requestKey !== seenRequest) {
+    setSeenRequest(requestKey);
+    setAssigneeQuery("");
+  }
+  const visibleAssignees = filterPermitAssignees(assignees, assigneeQuery);
+  const cityRules = permitCityRequirements(jurisdiction);
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={onSubmit}>
@@ -93,6 +144,7 @@ export function PermitRequestForm({
 
       <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto border-t px-5 py-4">
         <div className="grid gap-2">
+          <SectionLabel index="1" title="Permit" />
           <p className="text-sm font-semibold">Permit type</p>
           <div className="flex flex-wrap gap-2">
             {PERMIT_TYPES.map((item) => {
@@ -143,10 +195,12 @@ export function PermitRequestForm({
                   Change
                 </button>
               </p>
+            ) : changedFromJobAddress ? (
+              <p className="text-xs text-muted-foreground">Changed from {changedFromJobAddress} (job address)</p>
             ) : null}
           </div>
           <div className="grid content-start gap-2">
-            <p className="text-sm font-semibold">Needed by</p>
+            <p className="text-sm font-semibold">Permit needed by</p>
             <div className="relative">
               <div className="pointer-events-none flex h-10 items-center rounded-lg border border-input bg-card px-3 text-sm">
                 <span className={neededBy ? "text-foreground" : "text-muted-foreground"}>
@@ -156,7 +210,7 @@ export function PermitRequestForm({
               </div>
               <input
                 type="date"
-                aria-label="Needed by"
+                aria-label="Permit needed by"
                 value={neededBy}
                 onChange={(event) => onNeededBy(event.target.value)}
                 className="absolute inset-0 cursor-pointer opacity-0"
@@ -185,16 +239,235 @@ export function PermitRequestForm({
           </div>
         </div>
 
-        <div className="grid gap-2">
+        <section className="grid gap-3 border-t pt-4">
           <div className="flex items-baseline justify-between gap-3">
-            <p className="text-sm font-semibold">Assign to</p>
-            <p className="text-xs text-muted-foreground">Office staff first</p>
+            <SectionLabel index="2" title="From the job" />
+            <button
+              type="button"
+              className="text-sm font-medium text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={!canEditContact || contactBusy}
+              onClick={onEditContact}
+            >
+              Edit contact
+            </button>
+          </div>
+          {editingContact ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm">
+                <span className="font-medium">Client</span>
+                <Input
+                  value={contactDraft.name}
+                  onChange={(event) => onContactDraft({ name: event.target.value })}
+                  className="h-10 rounded-lg"
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm">
+                <span className="font-medium">Client phone</span>
+                <Input
+                  value={contactDraft.phone}
+                  onChange={(event) => onContactDraft({ phone: event.target.value })}
+                  className="h-10 rounded-lg"
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm sm:col-span-2">
+                <span className="font-medium">Client email</span>
+                <Input
+                  type="email"
+                  value={contactDraft.email}
+                  onChange={(event) => onContactDraft({ email: event.target.value })}
+                  className="h-10 rounded-lg"
+                />
+              </label>
+              <div className="sm:col-span-2">
+                <Button type="button" className="h-9 rounded-lg" disabled={contactBusy} onClick={onSaveContact}>
+                  {contactBusy ? "Saving…" : "Save contact"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SourceField label="Requested by" value={jobSource.requestor || "Not on the job"} />
+              <SourceField label="PM email" onFile={jobSource.requestorEmailOnFile} />
+              <SourceField label="Client" value={jobSource.clientName || "Not on the job"} />
+              <SourceField label="Client phone" onFile={jobSource.phoneOnFile} />
+              <SourceField label="Client email" onFile={jobSource.emailOnFile} />
+              <SourceField label="Address" value={jobSource.address || "Not on the job"} />
+            </div>
+          )}
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Requestor, client name, phone, email and address are pulled from the job, so the PM never retypes them.
+          </p>
+        </section>
+
+        <section className="grid gap-3 border-t pt-4">
+          <SectionLabel index="3" title="Scope of work" />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-1.5">
+              <p className="text-sm font-semibold">Roof install date</p>
+              <div className="relative">
+                <div className="pointer-events-none flex h-10 items-center rounded-lg border border-input bg-card px-3 text-sm">
+                  <span className={scope.roofInstallOn ? "text-foreground" : "text-muted-foreground"}>
+                    {scope.roofInstallOn ? formatPermitNeededBy(scope.roofInstallOn) : "Pick a date"}
+                  </span>
+                  <Calendar className="ml-auto size-4 text-muted-foreground" />
+                </div>
+                <input
+                  type="date"
+                  aria-label="Roof install date"
+                  value={scope.roofInstallOn}
+                  onChange={(event) => onScope({ roofInstallOn: event.target.value })}
+                  className="absolute inset-0 cursor-pointer opacity-0"
+                />
+              </div>
+            </div>
+            <label className="grid gap-1.5">
+              <span className="text-sm font-semibold">Total sq ft</span>
+              <span className="flex h-10 items-center rounded-lg border border-input bg-card px-3">
+                <input
+                  aria-label="Total sq ft"
+                  inputMode="decimal"
+                  value={scope.totalSqFt}
+                  onChange={(event) => onScope({ totalSqFt: event.target.value })}
+                  className="w-full bg-transparent text-sm outline-none"
+                />
+                <span className="shrink-0 text-sm text-muted-foreground">sq ft</span>
+              </span>
+            </label>
+            <label className="grid gap-1.5">
+              <span className="text-sm font-semibold">Value of work</span>
+              <span className="flex h-10 items-center gap-1 rounded-lg border border-input bg-card px-3">
+                <span className="text-sm text-muted-foreground">$</span>
+                <input
+                  aria-label="Value of work"
+                  inputMode="decimal"
+                  value={scope.valueOfWork}
+                  onChange={(event) => onScope({ valueOfWork: event.target.value })}
+                  placeholder="0.00"
+                  className="w-full bg-transparent text-sm outline-none"
+                />
+              </span>
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">Value of work must match the IAF or SOW.</p>
+          <label className="grid gap-1.5">
+            <span className="text-sm font-semibold">Shingles being installed</span>
+            <Input
+              value={scope.shingles}
+              onChange={(event) => onScope({ shingles: event.target.value })}
+              placeholder="Manufacturer, product line and color"
+              className="h-10 rounded-lg"
+            />
+          </label>
+          <div className="grid gap-2">
+            <p className="text-sm font-semibold">Layers</p>
+            <div className="flex flex-wrap gap-2">
+              {PERMIT_LAYERS.map((layer) => {
+                const selected = scope.layers === layer;
+                return (
+                  <button
+                    key={layer}
+                    type="button"
+                    aria-pressed={selected}
+                    className={cn(
+                      "rounded-full border-2 px-3.5 py-1.5 text-sm transition-colors",
+                      selected ? "border-primary bg-card" : "border-[#e6e6e6] bg-card hover:bg-muted/50",
+                    )}
+                    onClick={() => onScope({ layers: layer })}
+                  >
+                    {PERMIT_LAYER_LABELS[layer]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <SwitchRow label="Residence has gas" pressed={scope.hasGas} onClick={() => onScope({ hasGas: !scope.hasGas })} />
+          <SwitchRow
+            label="Residence has a tankless water heater"
+            pressed={scope.hasTankless}
+            onClick={() => onScope({ hasTankless: !scope.hasTankless })}
+          />
+        </section>
+
+        {cityRules ? (
+          <section className="grid gap-3 border-t pt-4">
+            <div className="flex items-baseline justify-between gap-3">
+              <SectionLabel index="4" title={cityRules.heading} />
+              <p className="text-xs text-muted-foreground">Changes with the jurisdiction</p>
+            </div>
+            {cityRules.notice ? (
+              <p className="rounded-lg bg-[#fff6e8] px-3 py-2.5 text-sm leading-relaxed text-[#8a5a12]">{cityRules.notice}</p>
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="grid gap-1.5">
+                <span className="text-sm font-semibold">Number of buildings</span>
+                <Input
+                  aria-label="Number of buildings"
+                  inputMode="numeric"
+                  value={scope.buildingCount}
+                  onChange={(event) => onScope({ buildingCount: event.target.value })}
+                  className="h-10 rounded-lg"
+                />
+              </label>
+              <label className="grid gap-1.5">
+                <span className="text-sm font-semibold">Number of stories</span>
+                <Input
+                  aria-label="Number of stories"
+                  inputMode="numeric"
+                  value={scope.storyCount}
+                  onChange={(event) => onScope({ storyCount: event.target.value })}
+                  className="h-10 rounded-lg"
+                />
+              </label>
+              <div className="grid gap-1.5">
+                <p className="text-sm font-semibold">Homestead exemption</p>
+                <div className="flex h-10 items-center gap-2">
+                  {[true, false].map((value) => {
+                    const selected = scope.homestead === value;
+                    return (
+                      <button
+                        key={value ? "yes" : "no"}
+                        type="button"
+                        aria-pressed={selected}
+                        className={cn(
+                          "rounded-full border-2 px-3.5 py-1 text-sm",
+                          selected ? "border-primary bg-card" : "border-[#e6e6e6] bg-card",
+                        )}
+                        onClick={() => onScope({ homestead: value })}
+                      >
+                        {value ? "Yes" : "No"}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        <div className="grid gap-2 border-t pt-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <SectionLabel index="5" title="Assign to" />
+            <p className="text-xs text-muted-foreground">Permits group</p>
           </div>
           {assignees.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Add someone on the team before requesting a permit.</p>
+            <p className="text-sm text-muted-foreground">Add someone to the Permits group before requesting a permit.</p>
           ) : (
+            <>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={assigneeQuery}
+                  onChange={(event) => setAssigneeQuery(event.target.value)}
+                  placeholder="Search the Permits group"
+                  aria-label="Search the Permits group"
+                  className="h-10 rounded-lg pl-9"
+                />
+              </div>
+              {visibleAssignees.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No one in the Permits group matches that search.</p>
+              ) : (
             <div className="grid grid-cols-[repeat(auto-fit,minmax(9.75rem,1fr))] gap-2">
-              {assignees.map((member, index) => (
+              {visibleAssignees.map((member) => (
                 <button
                   key={member.id}
                   type="button"
@@ -207,8 +480,8 @@ export function PermitRequestForm({
                 >
                   <span
                     className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white",
-                      ASSIGNEE_COLORS[index % ASSIGNEE_COLORS.length],
+                      "flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white",
+                      ASSIGNEE_COLORS[Math.max(assignees.findIndex((item) => item.id === member.id), 0) % ASSIGNEE_COLORS.length],
                     )}
                   >
                     {initials(member.name) || "•"}
@@ -220,9 +493,13 @@ export function PermitRequestForm({
                 </button>
               ))}
             </div>
+              )}
+            </>
           )}
         </div>
 
+        <div className="grid gap-3 border-t pt-4">
+          <SectionLabel index="6" title="Notes and files" />
         <label className="grid gap-2" htmlFor="permit-notes">
           <span className="text-sm font-semibold">Notes for the permit tech</span>
           <Textarea
@@ -316,6 +593,8 @@ export function PermitRequestForm({
               </button>
             </span>
           </div>
+          <p className="text-xs text-muted-foreground">IAF or SOW, and the dump receipt before inspection.</p>
+        </div>
         </div>
       </div>
 
@@ -331,5 +610,47 @@ export function PermitRequestForm({
         </div>
       </div>
     </form>
+  );
+}
+
+function SectionLabel({ index, title }: { index: string; title: string }) {
+  return (
+    <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+      {index} · {title}
+    </p>
+  );
+}
+
+function SourceField({ label, value, onFile }: { label: string; value?: string; onFile?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      {onFile === undefined ? (
+        <p className="truncate text-sm font-medium">{value}</p>
+      ) : (
+        <p className={cn("inline-flex items-center gap-1.5 text-sm", onFile ? "text-emerald-700" : "text-muted-foreground")}>
+          <span className={cn("size-2 rounded-full", onFile ? "bg-emerald-500" : "bg-[#d4d4d4]")} />
+          {onFile ? "On file" : "Missing"}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SwitchRow({ label, pressed, onClick }: { label: string; pressed: boolean; onClick: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={pressed}
+        aria-label={label}
+        className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", pressed ? "bg-primary" : "bg-[#e4e4e7]")}
+        onClick={onClick}
+      >
+        <span className={cn("absolute top-0.5 size-5 rounded-full bg-white shadow transition-all", pressed ? "left-5" : "left-0.5")} />
+      </button>
+    </div>
   );
 }

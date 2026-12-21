@@ -723,7 +723,7 @@ export function CreateEventDialog({
             >
               <SelectTrigger className="h-10 w-full rounded-lg bg-white data-[size=default]:h-10">
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-neutral-900 text-[10px] font-medium text-white">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-neutral-900 text-xs font-medium text-white">
                     {initials(assignee)}
                   </span>
                   <SelectValue />

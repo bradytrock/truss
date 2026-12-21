@@ -115,7 +115,7 @@ export function MaterialOrderItems({
               </div>
               <div className="mt-2 grid grid-cols-[auto_1fr_1fr] items-end gap-2 sm:grid-cols-[auto_7rem_7rem_1fr]">
                 <div>
-                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">Qty</p>
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">Qty</p>
                   <div className="flex items-center gap-1">
                     <Button
                       type="button"
@@ -157,7 +157,7 @@ export function MaterialOrderItems({
                   </div>
                 </div>
                 <div>
-                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">Unit</p>
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">Unit</p>
                   <Input
                     value={line.unit}
                     onChange={(event) => onUpdate(line.id, { unit: event.target.value })}
@@ -165,7 +165,7 @@ export function MaterialOrderItems({
                   />
                 </div>
                 <div>
-                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">Unit cost</p>
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">Unit cost</p>
                   <CurrencyInput
                     value={line.unitCost}
                     aria-label="Unit cost"

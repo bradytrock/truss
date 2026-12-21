@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 const columnAccent: Record<PipelineStage, string> = {
   pursuing: "bg-foreground/25",
   estimating: "bg-foreground/40",
+  inspection: "bg-cyan-700",
   bid_submitted: "bg-primary",
   interview: "bg-primary",
   supplementing: "bg-primary",
@@ -194,9 +195,9 @@ function PipelineColumn({
         <div className="flex items-center gap-1">
           <span className={cn("size-1.5 shrink-0 rounded-full", columnAccent[stage])} />
           <h2 className="min-w-0 truncate text-xs font-medium">{STAGE_LABELS[stage]}</h2>
-          <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span>
+          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{count}</span>
         </div>
-        <p className="mt-0.5 truncate text-[11px] tabular-nums text-muted-foreground">
+        <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground">
           {count === 0 ? "No work in this stage" : formatCurrency(total)}
         </p>
       </div>
@@ -266,16 +267,16 @@ function OpportunityCard({
               <p className="mt-0.5 text-xs font-medium leading-tight">{details.streetLine}</p>
             ) : null}
             {details.locality ? (
-              <p className="mt-0.5 text-[11px] leading-tight">{details.locality}</p>
+              <p className="mt-0.5 text-xs leading-tight">{details.locality}</p>
             ) : null}
             {details.showLocation && !details.streetLine && !details.locality ? (
               <p className="mt-0.5 text-xs leading-tight">{details.location}</p>
             ) : null}
             {details.showCustomer ? (
-              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{details.customer}</p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{details.customer}</p>
             ) : null}
             {opportunity.leadSource || opportunity.referralName ? (
-              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
                 {[leadSourceLabel(opportunity.leadSource), opportunity.referralName?.trim()]
                   .filter(Boolean)
                   .join(" · ")}
@@ -291,7 +292,7 @@ function OpportunityCard({
           <TypeBadge type={opportunity.projectType} />
         </div>
         {opportunity.bidDueAt ? (
-          <div className="flex items-center justify-end text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-end text-xs text-muted-foreground">
             <span
               className={cn(
                 "shrink-0 tabular-nums",

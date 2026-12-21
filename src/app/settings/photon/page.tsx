@@ -11,6 +11,7 @@ import { SettingsPageHeader } from "@/components/settings-chrome";
 import { SettingsAdminGate } from "@/components/settings-nav";
 import { photonNotSetupMessage } from "@/lib/photon";
 import { missingPhotonMessage } from "@/lib/supabase/schema-errors";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type SetupInfo = {
   linked?: boolean;
@@ -70,7 +71,7 @@ function PhotonSettingsForm() {
   }, []);
 
   async function save(extra?: { disconnect?: boolean }) {
-    if (extra?.disconnect && !window.confirm("Disconnect Photon for this company?")) return;
+    if (extra?.disconnect && !(await confirmDialog("Disconnect Photon for this company?"))) return;
     setPending(true);
     try {
       const response = await fetch("/api/photon/setup", {

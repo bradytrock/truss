@@ -81,7 +81,7 @@ function AuthPoint({
       className={cn("auth-rise grid grid-cols-[2.25rem_1fr] gap-3")}
       style={{ animationDelay: `${delay}ms` }}
     >
-      <span className="font-mono text-[11px] tracking-wide text-sidebar-foreground/40">{index}</span>
+      <span className="font-mono text-xs tracking-wide text-sidebar-foreground/40">{index}</span>
       <span>
         <span className="font-medium text-sidebar-foreground">{label}</span>
         <span className="mt-0.5 block text-sidebar-foreground/55">{copy}</span>

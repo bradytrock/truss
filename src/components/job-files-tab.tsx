@@ -9,6 +9,7 @@ import { JobFilesPanel } from "@/components/job-files";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { expenseQbPayWith } from "@/lib/accounting-books";
 import { useCrm } from "@/lib/crm-store";
 import { formatCurrencyFull, formatDate } from "@/lib/format";
 import {
@@ -29,6 +30,7 @@ import {
   type PhotoReport,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 const PAGE_TILES: Array<{ id: PageTemplateId; title: string; detail: (photoCount: number) => string }> = [
   { id: "work_order", title: "Work order", detail: () => "Crew instructions" },
@@ -319,7 +321,7 @@ function VendorBillsCard({
   async function merge(group: VendorGroup) {
     if (disabled || !group.similarTo || merging) return;
     const target = group.similarTo;
-    if (!window.confirm(`Rename ${group.expenses.length} bill${group.expenses.length === 1 ? "" : "s"} from “${group.vendor}” to “${target}”?`)) {
+    if (!(await confirmDialog(`Rename ${group.expenses.length} bill${group.expenses.length === 1 ? "" : "s"} from “${group.vendor}” to “${target}”?`))) {
       return;
     }
     setMerging(group.vendor);
@@ -395,7 +397,7 @@ function VendorBillsCard({
                           disabled={merging === group.vendor}
                           onClick={() => void merge(group)}
                           title={`Looks like ${group.similarTo}. Click to file these bills under that name.`}
-                          className="inline-flex shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                          className="inline-flex shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-60"
                         >
                           Same vendor?&nbsp;<span className="underline underline-offset-2">Merge</span>
                         </button>
@@ -421,7 +423,7 @@ function VendorBillsCard({
                           >
                             <span className="min-w-0">
                               <span className="block truncate text-foreground/90">
-                                {expense.method === "credit_card" ? "Card charge" : "Vendor bill"}
+                                {expenseQbPayWith(expense.method, expense.account) === "credit_card" ? "Card charge" : "Vendor bill"}
                                 {expense.invoiceNumber ? ` #${expense.invoiceNumber}` : ""}
                               </span>
                               <span className="block truncate text-xs text-muted-foreground">

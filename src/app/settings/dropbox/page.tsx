@@ -7,6 +7,7 @@ import { EmptyState, LoadingScreen } from "@/components/page-chrome";
 import { SettingsPageHeader } from "@/components/settings-chrome";
 import { dropboxConnectHref } from "@/lib/dropbox";
 import { useCrm } from "@/lib/crm-store";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type Status = {
   configured?: boolean;
@@ -53,7 +54,7 @@ export default function DropboxSettingsPage() {
   }, []);
 
   async function disconnect() {
-    if (!window.confirm("Disconnect your Dropbox from Truss? Job folder links stay, and the next person still uses their own login.")) return;
+    if (!(await confirmDialog("Disconnect your Dropbox from Truss? Job folder links stay, and the next person still uses their own login."))) return;
     setPending(true);
     try {
       const response = await fetch("/api/dropbox/disconnect", { method: "POST" });

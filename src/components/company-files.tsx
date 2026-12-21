@@ -37,6 +37,7 @@ import {
   isCompanyFileCategory,
 } from "@/lib/company-files";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export function CompanyFilesPanel() {
   const crm = useCrm();
@@ -92,7 +93,7 @@ export function CompanyFilesPanel() {
   }
 
   async function remove(file: CompanyFile) {
-    if (!window.confirm(`Remove ${file.name} from the company directory? Jobs that already have a copy keep theirs.`)) {
+    if (!(await confirmDialog(`Remove ${file.name} from the company directory? Jobs that already have a copy keep theirs.`))) {
       return;
     }
     const ok = await crm.deleteCompanyFile(file.id);

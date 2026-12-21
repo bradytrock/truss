@@ -22,6 +22,7 @@ import { useCrm } from "@/lib/crm-store";
 import { formatCurrencyFull } from "@/lib/format";
 import { jobRecordHref } from "@/lib/job-record";
 import { shareUrl } from "@/lib/share";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export function ChangeOrderWriter({ order }: { order: ChangeOrder }) {
   const crm = useCrm();
@@ -136,9 +137,9 @@ export function ChangeOrderWriter({ order }: { order: ChangeOrder }) {
               type="button"
               variant="ghost"
               disabled={pending}
-              onClick={() => {
+              onClick={async () => {
                 const dropping = order.status === "accepted" || order.status === "draft";
-                if (order.status === "accepted" && !window.confirm(`Void ${order.number}? The contract goes back without this change.`)) {
+                if (order.status === "accepted" && !(await confirmDialog(`Void ${order.number}? The contract goes back without this change.`))) {
                   return;
                 }
                 setPending(true);

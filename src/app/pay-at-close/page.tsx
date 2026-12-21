@@ -233,7 +233,7 @@ export default function PayAtClosePage() {
                           .join(" · ")}
                       </p>
                       {sample ? (
-                        <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
+                        <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
                           Sample / not live
                         </span>
                       ) : null}

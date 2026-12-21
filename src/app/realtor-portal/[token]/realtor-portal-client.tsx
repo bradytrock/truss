@@ -9,6 +9,7 @@ import type {
   RealtorPortalPayload,
   RealtorPortalReferral,
 } from "@/lib/realtor-portal";
+import { PIPELINE_STAGES, STAGE_LABELS, type PipelineStage } from "@/lib/types";
 
 function formatWhen(iso: string) {
   if (!iso) return "";
@@ -17,6 +18,9 @@ function formatWhen(iso: string) {
 
 function statusLabel(value: string) {
   if (!value) return "";
+  if ((PIPELINE_STAGES as readonly string[]).includes(value)) {
+    return STAGE_LABELS[value as PipelineStage];
+  }
   return value.replace(/_/g, " ");
 }
 

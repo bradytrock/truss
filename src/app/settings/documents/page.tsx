@@ -392,7 +392,7 @@ function MarginBar({ floor }: { floor: number }) {
         <div className="bg-amber-300" style={{ width: `${Math.max(warn - floor, 0)}%` }} />
         <div className="bg-emerald-400" style={{ width: `${Math.max(100 - warn, 0)}%` }} />
       </div>
-      <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
+      <div className="mt-1.5 flex justify-between text-xs text-muted-foreground">
         <span>Needs approval</span>
         <span>Warning</span>
         <span>On target{target > 0 ? ` · ${formatMarginPercent(target)}` : ""}</span>

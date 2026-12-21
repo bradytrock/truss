@@ -214,9 +214,10 @@ export function QbwcPanel({ compact = false }: { compact?: boolean } = {}) {
         <details className="mt-3 text-sm">
           <summary className="cursor-pointer text-[#6f6a64]">How posting works</summary>
           <p className="mt-2 text-xs leading-relaxed text-[#6f6a64]">
-            Approved invoices land on Customer:Job. Expenses post as a vendor bill or a credit card charge on that
-            same job. Payments receive against an invoice that is already in QuickBooks. The Web Connector on the
-            office PC picks up the queue on its next update.
+            Approved invoices land on Customer:Job. Charge-account purchases, receipts, and reimbursements post as
+            a vendor bill on that same Customer:Job. Credit card charges stay credit card charges for now. Payments
+            receive against an invoice that is already in QuickBooks, on that same Customer:Job. The Web Connector on the office PC picks up
+            the queue on its next update.
           </p>
         </details>
       </section>
@@ -231,7 +232,7 @@ export function QbwcPanel({ compact = false }: { compact?: boolean } = {}) {
           Approved invoices, expenses, and payments post into QuickBooks Desktop after you push them
           from Accounting. Invoices land on Customer:Job. Expenses post as a vendor bill or a credit card
           charge on that same Customer:Job. Office and insurance can stay on the company. Payments
-          receive against the invoice that is already in QuickBooks.
+          receive against the invoice that is already in QuickBooks, on that same Customer:Job.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 pt-4">
@@ -285,8 +286,9 @@ export function QbwcPanel({ compact = false }: { compact?: boolean } = {}) {
               placeholder={DEFAULT_QB_BANK}
             />
             <p className="text-xs text-muted-foreground">
-              Deposits and invoice payments use this account. Expenses are never checks — they post as
-              a vendor bill (paid later by ACH) or a credit card charge. The name must match QB exactly.
+              Deposits and invoice payments use this account. Charge-account purchases, receipts, and
+              reimbursements post as vendor bills on Customer:Job. Credit card charges still use the card
+              account below. The name must match QB exactly.
             </p>
           </div>
           <div className="grid gap-1.5">
@@ -298,10 +300,10 @@ export function QbwcPanel({ compact = false }: { compact?: boolean } = {}) {
               placeholder={DEFAULT_QB_CC}
             />
             <p className="text-xs text-muted-foreground">
-              Credit card expenses post as a charge on this account, on Customer:Job. Create it in
-              QB if it is not there. Job costs post as a vendor bill on that same Customer:Job and
-              use the numbered chart accounts (Construction Materials Costs, Subcontractors Expense,
-              and the rest). They do not post to a separate expense account.
+              Credit card charges still post on this account, on Customer:Job. Create it in QB if it
+              is not there. Charge-account purchases, receipts, and reimbursements post as a vendor
+              bill on that same Customer:Job and use the numbered chart accounts (Construction
+              Materials Costs, Subcontractors Expense, and the rest).
             </p>
           </div>
         </div>
@@ -523,7 +525,7 @@ function QbPreviewDialog({
             {steps.map((item) => (
               <details key={item.step} className="rounded-md border">
                 <summary className="cursor-pointer px-3 py-2 text-sm font-medium">{item.label}</summary>
-                <pre className="overflow-x-auto border-t bg-muted/40 p-3 text-[11px] leading-snug">
+                <pre className="overflow-x-auto border-t bg-muted/40 p-3 text-xs leading-snug">
                   {item.xml}
                 </pre>
               </details>

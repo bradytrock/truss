@@ -194,13 +194,13 @@ function QuickSend() {
             <Input value={subject} onChange={(event) => setSubject(event.target.value)} />
             <div className="flex flex-wrap gap-1">
               {FIELDS.map((field) => (
-                <button key={field} type="button" className="rounded-full border px-2 py-0.5 text-[11px] text-primary" onClick={() => setBody((current) => `${current} ${field}`)}>
+                <button key={field} type="button" className="rounded-full border px-2 py-0.5 text-xs text-primary" onClick={() => setBody((current) => `${current} ${field}`)}>
                   {field}
                 </button>
               ))}
             </div>
             <Textarea rows={8} value={body} onChange={(event) => setBody(event.target.value)} />
-            <p className="text-[11px] text-[#8a8680]">Unsubscribe link and company address are added automatically.</p>
+            <p className="text-xs text-[#8a8680]">Unsubscribe link and company address are added automatically.</p>
           </SuiteCard>
 
           <SuiteCard className="p-4">
@@ -233,7 +233,7 @@ function QuickSend() {
           <p className="text-sm text-[#6f6a64]">Nothing sent from this company yet.</p>
         ) : (
           <table className="w-full text-left text-sm">
-            <thead className="text-[10px] tracking-[0.12em] text-[#8a8680] uppercase">
+            <thead className="text-[11px] tracking-[0.12em] text-[#8a8680] uppercase">
               <tr>
                 <th className="pb-2">Email</th>
                 <th className="pb-2">Audience</th>

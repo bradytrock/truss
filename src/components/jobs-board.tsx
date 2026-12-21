@@ -328,7 +328,9 @@ function JobColumn({
         ) : null}
       </div>
       <div className="flex flex-col gap-2">
-        {count === 0 && isOver ? <p className="py-6 text-center text-[11px] text-muted-foreground">Drop here</p> : null}
+        {count === 0 && isOver ? (
+          <p className="py-6 text-center text-xs text-muted-foreground">Drop here</p>
+        ) : null}
         {children}
       </div>
       {canToggle ? (
@@ -406,8 +408,15 @@ function JobCard({
             {row.address}
           </p>
         ) : null}
-        <p className="mt-0.5 truncate text-[11px] text-muted-foreground" title={row.source}>
-          {row.source}
+        <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <span className="min-w-0 truncate" title={row.source}>
+            {row.source}
+          </span>
+          {row.market === "commercial" ? (
+            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+              Commercial
+            </span>
+          ) : null}
         </p>
         <div className="mt-2 flex items-center gap-1.5">
           <RepMark mark={row.repMark} title={row.repName} />
@@ -438,11 +447,11 @@ function JobCard({
             Restore
           </Button>
           {job.deletedReason ? (
-            <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{job.deletedReason}</p>
+            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{job.deletedReason}</p>
           ) : null}
         </div>
       ) : deleted && job.deletedReason ? (
-        <p className="px-3 pb-2.5 line-clamp-2 text-[11px] text-muted-foreground">{job.deletedReason}</p>
+        <p className="px-3 pb-2.5 line-clamp-2 text-xs text-muted-foreground">{job.deletedReason}</p>
       ) : null}
     </article>
   );

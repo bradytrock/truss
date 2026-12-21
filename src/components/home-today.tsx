@@ -487,7 +487,7 @@ function HomeAvatar({ name, className }: { name: string; className?: string }) {
   return (
     <span
       className={cn(
-        "grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold",
+        "grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold",
         className,
       )}
       style={{ background: tone.bg, color: tone.fg }}

@@ -81,7 +81,7 @@ export function DeleteJobDialog({
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             Keep it
           </Button>
-          <Button type="button" variant="destructive" onClick={() => void confirm()} disabled={saving}>
+          <Button type="button" variant="destructive-solid" onClick={() => void confirm()} disabled={saving}>
             {saving ? "Deleting…" : "Delete job"}
           </Button>
         </DialogFooter>

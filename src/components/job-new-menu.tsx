@@ -3,14 +3,17 @@
 import { useState } from "react";
 import {
   ArrowUp,
+  CalendarDays,
   ChevronDown,
   FileText,
   FilePlus,
+  Gavel,
   Landmark,
   Phone,
   Plus,
   ReceiptText,
   Send,
+  ShieldCheck,
   Stamp,
   Truck,
   type LucideIcon,
@@ -25,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { jobNewMenuGroups, type JobNewItemId } from "@/lib/job-new-menu";
 import { cn } from "@/lib/utils";
 
 type NewMenuAction = {
@@ -50,7 +54,7 @@ const copyClass =
   "mt-0.5 block text-xs leading-4 text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
 
 const shortcutClass =
-  "ml-2 inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-popover font-sans text-[11px] font-medium text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
+  "ml-2 inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-popover font-sans text-xs font-medium text-muted-foreground group-hover/dropdown-menu-item:text-muted-foreground! group-focus/dropdown-menu-item:text-muted-foreground! group-data-[highlighted]/dropdown-menu-item:text-muted-foreground!";
 
 export function JobNewMenu({
   pending = false,
@@ -68,9 +72,12 @@ export function JobNewMenu({
   onMaterialTemplate,
   onInteraction,
   onExpense,
+  onEvent,
   onPayAtClose,
   onRequestPermit,
   onCloseout,
+  onInsurance,
+  onLien,
   closeoutReturned = false,
   closeoutBusy = false,
 }: {
@@ -90,8 +97,13 @@ export function JobNewMenu({
   onMaterialTemplate: () => void;
   onInteraction: () => void;
   onExpense: () => void;
+  onEvent: () => void;
   onPayAtClose?: () => void;
   onRequestPermit?: () => void;
+  /** Present only when this viewer can start an insurance claim and the job has none yet. */
+  onInsurance?: () => void;
+  /** Present only when this viewer can open a lien file and the job has none yet. */
+  onLien?: () => void;
   /** Present only when this viewer can send the job for closeout. */
   onCloseout?: () => void;
   closeoutReturned?: boolean;
@@ -99,111 +111,64 @@ export function JobNewMenu({
 }) {
   const [open, setOpen] = useState(false);
 
-  const sales: NewMenuAction[] = [];
-  if (showEstimate) {
-    sales.push({
-      id: "estimate",
-      title: "Estimate",
-      detail: "Scope and price for the homeowner",
-      icon: FileText,
-      shortcut: "E",
-      onSelect: onEstimate,
-    });
-  }
-  if (showChangeOrder && onChangeOrder) {
-    sales.push({
-      id: "change-order",
-      title: "Change order",
-      detail: "Add or credit scope after the estimate is signed",
-      icon: FilePlus,
-      shortcut: "C",
-      onSelect: onChangeOrder,
-    });
-  }
-  if (showInvoice) {
-    sales.push({
-      id: "invoice",
-      title: "Invoice",
-      detail: "Bill the homeowner or carrier",
-      icon: ReceiptText,
-      shortcut: "I",
-      onSelect: onInvoice,
-    });
-  }
+  const runs: Record<JobNewItemId, (() => void) | undefined> = {
+    estimate: onEstimate,
+    "change-order": onChangeOrder,
+    invoice: onInvoice,
+    "pay-at-close": onPayAtClose,
+    materials: onMaterialOrder,
+    event: onEvent,
+    interaction: onInteraction,
+    expense: onExpense,
+    permit: onRequestPermit,
+    closeout: onCloseout,
+  };
 
-  if (showPayAtClose && onPayAtClose) {
-    sales.push({
-      id: "pay-at-close",
-      title: "Pay at Close Request",
-      detail: payAtCloseStarted
-        ? "Continue the qualification or open the request"
-        : "Qualify a repair paid from seller proceeds; needs company admin approval",
-      icon: Landmark,
-      shortcut: "P",
-      onSelect: onPayAtClose,
+  const track: NewMenuAction[] = [];
+  if (onInsurance) {
+    track.push({
+      id: "insurance",
+      title: "Insurance claim",
+      detail: "Carrier, deductible, RCV/ACV and supplements",
+      icon: ShieldCheck,
+      onSelect: onInsurance,
     });
   }
-
-  const material: NewMenuAction | null = showMaterialOrder
-    ? {
-        id: "materials",
-        title: "Material order",
-        detail: "Blank order to supplier",
-        icon: Truck,
-        onSelect: onMaterialOrder,
-      }
-    : null;
-
-  const log: NewMenuAction[] = [
-    {
-      id: "interaction",
-      title: "Interaction",
-      detail: "Call, visit or note",
-      icon: Phone,
-      shortcut: "N",
-      onSelect: onInteraction,
-    },
-  ];
-  if (showExpense) {
-    log.push({
-      id: "expense",
-      title: "Expense",
-      detail: "Job cost: dump fee, permit, labor",
-      icon: ArrowUp,
-      shortcut: "X",
-      onSelect: onExpense,
-    });
-  }
-
-  const field: NewMenuAction[] = [];
-  if (onRequestPermit) {
-    field.push({
-      id: "permit",
-      title: "Request permit",
-      detail: "Open a request in the permits queue",
-      icon: Stamp,
-      shortcut: "R",
-      onSelect: onRequestPermit,
-    });
-  }
-  if (onCloseout) {
-    field.push({
-      id: "closeout",
-      title: closeoutReturned ? "Send again for closeout" : "Send for closeout",
-      detail: closeoutReturned ? "Accounting sent this back" : "Send this job to accounting",
-      icon: Send,
-      shortcut: "C",
-      disabled: closeoutBusy,
-      onSelect: onCloseout,
+  if (onLien) {
+    track.push({
+      id: "lien",
+      title: "Lien file",
+      detail: "Furnished dates, deadlines and waivers",
+      icon: Gavel,
+      onSelect: onLien,
     });
   }
 
   const groups = [
-    sales.length ? { id: "sales", label: "Sales & billing", items: sales } : null,
-    material ? { id: "materials", label: "Materials", items: [material] } : null,
-    { id: "log", label: "Log on this job", items: log },
-    field.length ? { id: "field", label: fieldSectionLabel(field), items: field } : null,
-  ].filter((group) => group != null);
+    ...jobNewMenuGroups({
+      showEstimate,
+      showChangeOrder: Boolean(showChangeOrder && onChangeOrder),
+      showInvoice,
+      showPayAtClose: Boolean(showPayAtClose && onPayAtClose),
+      payAtCloseStarted,
+      showMaterialOrder,
+      showExpense,
+      showPermit: Boolean(onRequestPermit),
+      showCloseout: Boolean(onCloseout),
+      closeoutReturned,
+      closeoutBusy,
+    }).map((group) => ({
+      ...group,
+      items: group.items.map((item) => ({
+        ...item,
+        icon: MENU_ICONS[item.id],
+        onSelect: () => {
+          runs[item.id]?.();
+        },
+      })),
+    })),
+    ...(track.length ? [{ id: "track" as const, label: "Track on this job", items: track }] : []),
+  ];
 
   const shortcuts = new Map<string, () => void>();
   for (const group of groups) {
@@ -279,13 +244,18 @@ export function JobNewMenu({
   );
 }
 
-function fieldSectionLabel(items: NewMenuAction[]) {
-  const permit = items.some((item) => item.id === "permit");
-  const closeout = items.some((item) => item.id === "closeout");
-  if (permit && closeout) return "Permits & closeout";
-  if (closeout) return "Closeout";
-  return "Permits";
-}
+const MENU_ICONS: Record<JobNewItemId, LucideIcon> = {
+  estimate: FileText,
+  "change-order": FilePlus,
+  invoice: ReceiptText,
+  "pay-at-close": Landmark,
+  materials: Truck,
+  event: CalendarDays,
+  interaction: Phone,
+  expense: ArrowUp,
+  permit: Stamp,
+  closeout: Send,
+};
 
 function NewMenuRow({
   item,

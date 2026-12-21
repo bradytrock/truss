@@ -61,9 +61,15 @@ export function taggedQbwcStep(step: QbwcStep, useAlias: boolean) {
   return `${step}${QBWC_ALIAS_FLAG}`;
 }
 
-/** Job expenses must hang on a Customer:Job ListID and a chart-account ListID. */
+/** Job expenses and payments must hang on a Customer:Job ListID. */
 export function resolveQbwcStep(rawStep: string, work?: QbwcWork | null) {
   const { step, useAlias } = splitQbwcStep(rawStep);
+  if (work?.kind === "payment") {
+    if (step === "payment_add" && work.hasJob && !work.jobListId?.trim()) {
+      return taggedQbwcStep("job_query", useAlias);
+    }
+    return rawStep;
+  }
   if (work?.kind !== "expense") return rawStep;
   const posting = step === "expense_add" || step === "txn_void" || step === "account_query";
   if (!posting) return rawStep;
@@ -126,9 +132,9 @@ export type QbExpenseWork = {
   jobListId?: string;
   /** ListID of the numbered chart account the bill line must hit. */
   accountListId?: string;
-  /** Previous Check or unattached Bill TxnID to void before posting the job bill. */
+  /** Previous Check, unattached Bill, or credit card charge TxnID to void before posting the job bill. */
   replaceTxnId?: string;
-  replaceTxnKind?: "check" | "bill";
+  replaceTxnKind?: "check" | "bill" | "credit_card";
 };
 
 export type QbPaymentWork = {
@@ -145,6 +151,11 @@ export type QbPaymentWork = {
   invoiceTxnId: string;
   depositAccount: string;
   hasJob: boolean;
+  street?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  phone?: string;
   customerListId?: string;
   jobListId?: string;
 };
@@ -316,6 +327,9 @@ export function paymentPushBlocked(input: { payment: Payment; invoice?: Invoice;
     if (input.invoice.qbStatus !== "entered") {
       return `Push ${input.invoice.number} to QuickBooks first, then push this payment.`;
     }
+    if (input.invoice.jobId && input.payment.jobId && input.payment.jobId !== input.invoice.jobId) {
+      return "Put this payment on the same job as the invoice so QuickBooks receives it on Customer:Job.";
+    }
     return null;
   }
   if (!input.job) return "Assign this payment to an invoice or a job so QuickBooks knows the customer.";
@@ -356,12 +370,22 @@ export function expenseQbRefNumber(input: { number: string; invoiceNumber?: stri
 
 /** Leftover check from an earlier mistaken CheckAdd. */
 export function expenseReplacesCheck(work: QbExpenseWork) {
-  return work.payWith === "bill" && Boolean(work.replaceTxnId?.trim()) && work.replaceTxnKind !== "bill";
+  return (
+    work.payWith === "bill" &&
+    Boolean(work.replaceTxnId?.trim()) &&
+    work.replaceTxnKind !== "bill" &&
+    work.replaceTxnKind !== "credit_card"
+  );
 }
 
 /** Bill already in A/P with no Customer:Job — void it, then add it on the job. */
 export function expenseRepairsBill(work: QbExpenseWork) {
   return work.payWith === "bill" && Boolean(work.replaceTxnId?.trim()) && work.replaceTxnKind === "bill";
+}
+
+/** Credit card charge that should now be a vendor bill — void the charge, then add the bill. */
+export function expenseReplacesCharge(work: QbExpenseWork) {
+  return work.payWith === "bill" && Boolean(work.replaceTxnId?.trim()) && work.replaceTxnKind === "credit_card";
 }
 
 function resolvedIds(row: Record<string, unknown>) {
@@ -428,7 +452,12 @@ export function parseWorkPayload(raw: unknown): QbwcWork | null {
       invoiceNumber: asString(row.invoiceNumber),
       invoiceTxnId: asString(row.invoiceTxnId),
       depositAccount: asString(row.depositAccount, DEFAULT_QB_BANK),
-      hasJob: asBool(row.hasJob) || Boolean(asText(row.jobCode)),
+      hasJob: asBool(row.hasJob) || Boolean(asText(row.jobCode)) || Boolean(asText(row.jobId)),
+      street: asString(row.street),
+      city: asString(row.city),
+      state: asString(row.state),
+      postalCode: asString(row.postalCode),
+      phone: asString(row.phone),
       ...resolvedIds(row),
     };
   }
@@ -475,7 +504,7 @@ function asPayWith(value: unknown, payAccount = ""): QbExpenseWork["payWith"] {
 }
 
 function asReplaceTxnKind(value: unknown): QbExpenseWork["replaceTxnKind"] | undefined {
-  return value === "bill" || value === "check" ? value : undefined;
+  return value === "bill" || value === "check" || value === "credit_card" ? value : undefined;
 }
 
 function asString(value: unknown, fallback = "") {

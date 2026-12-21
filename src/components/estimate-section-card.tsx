@@ -44,6 +44,7 @@ import { firstPlainLine } from "@/lib/line-format";
 import { moneyAmount } from "@/lib/money-input";
 import type { EstimateLine, JobPhoto } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 const ROW_GRID =
   "md:grid-cols-[minmax(0,1fr)_6.75rem_7.25rem_6.5rem_6.75rem_2rem]";
@@ -146,7 +147,7 @@ export function EstimateSectionCard({
               onCommit={(value) => onRename(value.trim() || "Items")}
             />
             {isOption ? (
-              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                 Option
               </span>
             ) : null}
@@ -176,10 +177,10 @@ export function EstimateSectionCard({
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
-                onClick={() => {
+                onClick={async () => {
                   if (
                     lines.length > 0 &&
-                    !window.confirm(`Remove ${name} and its ${lines.length} item${lines.length === 1 ? "" : "s"}?`)
+                    !(await confirmDialog(`Remove ${name} and its ${lines.length} item${lines.length === 1 ? "" : "s"}?`))
                   ) {
                     return;
                   }
@@ -196,7 +197,7 @@ export function EstimateSectionCard({
 
       <div
         className={cn(
-          "hidden items-center gap-x-3 border-y bg-muted/40 px-4 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase md:grid",
+          "hidden items-center gap-x-3 border-y bg-muted/40 px-4 py-1.5 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase md:grid",
           ROW_GRID,
         )}
       >

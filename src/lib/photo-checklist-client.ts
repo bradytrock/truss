@@ -15,6 +15,7 @@ import {
   type PhotoChecklistTemplate,
   type PhotoChecklistTemplateItem,
 } from "@/lib/photo-checklist";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type TemplateRow = Database["public"]["Tables"]["photo_checklist_templates"]["Row"];
 type TemplateItemRow = Database["public"]["Tables"]["photo_checklist_template_items"]["Row"];
@@ -443,7 +444,7 @@ export async function confirmWorkColumnMove(input: {
     const progress = checklistProgress(snap.items, snap.links, input.livePhotoIds);
     const message = missingRequiredPhotoWarning(input.column, progress);
     if (!message) return true;
-    return window.confirm(message);
+    return await confirmDialog(message);
   } catch (error) {
     console.error(error);
     return true;

@@ -9,6 +9,7 @@ import { formatFileSize, formatRelative } from "@/lib/format";
 import { jobRecordHref } from "@/lib/job-record";
 import { useCrm } from "@/lib/crm-store";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type Status = {
   configured?: boolean;
@@ -197,7 +198,7 @@ export function JobDropboxPanel({ jobId, disabled }: { jobId: string; disabled?:
   }
 
   async function unlink() {
-    if (!window.confirm("Unlink this Dropbox folder from the job? Files stay in Dropbox and on the Files tab.")) return;
+    if (!(await confirmDialog("Unlink this Dropbox folder from the job? Files stay in Dropbox and on the Files tab."))) return;
     setBusy(true);
     try {
       const response = await fetch("/api/dropbox/job", {

@@ -351,6 +351,7 @@ export type Database = {
           jurisdiction: string;
           needed_by: string | null;
           notes: string;
+          request_details: Json;
           assignee_staff_id: string | null;
           requested_by: string | null;
           requested_by_name: string;
@@ -379,6 +380,7 @@ export type Database = {
           jurisdiction?: string;
           needed_by?: string | null;
           notes?: string;
+          request_details?: Json;
           assignee_staff_id?: string | null;
           requested_by?: string | null;
           requested_by_name?: string;
@@ -5965,6 +5967,7 @@ export type Database = {
       pipeline_stage:
         | "pursuing"
         | "estimating"
+        | "inspection"
         | "bid_submitted"
         | "interview"
         | "supplementing"

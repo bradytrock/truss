@@ -87,13 +87,13 @@ export default function ContactsPage() {
       />
       <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
         <SuiteCard className="p-3 text-sm">
-          <p className="px-2 pb-1 text-[10px] tracking-[0.14em] text-[#8a8680] uppercase">Lists from the CRM</p>
+          <p className="px-2 pb-1 text-[11px] tracking-[0.14em] text-[#8a8680] uppercase">Lists from the CRM</p>
           <button type="button" onClick={() => setActiveId("all")} className={`flex w-full justify-between rounded-md px-2 py-1.5 ${activeId === "all" ? "bg-[#1c1b1a] text-white" : ""}`}>
             All contacts <span>{crm.contacts.length}</span>
           </button>
           <p className="flex justify-between px-2 py-1.5 text-[#6f6a64]">With email <span>{crm.contacts.filter((contact) => looksLikeEmail(contact.email)).length}</span></p>
           <p className="flex justify-between px-2 py-1.5 text-[#6f6a64]">Partners <span>{crm.contacts.filter((contact) => contact.isReferralPartner).length}</span></p>
-          <p className="mt-3 px-2 pb-1 text-[10px] tracking-[0.14em] text-[#8a8680] uppercase">Saved segments</p>
+          <p className="mt-3 px-2 pb-1 text-[11px] tracking-[0.14em] text-[#8a8680] uppercase">Saved segments</p>
           {segments.length === 0 ? <p className="px-2 text-xs text-[#8a8680]">None yet.</p> : null}
           {segments.map((segment) => (
             <button
@@ -145,7 +145,7 @@ export default function ContactsPage() {
           </SuiteCard>
           <SuiteCard className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="text-[10px] tracking-[0.12em] text-[#8a8680] uppercase">
+              <thead className="text-[11px] tracking-[0.12em] text-[#8a8680] uppercase">
                 <tr>
                   <th className="px-4 py-2">Contact</th>
                   <th className="px-4 py-2">Type</th>

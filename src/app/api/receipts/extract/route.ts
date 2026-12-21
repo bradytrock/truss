@@ -63,7 +63,7 @@ function openaiUserError(status: number, detail: string) {
 }
 
 function expensePrompt() {
-  return 'Read this receipt. Return JSON only: {"vendor":"","invoiceNumber":"","amount":0,"date":"YYYY-MM-DD","memo":"","account":"materials|subcontractors|equipment_rental|dumpsters|permits|labor|fuel|office|insurance|other","method":"credit_card|debit|check|ach|cash"}. invoiceNumber is the vendor invoice, ticket, or receipt number printed on the slip. Leave invoiceNumber empty when none is printed.';
+  return 'Read this receipt. Return JSON only: {"vendor":"","invoiceNumber":"","amount":0,"date":"YYYY-MM-DD","memo":"","account":"materials|subcontractors|equipment_rental|dumpsters|permits|labor|fuel|office|insurance|other","method":"charge_account|receipt|reimbursement|credit_card|debit|check|ach|cash"}. invoiceNumber is the vendor invoice, ticket, or receipt number printed on the slip. Leave invoiceNumber empty when none is printed. Use charge_account when the slip is a supplier charge-account invoice, reimbursement when someone is being paid back, receipt for a paid store receipt, and credit_card only when it is a company credit card charge.';
 }
 
 function paymentPrompt() {
@@ -211,7 +211,7 @@ export async function POST(request: Request) {
           account: isExpenseAccount(accountRaw)
             ? accountRaw
             : guessExpenseAccount(vendor, asString(chosen.data.memo)),
-          method: isExpenseMethod(methodRaw) ? methodRaw : "credit_card",
+          method: isExpenseMethod(methodRaw) ? methodRaw : "receipt",
         });
       }
       return NextResponse.json({

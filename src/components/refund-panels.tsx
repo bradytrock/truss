@@ -26,7 +26,7 @@ export function RefundProgress({ status }: { status: RefundRequest["status"] }) 
           style={{ width: `${((index + 1) / REFUND_PROGRESS.length) * 100}%` }}
         />
       </div>
-      <ol className="mt-2 grid grid-cols-4 text-[11px] text-[#8a847c]">
+      <ol className="mt-2 grid grid-cols-4 text-xs text-[#8a847c]">
         {REFUND_PROGRESS.map((label, step) => (
           <li key={label} className={cn("text-center", step === index && "font-semibold text-[#9a6420]")}>
             {label}

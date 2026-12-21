@@ -94,7 +94,7 @@ export function PackagePicker({
           return (
             <div key={option.key} className="relative flex h-full">
               <p
-                className="absolute top-0 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2 px-3.5 py-1 text-[10px] font-bold tracking-[0.16em] whitespace-nowrap text-white uppercase"
+                className="absolute top-0 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2 px-3.5 py-1 text-[11px] font-bold tracking-[0.16em] whitespace-nowrap text-white uppercase"
                 style={{ background: popular ? ORANGE : INK }}
               >
                 {banner.label}

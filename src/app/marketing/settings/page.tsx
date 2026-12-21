@@ -56,7 +56,7 @@ export default function MarketingSettingsPage() {
             </p>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="text-[10px] tracking-[0.12em] text-[#8a8680] uppercase">
+                <thead className="text-[11px] tracking-[0.12em] text-[#8a8680] uppercase">
                   <tr><th className="py-2">Type</th><th>Host</th><th>Purpose</th><th>Status</th></tr>
                 </thead>
                 <tbody>

@@ -109,7 +109,7 @@ export default function LeaveBehindsPage() {
             <p className="mt-4 text-sm text-[#6f6a64]">No scanned pieces yet.</p>
           ) : (
             <table className="mt-3 w-full text-left text-sm">
-              <thead className="text-[10px] tracking-[0.12em] text-[#8a8680] uppercase">
+              <thead className="text-[11px] tracking-[0.12em] text-[#8a8680] uppercase">
                 <tr><th className="py-1">Piece</th><th className="py-1">Scans</th></tr>
               </thead>
               <tbody>

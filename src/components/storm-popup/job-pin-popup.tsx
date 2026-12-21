@@ -78,11 +78,11 @@ export function JobPinPopup({
           </p>
           <p className="mt-0.5 text-xs text-white/60">{pin.address || "No address yet"}</p>
           <div className="mt-2 flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium">
               <span className="size-1.5 rounded-full" style={{ background: pin.color }} />
               {pin.stage}
             </span>
-            {pin.code ? <span className="font-mono text-[11px] text-white/55">{pin.code}</span> : null}
+            {pin.code ? <span className="font-mono text-xs text-white/55">{pin.code}</span> : null}
           </div>
         </div>
       }

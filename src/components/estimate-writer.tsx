@@ -496,7 +496,7 @@ export function LineCard({
                             />
                             <span className="min-w-0">
                               <span className="block text-sm leading-tight">{option.label}</span>
-                              <span className="text-muted-foreground block text-[11px] leading-tight">
+                              <span className="text-muted-foreground block text-xs leading-tight">
                                 {option.hint}
                               </span>
                             </span>
@@ -576,7 +576,7 @@ export function LineCard({
                 )}
               </div>
               {measurementKeys.length > 0 ? (
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   Qty = measurement ÷ {formatCoverageLabel(coverageAmount, coverageUnit)}, rounded
                   up (e.g. underlayment at 10 squares → 4 rolls on a {COVERAGE_PREVIEW_SQUARES}-square
                   roof).

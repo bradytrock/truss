@@ -9,6 +9,7 @@ import { DialogClose, DialogDescription, DialogTitle } from "@/components/ui/dia
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { smsSegmentCount } from "@/lib/automations/merge";
+import { ESTIMATE_EMAIL_BUTTON } from "@/lib/email-templates";
 import { formatPhoneInput } from "@/lib/phone";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -575,7 +576,7 @@ export function EstimateSendComposer({
                 {previewEmailBody || "Write the email to preview it."}
               </p>
               <div className="mt-4 inline-flex rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">
-                Review & sign
+                {ESTIMATE_EMAIL_BUTTON}
               </div>
             </div>
           )}

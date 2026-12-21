@@ -32,8 +32,8 @@ export function EstimateSummaryCard({
       )}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[10px] font-semibold tracking-[0.14em] text-white/70 uppercase">{eyebrow}</p>
-        <p className="shrink-0 text-right text-[11px] leading-tight text-white/60">{countLabel}</p>
+        <p className="text-[11px] font-semibold tracking-[0.14em] text-white/70 uppercase">{eyebrow}</p>
+        <p className="shrink-0 text-right text-xs leading-tight text-white/60">{countLabel}</p>
       </div>
       <p className="mt-2 text-[2rem] leading-none font-semibold tracking-tight tabular-nums">{total}</p>
       {dueLine ? <p className="mt-1.5 text-xs text-white/70">{dueLine}</p> : null}
@@ -46,7 +46,7 @@ export function EstimateSummaryCard({
         ))}
       </dl>
       {action ? <div className="mt-4 [&>button]:w-full">{action}</div> : null}
-      {footnote ? <p className="mt-2.5 text-center text-[11px] leading-snug text-white/60">{footnote}</p> : null}
+      {footnote ? <p className="mt-2.5 text-center text-xs leading-snug text-white/60">{footnote}</p> : null}
     </section>
   );
 }
@@ -115,7 +115,7 @@ export function EstimateStatusCard({ status, detail }: { status: EstimateStatus;
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Status</h2>
         {status === "declined" ? (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
             Declined
           </span>
         ) : null}
@@ -135,7 +135,7 @@ export function EstimateStatusCard({ status, detail }: { status: EstimateStatus;
               />
               <span
                 className={cn(
-                  "mt-1.5 block text-[11px]",
+                  "mt-1.5 block text-xs",
                   current ? "font-medium text-foreground" : "text-muted-foreground",
                 )}
               >

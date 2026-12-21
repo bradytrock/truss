@@ -4,6 +4,7 @@ import type { Job, JobStatus, Opportunity, PipelineStage } from "./types";
 
 export const WORK_COLUMNS = [
   "lead",
+  "inspection",
   "proposal_sent",
   "supplementing",
   "in_progress",
@@ -19,6 +20,7 @@ export type WorkColumn = (typeof WORK_COLUMNS)[number];
 
 export const WORK_COLUMN_LABELS: Record<WorkColumn, string> = {
   lead: "Lead",
+  inspection: "Inspection",
   proposal_sent: "Proposal sent",
   in_progress: "In progress",
   supplementing: "Supplementing",
@@ -50,6 +52,7 @@ export function workColumnFor(
   if (opportunity?.stage === "awarded") return "in_progress";
   if (opportunity?.stage === "supplementing" || opportunity?.stage === "estimating") return "supplementing";
   if (opportunity?.stage === "bid_submitted" || opportunity?.stage === "interview") return "proposal_sent";
+  if (opportunity?.stage === "inspection") return "inspection";
   if (opportunity) return "lead";
   return "in_progress";
 }
@@ -69,6 +72,8 @@ export function patchForWorkColumn(column: WorkColumn): {
   switch (column) {
     case "lead":
       return { status: "precon", stage: "pursuing" };
+    case "inspection":
+      return { status: "precon", stage: "inspection" };
     case "proposal_sent":
       return { status: "precon", stage: "bid_submitted" };
     case "supplementing":
@@ -166,6 +171,17 @@ export function isShelvedWorkColumn(column: WorkColumn) {
   return SHELVED_WORK_COLUMNS.has(column);
 }
 
+/** Scheduling an inspection advances a lead. A job already past Lead stays put. */
+export function columnAfterInspectionScheduled(column: WorkColumn): WorkColumn | null {
+  return column === "lead" ? "inspection" : null;
+}
+
+/** Submitting a closeout marks the job complete. Shelved cards stay off the board. */
+export function columnAfterCloseoutSubmitted(column: WorkColumn): WorkColumn | null {
+  if (isShelvedWorkColumn(column) || column === "complete") return null;
+  return "complete";
+}
+
 export type BoardCueTone = "fresh" | "attention" | "steady" | "aging" | "stale" | "done" | "muted";
 
 export type BoardCue = {
@@ -186,10 +202,11 @@ export function boardAgeLabel(days: number) {
   return `${days}d`;
 }
 
-function ageCue(days: number, kind: "lead" | "track" | "sent" | "supplementing"): BoardCue {
+function ageCue(days: number, kind: "lead" | "track" | "sent" | "supplementing" | "inspection"): BoardCue {
   const age = boardAgeLabel(days);
   if (days > STALE_AFTER_DAYS) return { label: `Stale · ${age}`, tone: "stale" };
   if (days > AGING_AFTER_DAYS) return { label: `Aging · ${age}`, tone: "aging" };
+  if (kind === "inspection") return { label: `Inspection · ${age}`, tone: "steady" };
   if (kind === "supplementing") return { label: `Supplementing · ${age}`, tone: "steady" };
   if (kind === "sent") return { label: `Sent · ${age}`, tone: "steady" };
   if (kind === "lead" && days <= NEW_FOR_DAYS) return { label: `New · ${age}`, tone: "fresh" };
@@ -213,6 +230,8 @@ export function boardCardCue(input: {
 
   const opened = calendarDaysAgo(input.openedAt, now) ?? calendarDaysAgo(input.startedAt, now) ?? 0;
   const started = calendarDaysAgo(input.startedAt, now) ?? opened;
+
+  if (input.column === "inspection") return ageCue(opened, "inspection");
 
   if (input.column === "proposal_sent" || input.column === "supplementing") {
     if (opened > STALE_AFTER_DAYS) return ageCue(opened, "sent");
@@ -240,17 +259,26 @@ export function boardLensMatches(lens: BoardLens, cue: BoardCue, value: number) 
 }
 
 const COMPANY_NAME = /\b(llc|l\.l\.c|inc|corp|co|company|ltd|roofing|construction)\b/i;
+const SITE_TAIL = /\s[—–-]\s/;
 
-/** Last name when the customer is a person. Companies and blank names fall back to the job title. */
+/** Drop a trailing " — street…" so a deal title is not treated as the person's name. */
+function nameBeforeSite(value: string) {
+  const head = value.split(SITE_TAIL)[0]?.trim() ?? "";
+  return head || value.trim();
+}
+
+/**
+ * Last name when the customer is a person. A name stored as "Last — street" keeps the
+ * last name only. Companies stay whole. A blank customer falls back to the job title.
+ */
 export function boardCardName(customerName: string, title: string) {
-  const customer = customerName.trim();
+  const customer = nameBeforeSite(customerName);
   const parts = customer.split(/\s+/).filter(Boolean);
   if (customer && parts.length > 1 && parts.length <= 4 && !COMPANY_NAME.test(customer)) {
     return parts[parts.length - 1] ?? customer;
   }
   if (customer) return customer;
-  const head = title.split(/\s[—–-]\s/)[0]?.trim() ?? "";
-  return head || title.trim() || "Untitled job";
+  return nameBeforeSite(title) || "Untitled job";
 }
 
 /** One address line: street and city, without state or zip. */

@@ -40,7 +40,7 @@ export function TeamPeopleTabs() {
                 {tab.label}
                 <span
                   className={cn(
-                    "rounded-full px-1.5 text-[11px] tabular-nums",
+                    "rounded-full px-1.5 text-xs tabular-nums",
                     active ? "bg-primary/10 text-primary" : "bg-black/5 text-muted-foreground",
                   )}
                 >

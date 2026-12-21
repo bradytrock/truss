@@ -100,7 +100,7 @@ export function HomeownerApplicationSection({
             </div>
           ) : null}
           {record.application.ip ? (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Sent from {record.application.ip}
               {record.application.userAgent ? ` · ${record.application.userAgent.slice(0, 80)}${record.application.userAgent.length > 80 ? "…" : ""}` : ""}
             </p>

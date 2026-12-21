@@ -41,7 +41,7 @@ export default function QuickBooksSettingsPage() {
       ) : null}
       <IntegrationSettingsChrome
         title="QuickBooks"
-        description="Connect QuickBooks Online over OAuth, or keep posting through the Desktop Web Connector. Approved invoices hang on Customer:Job; expenses post as vendor bills."
+        description="Connect QuickBooks Online over OAuth, or keep posting through the Desktop Web Connector. Approved invoices hang on Customer:Job. Charge-account purchases, receipts, and reimbursements post as vendor bills; credit card charges stay credit card charges."
         actions={
           <Button nativeButton={false} variant="outline" render={<Link href="/accounting" />}>
             Accounting
@@ -64,7 +64,7 @@ export default function QuickBooksSettingsPage() {
             <div>
               <h2 className="text-lg font-semibold tracking-tight">QuickBooks Desktop</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Web Connector posts approved invoices onto Customer:Job. Expenses post as a vendor bill (ACH) or a credit card charge — never as a check.
+                Web Connector posts approved invoices onto Customer:Job. Charge-account purchases, receipts, and reimbursements post as a vendor bill on that Customer:Job. Credit card charges stay credit card charges for now.
               </p>
             </div>
             <QbwcPanel />

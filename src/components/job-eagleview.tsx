@@ -945,7 +945,7 @@ function MeasurementSummary({ order }: { order: EagleviewOrder }) {
     <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-3">
       {rows.map(([label, value]) => (
         <div key={label} className="min-w-0">
-          <dt className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             {label}
           </dt>
           <dd className="truncate text-xs font-medium">{value}</dd>

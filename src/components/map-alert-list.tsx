@@ -127,8 +127,8 @@ function JobGroup({
                           key={chip.label}
                           className={
                             chip.tone === "warning"
-                              ? "rounded-full bg-[#fee2e2] px-2 py-0.5 text-[11px] font-medium text-[#9f1239]"
-                              : "rounded-full bg-[#fef3c7] px-2 py-0.5 text-[11px] font-medium text-[#92400e]"
+                              ? "rounded-full bg-[#fee2e2] px-2 py-0.5 text-xs font-medium text-[#9f1239]"
+                              : "rounded-full bg-[#fef3c7] px-2 py-0.5 text-xs font-medium text-[#92400e]"
                           }
                         >
                           {chip.label}

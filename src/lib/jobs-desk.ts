@@ -52,6 +52,7 @@ export function isOpenWorkColumn(column: WorkColumn) {
 
 export const OPEN_BOARD_COLUMNS: WorkColumn[] = [
   "lead",
+  "inspection",
   "proposal_sent",
   "supplementing",
   "in_progress",

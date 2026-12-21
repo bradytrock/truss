@@ -40,6 +40,7 @@ import { fileExtensionLabel, fileTypeLabel, matchesSearch } from "@/lib/job-file
 import { isContractScan, signedContractForFile } from "@/lib/signed-contract";
 import type { CompanyFile, JobFile } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 export function JobFilesPanel({
   jobId,
@@ -116,7 +117,7 @@ export function JobFilesPanel({
 
   async function remove(file: JobFile) {
     if (disabled) return;
-    if (!window.confirm(`Remove ${file.name} from this job?`)) return;
+    if (!(await confirmDialog(`Remove ${file.name} from this job?`))) return;
     const ok = await crm.deleteJobFile(file.id);
     if (ok) toast.success(`${file.name} removed.`);
   }
@@ -150,7 +151,7 @@ export function JobFilesPanel({
 
   async function revokeShare(file: JobFile) {
     if (disabled) return;
-    if (!window.confirm(`Revoke the public link for ${file.name}?`)) return;
+    if (!(await confirmDialog(`Revoke the public link for ${file.name}?`))) return;
     setSharingId(file.id);
     try {
       const ok = await crm.revokeJobFileShare(file.id);
@@ -416,7 +417,7 @@ function FileChip({ file }: { file: JobFile }) {
   return (
     <span
       className={cn(
-        "flex size-9 shrink-0 items-center justify-center rounded-md border text-[10px] font-bold tracking-wide",
+        "flex size-9 shrink-0 items-center justify-center rounded-md border text-xs font-bold tracking-wide",
         CHIP_TONES[label] ?? "border-border bg-muted text-muted-foreground",
       )}
     >

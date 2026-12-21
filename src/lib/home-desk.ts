@@ -171,6 +171,7 @@ export type HomeDeskInput = {
 
 const STAGE_TONE: Record<string, HomeDeskStage["tone"]> = {
   lead: "ink",
+  inspection: "ink",
   proposal_sent: "rust",
   in_progress: "gold",
 };

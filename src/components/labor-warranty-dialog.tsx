@@ -122,12 +122,12 @@ export function LaborWarrantyDialog({
                   <div className="min-w-0">
                     <p className="text-sm font-bold">{companyName}</p>
                     {address ? (
-                      <p className="text-[11px] leading-relaxed" style={{ color: PAPER_MUTED_HEX }}>
+                      <p className="text-xs leading-relaxed" style={{ color: PAPER_MUTED_HEX }}>
                         {address}
                       </p>
                     ) : null}
                     {contact ? (
-                      <p className="text-[11px] leading-relaxed" style={{ color: PAPER_MUTED_HEX }}>
+                      <p className="text-xs leading-relaxed" style={{ color: PAPER_MUTED_HEX }}>
                         {contact}
                       </p>
                     ) : null}
@@ -175,7 +175,7 @@ export function LaborWarrantyDialog({
                   </Field>
                 </div>
               </div>
-              <div className="max-h-56 space-y-2 overflow-y-auto pr-1 text-[11px] leading-snug">
+              <div className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs leading-snug">
                 {sections.map((section) => (
                   <div key={section.number}>
                     <p>
@@ -196,7 +196,7 @@ export function LaborWarrantyDialog({
               <div className="grid gap-6 pt-2 sm:grid-cols-2">
                 <div>
                   <div className="border-b border-neutral-950 pb-6" />
-                  <p className="mt-1.5 text-[11px]" style={{ color: PAPER_MUTED_HEX }}>
+                  <p className="mt-1.5 text-xs" style={{ color: PAPER_MUTED_HEX }}>
                     · {companyName}
                   </p>
                 </div>
@@ -207,14 +207,14 @@ export function LaborWarrantyDialog({
                     placeholder="Project manager or office"
                     className="bg-white text-neutral-950 italic dark:bg-white"
                   />
-                  <span className="text-[11px] leading-snug" style={{ color: PAPER_MUTED_HEX }}>
+                  <span className="text-xs leading-snug" style={{ color: PAPER_MUTED_HEX }}>
                     Signed by the company representative (project manager or office).
                   </span>
                 </Field>
               </div>
               {footer ? (
                 <div
-                  className="flex items-start justify-between gap-3 border-t pt-2 text-[10px]"
+                  className="flex items-start justify-between gap-3 border-t pt-2 text-xs"
                   style={{ color: PAPER_MUTED_HEX }}
                 >
                   <p>{footer}</p>
@@ -248,7 +248,7 @@ function Field({
 }) {
   return (
     <label className={cn("grid gap-1", className)}>
-      <span className="text-[10px] font-semibold tracking-[0.14em] uppercase text-muted-foreground">{label}</span>
+      <span className="text-[11px] font-semibold tracking-[0.14em] uppercase text-muted-foreground">{label}</span>
       {children}
     </label>
   );

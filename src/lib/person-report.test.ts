@@ -60,6 +60,7 @@ const book: ReportBook = {
     lead({ id: "open", stage: "estimating", nextStep: "Write the estimate" }),
     lead({ id: "sent", stage: "bid_submitted", nextStep: "Awaiting homeowner" }),
     lead({ id: "new", stage: "pursuing" }),
+    lead({ id: "insp", stage: "inspection" }),
     lead({ id: "walk", stage: "pursuing", preBidWalkAt: "2026-10-04" }),
     lead({ id: "uq", stage: "unqualified" }),
     lead({ id: "bd", stage: "awarded", ownerStaffId: "priya", estimator: "Maya", value: 2500 }),
@@ -86,15 +87,15 @@ assert.equal(detail.closeRate, row.closeRate);
 assert.equal(detail.qualifiedClose, row.qualifiedClose);
 assert.equal(detail.avgJob, row.avgJob);
 
-assert.equal(detail.assigned, 8, "Maya owns her leads plus the BD-originated one");
+assert.equal(detail.assigned, 9, "Maya owns her leads plus the BD-originated one");
 assert.equal(detail.won, 2);
 assert.equal(detail.wonValue, 6500);
-assert.equal(detail.inspected, 7, "a new lead with no walk is not inspected");
-assert.equal(detail.qualified, 4, "awarded, estimating, proposal, and the BD win");
+assert.equal(detail.inspected, 8, "a new lead with no walk is not inspected; inspection stage counts");
+assert.equal(detail.qualified, 5, "awarded, estimating, inspection, proposal, and the BD win");
 assert.equal(detail.proposal, 3);
-assert.equal(detail.stillOpen, 2);
+assert.equal(detail.stillOpen, 3);
 assert.equal(detail.unqualified, 1);
-assert.equal(detail.qualifiedNoProposal, 1);
+assert.equal(detail.qualifiedNoProposal, 2);
 assert.equal(detail.awaitingDecision, 1);
 assert.equal(detail.jobs.filter((item) => item.status === "won").length, 2);
 assert.equal(

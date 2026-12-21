@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { IntegrationSettingsChrome } from "@/components/integration-settings-chrome";
 import { SettingsAdminGate } from "@/components/settings-nav";
 import { missingCompanyCamMessage } from "@/lib/supabase/schema-errors";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type SetupInfo = {
   linked?: boolean;
@@ -69,7 +70,7 @@ function CompanyCamSettingsForm() {
   }, []);
 
   async function save(extra?: { disconnect?: boolean; rotateWebhook?: boolean }) {
-    if (extra?.disconnect && !window.confirm("Disconnect CompanyCam for this company?")) return;
+    if (extra?.disconnect && !(await confirmDialog("Disconnect CompanyCam for this company?"))) return;
     setPending(true);
     try {
       const response = await fetch("/api/companycam/setup", {

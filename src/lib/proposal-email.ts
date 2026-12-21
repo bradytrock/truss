@@ -1,4 +1,10 @@
 import { websiteHref } from "@/lib/card";
+import {
+  ESTIMATE_EMAIL_BUTTON,
+  ESTIMATE_EMAIL_INTRO,
+  estimateEmailHeadline,
+  estimateManagerLine,
+} from "@/lib/email-templates";
 import { formatCompanyAddress, formatDate, formatPhone } from "@/lib/format";
 import { digitsOnly, firstName, toE164 } from "@/lib/phone";
 
@@ -60,7 +66,7 @@ export type ProposalEmailInput = {
   headline?: string;
   /** Replaces the paragraph under the hero. Blank keeps the built-in intro. */
   intro?: string;
-  /** Replaces the Review & sign label. Blank keeps the built-in label. */
+  /** Replaces the Review & sign your proposal label. Blank keeps the built-in label. */
   buttonLabel?: string;
   companyWebsite?: string;
   companyPhone?: string;
@@ -75,16 +81,19 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
   const companyEsc = escapeHtml(company);
   const customerFirst = escapeHtml(firstName(input.customer));
   const url = escapeHtml(input.url);
-  const number = escapeHtml(input.number.trim() || "Proposal");
+  const rawNumber = input.number.trim();
+  const proposalRef = rawNumber
+    ? escapeHtml(/^proposal\b/i.test(rawNumber) ? rawNumber : `Proposal #${rawNumber}`)
+    : "";
   const street = escapeHtml(input.street?.trim() || input.name.trim() || "Your property");
   const city = escapeHtml(input.city?.trim() ?? "");
   const state = escapeHtml(input.state?.trim() ?? "");
   const zip = escapeHtml(input.postalCode?.trim() ?? "");
   const locality = [city, state].filter(Boolean).join(", ");
   const cityLine = [locality, zip].filter(Boolean).join(" ");
-  const expires = escapeHtml(
-    input.validUntil ? formatDate(input.validUntil) : "See proposal",
-  );
+  const expiresRaw = input.validUntil ? formatDate(input.validUntil) : "";
+  const hasExpiry = Boolean(expiresRaw && expiresRaw !== "—");
+  const expires = escapeHtml(hasExpiry ? expiresRaw : "See proposal");
 
   const websiteRaw = input.companyWebsite?.trim() ?? "";
   const websiteUrl = websiteHref(websiteRaw);
@@ -105,7 +114,7 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
   const logo = absoluteAssetUrl(input.logoUrl || "", input.origin);
   const logoSrc = escapeHtml(logo);
   const logoBlock = logo
-    ? `<img src="${logoSrc}" width="150" alt="${companyEsc}" style="width:150px;height:auto;">`
+    ? `<img src="${logoSrc}" width="150" alt="${companyEsc}" style="width:150px;height:auto;margin:0 auto;">`
     : `<span style="font-family:Helvetica,Arial,sans-serif;font-size:18px;line-height:22px;font-weight:bold;color:#1a1a1a;">${companyEsc}</span>`;
   const logoLinked = websiteUrl
     ? `<a href="${websiteHrefEsc}" style="text-decoration:none;">${logoBlock}</a>`
@@ -114,17 +123,17 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
   const owner = input.owner;
   const pmName = owner?.name?.trim() ?? "";
   const pmFirst = escapeHtml(firstName(pmName || "your project manager"));
-  const defaultHeadline = `Hi ${firstName(input.customer)}, your estimate from ${company} is ready.`;
-  const defaultIntro = `${pmName ? `${firstName(pmName)} put this together after walking your roof. ` : ""}Take a look, pick the option that fits, and sign right from your phone.`;
+  const defaultHeadline = estimateEmailHeadline(firstName(input.customer), company);
+  const defaultIntro = `${estimateManagerLine(pmName ? firstName(pmName) : "")}${ESTIMATE_EMAIL_INTRO}`;
   const headlineHtml =
     !input.headline?.trim() || input.headline.trim() === defaultHeadline
-      ? `Hi ${customerFirst}, your estimate from ${companyEsc} is&nbsp;ready.`
+      ? `Hi ${customerFirst}, your proposal from ${companyEsc} is&nbsp;ready.`
       : escapeHtml(input.headline.trim());
   const introHtml =
     !input.intro?.trim() || input.intro.trim() === defaultIntro
-      ? `${pmName ? `${pmFirst} put this together after walking your roof. ` : ""}Take a look, pick the option that fits, and sign right from your phone.`
+      ? `${pmName ? `${pmFirst} put this together for your project. ` : ""}${ESTIMATE_EMAIL_INTRO}`
       : escapeHtml(input.intro.trim()).replaceAll("\n", "<br>");
-  const buttonHtml = escapeHtml(input.buttonLabel?.trim() || "Review & sign");
+  const buttonHtml = escapeHtml(input.buttonLabel?.trim() || ESTIMATE_EMAIL_BUTTON);
   const pmFull = escapeHtml(pmName);
   const pmPhone = owner?.phone?.trim() ?? "";
   const pmPhoneLabel = pmPhone ? formatPhone(pmPhone) : "";
@@ -139,12 +148,12 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
   const pmLinks: string[] = [];
   if (pmPhoneTel) {
     pmLinks.push(
-      `<a href="tel:${escapeHtml(pmPhoneTel)}" style="color:#b51e28;font-weight:bold;text-decoration:none;">${escapeHtml(pmPhoneLabel)}</a>`,
+      `<a href="tel:${escapeHtml(pmPhoneTel)}" style="color:#a42827;font-weight:bold;text-decoration:none;">${escapeHtml(pmPhoneLabel)}</a>`,
     );
   }
   if (pmEmail) {
     pmLinks.push(
-      `<a href="mailto:${escapeHtml(pmEmail)}" style="color:#b51e28;font-weight:bold;text-decoration:none;">${escapeHtml(pmEmail)}</a>`,
+      `<a href="mailto:${escapeHtml(pmEmail)}" style="color:#a42827;font-weight:bold;text-decoration:none;">${escapeHtml(pmEmail)}</a>`,
     );
   }
   const pmContact =
@@ -154,7 +163,7 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
     ? `
                 <tr>
                   <td class="px" style="padding:0 44px 36px 44px;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f7f5f1;border-radius:10px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f6f4ef;border-radius:10px;">
                       <tr>
                         <td style="padding:20px 22px;">
                           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
@@ -165,7 +174,7 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
                               <td valign="top" style="padding-left:16px;font-family:Helvetica,Arial,sans-serif;">
                                 <div style="font-size:11px;line-height:14px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;color:#8a857f;">Your project manager</div>
                                 <div style="padding-top:4px;font-size:17px;line-height:22px;font-weight:bold;color:#1a1a1a;">${pmFull}</div>
-                                <div style="padding-top:2px;font-size:14px;line-height:20px;color:#4a4744;">Questions? Call or text me directly.</div>
+                                <div style="padding-top:2px;font-size:14px;line-height:20px;color:#4a4744;">Questions about anything in the proposal? Call or text me directly.</div>
                                 ${
                                   pmContact
                                     ? `<div style="padding-top:10px;font-size:14px;line-height:20px;">
@@ -207,28 +216,28 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
   <![endif]-->
   <style>
     :root { color-scheme: light; supported-color-schemes: light; }
-    body { margin:0; padding:0; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; background:#f1efeb; }
+    body { margin:0; padding:0; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; background:#efeee8; }
     table { border-collapse:collapse; mso-table-lspace:0; mso-table-rspace:0; }
     img { border:0; line-height:100%; outline:none; text-decoration:none; -ms-interpolation-mode:bicubic; display:block; }
-    a { color:#b51e28; }
-    .btn:hover { background:#8f1119 !important; }
+    a { color:#a42827; }
+    .btn:hover { background:#861f1e !important; }
     @media only screen and (max-width: 620px) {
       .container { width:100% !important; }
       .px { padding-left:24px !important; padding-right:24px !important; }
-      .hero-title { font-size:28px !important; line-height:34px !important; }
+      .hero-title { font-size:26px !important; line-height:32px !important; }
       .stack { display:block !important; width:100% !important; }
       .stack-gap { padding-top:12px !important; padding-left:0 !important; }
     }
   </style>
 </head>
-<body style="margin:0;padding:0;background:#f1efeb;">
+<body style="margin:0;padding:0;background:#efeee8;">
 
-  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f1efeb;">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#efeee8;">
     Your roofing proposal for ${street} is ready to review and sign — takes about two minutes, no account needed.
     &#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;
   </div>
 
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f1efeb;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#efeee8;">
     <tr>
       <td align="center" style="padding:32px 12px;">
 
@@ -236,34 +245,38 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
         <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;">
 
           <tr>
-            <td class="px" style="padding:0 8px 18px 8px;" align="left">
+            <td class="px" style="padding:4px 8px 22px 8px;" align="center">
               ${logoLinked}
             </td>
           </tr>
 
           <tr>
-            <td style="background:#ffffff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+            <td style="background:#ffffff;border-radius:16px;box-shadow:0 1px 3px rgba(0,0,0,0.06);">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 
                 <tr>
-                  <td style="background:#161616;border-radius:14px 14px 0 0;background-image:linear-gradient(135deg,#1c1c1c 0%,#0f0f0f 100%);">
+                  <td style="background:#141414;border-radius:16px 16px 0 0;">
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                       <tr>
                         <td class="px" style="padding:40px 44px 36px 44px;">
                           <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                             <tr>
-                              <td style="background:#b51e28;border-radius:4px;padding:5px 10px;font-family:Helvetica,Arial,sans-serif;font-size:11px;line-height:14px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;color:#ffffff;">
+                              <td style="background:#a42827;border-radius:4px;padding:5px 10px;font-family:Helvetica,Arial,sans-serif;font-size:11px;line-height:14px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;color:#ffffff;">
                                 Proposal ready
                               </td>
-                              <td style="padding-left:10px;font-family:Helvetica,Arial,sans-serif;font-size:12px;line-height:14px;color:#9a9691;letter-spacing:0.06em;">
-                                ${number}
-                              </td>
+                              ${
+                                proposalRef
+                                  ? `<td style="padding-left:10px;font-family:Helvetica,Arial,sans-serif;font-size:12px;line-height:14px;font-weight:bold;letter-spacing:0.08em;text-transform:uppercase;color:#a3a3a3;">
+                                ${proposalRef}
+                              </td>`
+                                  : ""
+                              }
                             </tr>
                           </table>
-                          <div class="hero-title" style="padding-top:18px;font-family:Georgia,'Times New Roman',serif;font-size:34px;line-height:40px;font-weight:normal;color:#ffffff;letter-spacing:-0.01em;">
+                          <div class="hero-title" style="padding-top:18px;font-family:Helvetica,Arial,sans-serif;font-size:28px;line-height:34px;font-weight:bold;color:#ffffff;letter-spacing:-0.02em;">
                             ${headlineHtml}
                           </div>
-                          <div style="padding-top:12px;font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:24px;color:#c9c5bf;">
+                          <div style="padding-top:12px;font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:24px;color:#c8c8c8;">
                             ${introHtml}
                           </div>
                         </td>
@@ -274,19 +287,20 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
 
                 <tr>
                   <td class="px" style="padding:32px 44px 0 44px;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e6e2dc;border-radius:10px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:2px solid #407bd9;border-radius:10px;">
                       <tr>
                         <td style="padding:20px 22px;">
                           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                             <tr>
                               <td class="stack" width="50%" valign="top" style="font-family:Helvetica,Arial,sans-serif;">
-                                <div style="font-size:11px;line-height:14px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;color:#8a857f;">Job address</div>
+                                <div style="font-size:11px;line-height:14px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;color:#8a857f;">Project address</div>
                                 <div style="padding-top:6px;font-size:16px;line-height:22px;font-weight:bold;color:#1a1a1a;">${street}</div>
                                 ${cityLine ? `<div style="font-size:15px;line-height:22px;color:#4a4744;">${cityLine}</div>` : ""}
                               </td>
                               <td class="stack stack-gap" width="50%" valign="top" style="padding-left:20px;font-family:Helvetica,Arial,sans-serif;">
                                 <div style="font-size:11px;line-height:14px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;color:#8a857f;">Valid through</div>
-                                <div style="padding-top:4px;font-size:15px;line-height:20px;color:#1a1a1a;">${expires}</div>
+                                <div style="padding-top:6px;font-size:16px;line-height:22px;font-weight:bold;color:#1a1a1a;">${expires}</div>
+                                ${hasExpiry ? `<div style="font-size:15px;line-height:22px;color:#4a4744;">Pricing locked until then</div>` : ""}
                               </td>
                             </tr>
                           </table>
@@ -298,13 +312,13 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
                 <tr>
                   <td class="px" align="center" style="padding:28px 44px 28px 44px;">
                     <!--[if mso]>
-                    <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:54px;v-text-anchor:middle;width:512px;" arcsize="15%" strokecolor="#b51e28" fillcolor="#b51e28">
+                    <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:54px;v-text-anchor:middle;width:512px;" arcsize="50%" strokecolor="#a42827" fillcolor="#a42827">
                       <w:anchorlock/>
                       <center style="color:#ffffff;font-family:Arial,sans-serif;font-size:17px;font-weight:bold;">${buttonHtml}</center>
                     </v:roundrect>
                     <![endif]-->
                     <!--[if !mso]><!-->
-                    <a href="${url}" class="btn" style="display:block;background:#b51e28;border-radius:999px;padding:17px 24px;font-family:Helvetica,Arial,sans-serif;font-size:17px;line-height:20px;font-weight:bold;color:#ffffff;text-decoration:none;text-align:center;mso-hide:all;">
+                    <a href="${url}" class="btn" style="display:block;background:#a42827;border-radius:999px;padding:17px 24px;font-family:Helvetica,Arial,sans-serif;font-size:17px;line-height:20px;font-weight:bold;color:#ffffff;text-decoration:none;text-align:center;mso-hide:all;">
                       ${buttonHtml}
                     </a>
                     <!--<![endif]-->
@@ -316,19 +330,19 @@ export function renderProposalEmailHtml(input: ProposalEmailInput) {
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px;">
                       <tr>
                         <td class="stack" width="33%" valign="top" style="padding-right:12px;font-family:Helvetica,Arial,sans-serif;">
-                          <div style="font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;color:#b51e28;">1</div>
+                          <div style="font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;color:#a42827;">1</div>
                           <div style="padding-top:6px;font-size:14px;line-height:20px;font-weight:bold;color:#1a1a1a;">Review the scope</div>
-                          <div style="padding-top:2px;font-size:13px;line-height:19px;color:#6b6763;">Materials, warranty, and what's included, line by line.</div>
+                          <div style="padding-top:2px;font-size:13px;line-height:19px;color:#6b6763;">Materials, labor, warranty, and what's included, line by line.</div>
                         </td>
                         <td class="stack stack-gap" width="33%" valign="top" style="padding:0 6px;font-family:Helvetica,Arial,sans-serif;">
-                          <div style="font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;color:#b51e28;">2</div>
-                          <div style="padding-top:6px;font-size:14px;line-height:20px;font-weight:bold;color:#1a1a1a;">Pick your option</div>
-                          <div style="padding-top:2px;font-size:13px;line-height:19px;color:#6b6763;">Choose the shingle and upgrade options that fit your budget.</div>
+                          <div style="font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;color:#a42827;">2</div>
+                          <div style="padding-top:6px;font-size:14px;line-height:20px;font-weight:bold;color:#1a1a1a;">Choose your option</div>
+                          <div style="padding-top:2px;font-size:13px;line-height:19px;color:#6b6763;">Compare the packages and upgrades that fit your budget.</div>
                         </td>
                         <td class="stack stack-gap" width="33%" valign="top" style="padding-left:12px;font-family:Helvetica,Arial,sans-serif;">
-                          <div style="font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;color:#b51e28;">3</div>
+                          <div style="font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;color:#a42827;">3</div>
                           <div style="padding-top:6px;font-size:14px;line-height:20px;font-weight:bold;color:#1a1a1a;">Sign &amp; schedule</div>
-                          <div style="padding-top:2px;font-size:13px;line-height:19px;color:#6b6763;">E-sign on your phone and we'll get you on the calendar.</div>
+                          <div style="padding-top:2px;font-size:13px;line-height:19px;color:#6b6763;">E-sign on your phone and we'll get your project on the calendar.</div>
                         </td>
                       </tr>
                     </table>
@@ -376,25 +390,29 @@ export function renderProposalEmailText(input: ProposalEmailInput) {
   const zip = input.postalCode?.trim() ?? "";
   const locality = [city, state].filter(Boolean).join(", ");
   const cityLine = [locality, zip].filter(Boolean).join(" ");
-  const expires = input.validUntil ? formatDate(input.validUntil) : "See proposal";
+  const expiresRaw = input.validUntil ? formatDate(input.validUntil) : "";
+  const hasExpiry = Boolean(expiresRaw && expiresRaw !== "—");
+  const expires = hasExpiry ? expiresRaw : "See proposal";
   const pmName = input.owner?.name?.trim() ?? "";
-  const pmFirst = firstName(pmName || "your project manager");
+  const rawNumber = input.number.trim();
   const parts = [
     `Your roofing proposal for ${street} is ready to review and sign — takes about two minutes, no account needed.`,
     "",
-    input.headline?.trim() || `Hi ${who}, your estimate from ${company} is ready.`,
+    input.headline?.trim() || estimateEmailHeadline(who, company),
     input.intro?.trim() ||
-      (pmName
-        ? `${pmFirst} put this together after walking your roof. Take a look, pick the option that fits, and sign right from your phone.`
-        : "Take a look, pick the option that fits, and sign right from your phone."),
+      `${estimateManagerLine(pmName ? firstName(pmName) : "")}${ESTIMATE_EMAIL_INTRO}`,
     "",
-    "Job address",
-    street,
   ];
+  if (rawNumber) {
+    parts.push(/^proposal\b/i.test(rawNumber) ? rawNumber : `Proposal #${rawNumber}`, "");
+  }
+  parts.push("Project address", street);
   if (cityLine) parts.push(cityLine);
-  parts.push("", "Valid through", expires, "", `${input.buttonLabel?.trim() || "Review & sign"}:`, input.url);
+  parts.push("", "Valid through", expires);
+  if (hasExpiry) parts.push("Pricing locked until then");
+  parts.push("", `${input.buttonLabel?.trim() || ESTIMATE_EMAIL_BUTTON}:`, input.url);
   if (pmName) {
-    parts.push("", "Your project manager", pmName, "Questions? Call or text me directly.");
+    parts.push("", "Your project manager", pmName, "Questions about anything in the proposal? Call or text me directly.");
     if (input.owner?.phone?.trim()) parts.push(formatPhone(input.owner.phone));
     if (input.owner?.email?.trim()) parts.push(input.owner.email.trim());
   }

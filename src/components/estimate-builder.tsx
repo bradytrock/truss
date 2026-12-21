@@ -95,6 +95,7 @@ import {
   estimateTotals,
   groupEstimateLines,
   linesForEstimate,
+  proposalHidesLinePrices,
   toClientFacingProposal,
   type AdjustmentKind,
 } from "@/lib/estimate-totals";
@@ -141,6 +142,7 @@ import {
   canManageSettings,
 } from "@/lib/visibility";
 import { cn } from "@/lib/utils";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 const CARD = "rounded-[12px] border bg-card";
 const HINT = "mt-1.5 text-xs text-muted-foreground";
@@ -759,16 +761,16 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           disabled={pending}
-          onClick={() => {
+          onClick={async () => {
             if (estimate.archivedAt) {
               void crm.updateEstimate(estimate.id, { archivedAt: null });
               toast.success(`${estimate.number} is back on the job.`);
               return;
             }
             if (
-              !window.confirm(
+              !(await confirmDialog(
                 `Archive ${estimate.number}? It leaves this job’s Paper list. You can restore it later.`,
-              )
+              ))
             ) {
               return;
             }
@@ -939,7 +941,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
                 )}
               >
                 <span className="flex items-start justify-between gap-3">
-                  <span className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                  <span className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                     Option {optionLetter(index)}
                   </span>
                   <span
@@ -1266,7 +1268,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
           </div>
 
           <div className="rounded-[10px] border bg-muted/30 p-4">
-            <p className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
               <Lock className="size-3" aria-hidden />
               Internal · never shown to the homeowner
             </p>
@@ -1325,7 +1327,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
                 />
                 <p className={HINT}>
                   {totals.subtotalOverridden
-                    ? `On · line items still total ${formatMoney(totals.lineSubtotal)} for bidding`
+                    ? `On · the proposal, preview, and PDF show this total without unit prices or line amounts. Line items still total ${formatMoney(totals.lineSubtotal)} here for bidding.`
                     : "Off · subtotal follows the included line items"}
                 </p>
               </div>
@@ -1336,12 +1338,14 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
             <div>
               <p className="text-sm font-medium">Hide line prices on the proposal</p>
               <p className="text-xs text-muted-foreground">
-                Homeowner still sees the itemized scope and totals, but not unit prices or line amounts.
+                {totals.subtotalOverridden
+                  ? "On with the lump-sum price. The homeowner sees the scope and the total, not unit prices or line amounts."
+                  : "Homeowner still sees the itemized scope and totals, but not unit prices or line amounts."}
               </p>
             </div>
             <SettingsToggle
-              checked={estimate.hideLinePrices}
-              disabled={!editable}
+              checked={proposalHidesLinePrices(estimate)}
+              disabled={!editable || totals.subtotalOverridden}
               label="Hide line prices on the proposal"
               onCheckedChange={(next) => void crm.updateEstimate(estimate.id, { hideLinePrices: next })}
             />
@@ -1412,7 +1416,7 @@ export function EstimateBuilder({ estimate }: { estimate: Estimate }) {
                       <span
                         aria-hidden
                         className={cn(
-                          "flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                          "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
                           filled ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
                         )}
                       >

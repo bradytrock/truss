@@ -126,7 +126,7 @@ export function HailPointPopup({
         headerStyle={{ background: color }}
         header={
           <div className="pr-8">
-            <p className="text-[10px] font-semibold tracking-wide uppercase">Canvass · 1-mile radius</p>
+            <p className="text-[11px] font-semibold tracking-wide uppercase">Canvass · 1-mile radius</p>
             <p id="hail-point-title" className="mt-0.5 text-lg font-semibold">
               {nearbyPins.length} job{nearbyPins.length === 1 ? "" : "s"} · {formatChipDate(selected.stormDate)}
             </p>
@@ -151,7 +151,7 @@ export function HailPointPopup({
                     <span className="block truncate text-sm font-medium">{pin.code || pin.name}</span>
                     <span className="block truncate text-xs text-white/60">{pin.address || pin.name}</span>
                   </span>
-                  <span className="shrink-0 font-mono text-[11px] text-white/55">{pin.miles.toFixed(1)} mi</span>
+                  <span className="shrink-0 font-mono text-xs text-white/55">{pin.miles.toFixed(1)} mi</span>
                 </button>
               </li>
             ))}
@@ -172,7 +172,7 @@ export function HailPointPopup({
       headerStyle={{ background: color }}
       header={
         <div className="pr-8">
-          <p className="text-[10px] font-semibold tracking-wide uppercase">
+          <p className="text-[11px] font-semibold tracking-wide uppercase">
             Hail at this point · {selected.source === "mesh" ? "last 24 h" : formatChipDate(selected.stormDate)}
           </p>
           <p id="hail-point-title" className="mt-1 font-mono text-4xl leading-none font-semibold">
@@ -209,7 +209,7 @@ export function HailPointPopup({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setPickedId(hit.stormId)}
-                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${active ? "ring-1 ring-white/60" : "opacity-70 hover:opacity-100"}`}
+                className={`rounded-full px-2 py-0.5 text-xs font-medium ${active ? "ring-1 ring-white/60" : "opacity-70 hover:opacity-100"}`}
                 style={{ background: hailBin(hit.maxBandIn)?.color ?? "#7e22ce" }}
               >
                 {formatChipDate(hit.stormDate)} · {formatHailInches(hit.maxBandIn)} · {daysAgoLabel(chicagoDaysAgo(hit.stormDate), true)}
@@ -218,7 +218,7 @@ export function HailPointPopup({
           })}
         </div>
       ) : null}
-      {note ? <p className="mt-2 text-[11px] text-white/50">{note}</p> : null}
+      {note ? <p className="mt-2 text-xs text-white/50">{note}</p> : null}
     </StormPopupShell>
   );
 }
