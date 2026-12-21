@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Users } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -42,14 +42,13 @@ export function JobsOwnerFilter({
           <Button
             type="button"
             variant="outline"
-            className="w-full justify-between sm:w-auto sm:max-w-64"
+            className="h-8 w-full justify-between rounded-lg border-black/10 bg-white px-2.5 font-normal shadow-none sm:w-auto sm:max-w-52"
             aria-label={`Show jobs for ${label}`}
           />
         }
       >
-        <Users />
-        <span className="min-w-0 truncate">{label}</span>
-        <ChevronDown />
+        <span className="min-w-0 truncate">Rep {label}</span>
+        <ChevronDown className="size-3.5 opacity-60" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-64">
         <DropdownMenuGroup>
