@@ -425,6 +425,25 @@ export function sourceBadge(source: MeasurementSource, measuredAt: string) {
   return date ? `AI measured · ${date}` : "AI measured";
 }
 
+/** Footprint padding above this (10%) means Solar missed enough roof to need a person's check. */
+export const UNSEEN_ROOF_REVIEW_SCALE = 1.1;
+
+/**
+ * Whether a measurement should be checked by a person before it goes on an estimate.
+ * Works on older stored reports too, since it only reads fields they already have.
+ */
+export function roofNeedsReview(roof: Pick<DerivedRoof, "confidence" | "imageryQuality" | "areaScale">): string[] {
+  const reasons: string[] = [];
+  if (roof.confidence === "low") reasons.push("Low confidence score");
+  const quality = (roof.imageryQuality || "").toUpperCase();
+  if (quality === "LOW" || quality === "BASE") reasons.push("Low-quality imagery");
+  const scale = Number.isFinite(roof.areaScale) ? roof.areaScale : 1;
+  if (scale > UNSEEN_ROOF_REVIEW_SCALE) {
+    reasons.push(`~${Math.round((scale - 1) * 100)}% of the roof was estimated, not measured`);
+  }
+  return reasons;
+}
+
 export function scoreConfidence(input: {
   quality: string;
   imageryDate: string | null;
@@ -1062,12 +1081,28 @@ function assembleDerived(input: {
   });
   const coverageScale = Number.isFinite(input.coverageScale) ? (input.coverageScale as number) : 1;
   const notes = [...confidence.notes];
+  let confidenceScore = confidence.score;
   if (coverageScale > 1.005) {
     const pct = Math.round((coverageScale - 1) * 100);
-    notes.push({
-      tone: "good",
-      text: `Includes ~${pct}% roof outside segment coverage (building footprint)`,
-    });
+    if (coverageScale > UNSEEN_ROOF_REVIEW_SCALE) {
+      // Solar returned no planes for this part of the roof. Area is padded from the
+      // building footprint, but its pitch is assumed, so this should not read as good.
+      confidenceScore = Math.max(0, confidenceScore - (coverageScale > 1.25 ? 15 : 8));
+      notes.push({
+        tone: "warn",
+        text: `~${pct}% of the roof wasn't seen as planes — area is estimated and its pitch is assumed. Confirm pitch before applying.`,
+      });
+    } else {
+      notes.push({
+        tone: "good",
+        text: `Includes ~${pct}% roof outside segment coverage (building footprint)`,
+      });
+    }
+  }
+  const confidenceLevel: DerivedRoof["confidence"] =
+    confidenceScore >= 75 ? "high" : confidenceScore >= 50 ? "medium" : "low";
+  if (confidenceLevel === "low" && confidence.confidence !== "low") {
+    notes.push({ tone: "warn", text: "Low confidence — order EagleView before a firm quote or a claim" });
   }
   const drip = round1(input.lengths.eavesLf + input.lengths.rakesLf);
   return {
@@ -1091,8 +1126,8 @@ function assembleDerived(input: {
     stories: storiesFromHeights(input.planes.map((plane) => plane.height)),
     layers: 1,
     roofType,
-    confidence: confidence.confidence,
-    confidenceScore: confidence.score,
+    confidence: confidenceLevel,
+    confidenceScore,
     confidenceNotes: notes,
     imageryDate: input.imageryDate,
     imageryQuality: input.imageryQuality,
