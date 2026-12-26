@@ -32,7 +32,7 @@ Production is Azure App Service **TheRoofingCRM**, Production slot. Pushing `mai
 2. While objects are still being copied, leave `B2_KEY_ID`, `B2_APPLICATION_KEY`, `B2_BUCKET`, and `B2_REGION`. Once the Azure settings are present, new uploads go to Azure. A read still checks Backblaze when that key is not in the container yet. With Azure settings empty, the Backblaze bucket is still read and written.
 3. Copy existing objects without renaming them (blob name = object key, keep Content-Type). The container stays private. One prefix per company: `{companyId}/…`.
 4. Confirm login, a share link, and a photo upload on https://myroofingtools.com.
-5. Scheduled jobs are [`.github/workflows/cron.yml`](.github/workflows/cron.yml): automations every 15 minutes, tasks at 13:00 UTC, realtor listings at 14:00 UTC. Add repository secret `CRON_SECRET` (same value as the App Service setting). Calls go to https://myroofingtools.com.
+5. Scheduled jobs are [`.github/workflows/cron.yml`](.github/workflows/cron.yml): automations every 15 minutes, permits at 12:07 UTC, tasks at 13:07 UTC, realtor listings at 14:07 UTC. GitHub often starts these hours late; [`docs/scheduled-jobs.md`](docs/scheduled-jobs.md) sets up a timer that runs on time. Add repository secret `CRON_SECRET` (same value as the App Service setting). Calls go to https://myroofingtools.com.
 6. These URLs stay on the same domain: Supabase Auth `https://myroofingtools.com/auth/callback`, Google Calendar and Gmail callbacks, Dropbox `https://myroofingtools.com/api/dropbox/callback`, Photon inbound, Stripe, and EagleView.
 7. Disconnect the Vercel project after Azure is serving the domain so it does not deploy or schedule jobs in parallel.
 

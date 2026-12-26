@@ -16,6 +16,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
+/** Stop picking up new work here, well inside the caller's 120 second limit. */
+const BATCH_WINDOW_MS = 75_000;
+
 function cronAuthorized(request: Request) {
   const secret = process.env.CRON_SECRET?.trim();
   if (!secret) return false;
@@ -164,67 +167,83 @@ export async function GET(request: Request) {
     enqueued += await enqueueMatchedRuns(supabase, inbound, true);
   }
 
-  const { data, error } = await supabase.rpc("automation_due_runs");
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  const rows = asList(data);
+  let processed = 0;
   let sent = 0;
   let failed = 0;
   let waiting = 0;
 
-  for (const raw of rows) {
-    const row = asRecord(raw);
-    if (!row) continue;
-    const runId = String(row.id ?? "");
-    const automationRaw = asRecord(row.automation);
-    if (!runId || !automationRaw) continue;
-    const automation = mapAutomation(automationRaw as never);
-    const runStatus = String(row.status ?? "");
-    const cursor = parseWorkflowCursor(row.workflow_cursor);
-    if (runStatus === "scheduled" && cursor) {
-      const outcome = await runRemoteWorkflowSlice({ supabase, row, automation, cursor });
+  // Each call hands out a small batch, so an interrupted pass leaves the rest for the next one.
+  // A run may come back for its next step, but never twice for the same one.
+  const seen = new Set<string>();
+  const stopAt = Date.now() + BATCH_WINDOW_MS;
+  while (Date.now() < stopAt) {
+    const { data, error } = await supabase.rpc("automation_due_runs");
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    const rows = asList(data).filter((raw) => {
+      const run = asRecord(raw);
+      const step = JSON.stringify([run?.id, run?.status, run?.workflow_cursor ?? null]);
+      if (!run?.id || seen.has(step)) return false;
+      seen.add(step);
+      return true;
+    });
+    if (rows.length === 0) break;
+    processed += rows.length;
+
+    for (const raw of rows) {
+      const row = asRecord(raw);
+      if (!row) continue;
+      const runId = String(row.id ?? "");
+      const automationRaw = asRecord(row.automation);
+      if (!runId || !automationRaw) continue;
+      const automation = mapAutomation(automationRaw as never);
+      const runStatus = String(row.status ?? "");
+      const cursor = parseWorkflowCursor(row.workflow_cursor);
+      if (runStatus === "scheduled" && cursor) {
+        const outcome = await runRemoteWorkflowSlice({ supabase, row, automation, cursor });
+        await markSlice(supabase, runId, outcome);
+        if (outcome.status === "sent") sent += 1;
+        else if (outcome.status === "failed") failed += 1;
+        else waiting += 1;
+        continue;
+      }
+      if (runStatus === "waiting_reply") {
+        const claimed = await supabase.rpc("automation_claim_wait", { p_id: runId });
+        const claim = asRecord(claimed.data);
+        if (claimed.error || claim?.ok !== true) continue;
+        const outcome = await runRemoteWorkflowSlice({
+          supabase,
+          row,
+          automation,
+          cursor: { lane: "timeout", index: 0 },
+          prefix: "No reply",
+        });
+        await markSlice(supabase, runId, outcome);
+        if (outcome.status === "sent") sent += 1;
+        else if (outcome.status === "failed") failed += 1;
+        else waiting += 1;
+        continue;
+      }
+      if (automation.requiresConfirmation) {
+        await supabase.rpc("automation_mark_run", {
+          p_id: runId,
+          p_status: "pending_confirmation",
+          p_preview: String(row.rendered_preview ?? ""),
+        });
+        waiting += 1;
+        continue;
+      }
+      const outcome = await runRemoteWorkflowSlice({ supabase, row, automation, cursor: null });
       await markSlice(supabase, runId, outcome);
       if (outcome.status === "sent") sent += 1;
       else if (outcome.status === "failed") failed += 1;
       else waiting += 1;
-      continue;
     }
-    if (runStatus === "waiting_reply") {
-      const claimed = await supabase.rpc("automation_claim_wait", { p_id: runId });
-      const claim = asRecord(claimed.data);
-      if (claimed.error || claim?.ok !== true) continue;
-      const outcome = await runRemoteWorkflowSlice({
-        supabase,
-        row,
-        automation,
-        cursor: { lane: "timeout", index: 0 },
-        prefix: "No reply",
-      });
-      await markSlice(supabase, runId, outcome);
-      if (outcome.status === "sent") sent += 1;
-      else if (outcome.status === "failed") failed += 1;
-      else waiting += 1;
-      continue;
-    }
-    if (automation.requiresConfirmation) {
-      await supabase.rpc("automation_mark_run", {
-        p_id: runId,
-        p_status: "pending_confirmation",
-        p_preview: String(row.rendered_preview ?? ""),
-      });
-      waiting += 1;
-      continue;
-    }
-    const outcome = await runRemoteWorkflowSlice({ supabase, row, automation, cursor: null });
-    await markSlice(supabase, runId, outcome);
-    if (outcome.status === "sent") sent += 1;
-    else if (outcome.status === "failed") failed += 1;
-    else waiting += 1;
   }
 
   return NextResponse.json({
     ok: true,
     enqueued,
-    processed: rows.length,
+    processed,
     sent,
     failed,
     waiting,

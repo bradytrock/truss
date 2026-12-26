@@ -1,12 +1,22 @@
-# Calls the same cron routes Vercel used to schedule. The public host stays
-# https://myroofingtools.com. Repository secret CRON_SECRET must match the
-# App Service setting of the same name.
+# Calls the cron routes. The public host stays https://myroofingtools.com.
+# Repository secret CRON_SECRET must match the App Service setting of the same name.
+#
+# GitHub often starts these hours late. docs/scheduled-jobs.md sets up a timer in
+# Supabase that runs on time. Once that is on, disable this workflow.
 name: Scheduled jobs
 
 on:
   schedule:
     - cron: "*/15 * * * *"
+    # Daily jobs have their own lines, so a late start still runs them.
+    - cron: "7 12 * * *"
+    - cron: "7 13 * * *"
+    - cron: "7 14 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: scheduled-jobs-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: false
 
 jobs:
   tick:
@@ -16,32 +26,33 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           APP_URL: https://myroofingtools.com
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           if [ -z "${CRON_SECRET}" ]; then
             echo "Add repository secret CRON_SECRET (same value as App Service)."
             exit 1
           fi
+          failed=0
+          # One job failing should not stop the rest.
           call() {
             local path="$1"
             local timeout="$2"
+            echo "$path"
             curl --fail-with-body --silent --show-error --max-time "$timeout" \
               -H "Authorization: Bearer ${CRON_SECRET}" \
-              "${APP_URL}${path}"
+              "${APP_URL}${path}" || failed=1
             echo
           }
-          call /api/cron/automations 120
-          call /api/cron/schedule-reminders 60
-          call /api/cron/marketing 120
-          call /api/cron/cassio-seed 60
-          hour=$(date -u +%H)
-          minute=$(date -u +%M)
-          if [ "$hour" = "13" ] && [ "$minute" -lt 15 ]; then
-            call /api/cron/tasks 120
-          fi
-          if [ "$hour" = "12" ] && [ "$minute" -lt 15 ]; then
-            call /api/cron/permits 120
-          fi
-          if [ "$hour" = "14" ] && [ "$minute" -lt 15 ]; then
-            call /api/cron/realtor-listings 300
-          fi
+          case "$SCHEDULE" in
+            "7 12 * * *") call /api/cron/permits 120 ;;
+            "7 13 * * *") call /api/cron/tasks 120 ;;
+            "7 14 * * *") call /api/cron/realtor-listings 300 ;;
+            *)
+              call /api/cron/automations 120
+              call /api/cron/schedule-reminders 60
+              call /api/cron/marketing 120
+              call /api/cron/cassio-seed 60
+              ;;
+          esac
+          exit "$failed"
