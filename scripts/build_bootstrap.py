@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,11 @@ POLICY_RE = re.compile(
 TRIGGER_RE = re.compile(
     r"create trigger\s+(\w+)\s+after insert on\s+([\w.]+)",
     re.IGNORECASE,
+)
+
+ADD_VALUE_RE = re.compile(
+    r"^alter type\s+[\w.]+\s+add value\b[^;]*;",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
@@ -70,6 +76,15 @@ def add_trigger_drops(sql: str) -> str:
     return TRIGGER_RE.sub(repl, sql)
 
 
+def commit_enum_values(sql: str) -> str:
+    """Postgres refuses to use an enum value in the transaction that added it.
+
+    The SQL editor runs the whole paste as one transaction, so commit right
+    after each new value. Every statement in the file can be run again.
+    """
+    return ADD_VALUE_RE.sub(lambda match: match.group(0) + "\ncommit;", sql)
+
+
 def transform(sql: str) -> str:
     sql = wrap_create_type(sql)
     sql = TABLE_RE.sub("create table if not exists ", sql)
@@ -77,10 +92,11 @@ def transform(sql: str) -> str:
     sql = INDEX_RE.sub("create index if not exists ", sql)
     sql = add_policy_drops(sql)
     sql = add_trigger_drops(sql)
+    sql = commit_enum_values(sql)
     return sql
 
 
-def main() -> None:
+def render() -> str:
     parts = [
         "-- Truss schema bootstrap. Paste this entire file into the Supabase SQL editor and run once.\n"
         "-- Safe to re-run if objects already exist. Individual files remain in supabase/migrations/.\n"
@@ -89,7 +105,17 @@ def main() -> None:
         body = path.read_text()
         parts.append(f"\n-- ========== {path.name} ==========\n")
         parts.append(transform(body).rstrip() + "\n")
-    OUT.write_text("".join(parts))
+    return "".join(parts)
+
+
+def main() -> None:
+    text = render()
+    if "--check" in sys.argv[1:]:
+        if OUT.read_text() != text:
+            sys.exit("supabase/bootstrap.sql is out of date. Run: python3 scripts/build_bootstrap.py")
+        print("supabase/bootstrap.sql matches supabase/migrations")
+        return
+    OUT.write_text(text)
     print(f"Wrote {OUT} ({OUT.stat().st_size} bytes)")
 
 

@@ -1,6 +1,9 @@
 -- A payment logged on a job (no invoice yet) was rejected. The check was named
 -- for a job, but it only accepted an invoice or a lead.
 
+alter table public.payments
+  add column if not exists opportunity_id uuid references public.opportunities (id) on delete set null;
+
 alter table public.payments drop constraint if exists payments_has_job_or_invoice;
 
 alter table public.payments
