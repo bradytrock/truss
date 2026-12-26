@@ -1860,6 +1860,59 @@ function mergePieces(pieces: TracedPiece[]) {
   return runs;
 }
 
+/** How far (m) a traced corner may move to reach the point where its three planes meet. */
+const CORNER_SNAP_METERS = 0.6;
+
+/**
+ * Where a ridge meets two hips, the hip end narrows to less than a pixel and
+ * the trace stops short, so the ridge measures long and the hips short. The
+ * planes are known, so put the corner where the three of them intersect.
+ * Returns the traced point when three planes do not meet near it.
+ */
+function snapSeamCorner(
+  point: DiagramPoint,
+  labels: Int16Array,
+  width: number,
+  height: number,
+  planes: RasterPlane[],
+  mpp: number,
+): DiagramPoint {
+  const around = new Set<number>();
+  for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+    const col = point.x + dx;
+    const row = point.y + dy;
+    if (col < 0 || row < 0 || col >= width || row >= height) return point;
+    const label = labels[row * width + col] ?? -1;
+    if (label < 0) return point;
+    around.add(label);
+  }
+  if (around.size !== 3) return point;
+  // Each plane near the corner is height + gx·dx + gy·dy, in pixels.
+  const [first, second, third] = [...around].map((label) => {
+    const plane = planes[label]!;
+    const base = planeHeightAt(plane, point, mpp);
+    return {
+      base,
+      gx: planeHeightAt(plane, { x: point.x + 1, y: point.y }, mpp) - base,
+      gy: planeHeightAt(plane, { x: point.x, y: point.y + 1 }, mpp) - base,
+    };
+  }) as [PlaneAt, PlaneAt, PlaneAt];
+  const a1 = first.gx - second.gx;
+  const b1 = first.gy - second.gy;
+  const c1 = second.base - first.base;
+  const a2 = first.gx - third.gx;
+  const b2 = first.gy - third.gy;
+  const c2 = third.base - first.base;
+  const det = a1 * b2 - a2 * b1;
+  if (Math.abs(det) < 1e-9) return point;
+  const dx = (c1 * b2 - c2 * b1) / det;
+  const dy = (a1 * c2 - a2 * c1) / det;
+  if (!(Math.hypot(dx, dy) * mpp <= CORNER_SNAP_METERS)) return point;
+  return { x: point.x + dx, y: point.y + dy };
+}
+
+type PlaneAt = { base: number; gx: number; gy: number };
+
 export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
   const { width, height, metersPerPixel: mpp } = grid;
   const empty = {
@@ -1935,6 +1988,12 @@ export function traceRoofRaster(grid: RasterGrid, planes: RasterPlane[]) {
       const other = neighbor >= 0 ? planes[neighbor] ?? null : null;
       if (neighbor >= 0 && !other) continue;
       for (const raw of stitchSegments(segs)) {
+        const start = raw[0]!;
+        const end = raw[raw.length - 1]!;
+        if (other && (start.x !== end.x || start.y !== end.y)) {
+          raw[0] = snapSeamCorner(start, labels, width, height, planes, mpp);
+          raw[raw.length - 1] = snapSeamCorner(end, labels, width, height, planes, mpp);
+        }
         const line = simplifyChain(raw, epsilon);
         const lower: TracedPiece[] = [];
         const upper: TracedPiece[] = [];

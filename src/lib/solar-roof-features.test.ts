@@ -154,7 +154,10 @@ function checkLengths(roof: DerivedRoof, truth: Truth, name: string, pct = 0.04)
   assert.equal(raster.roofType, "Shed");
   assert.equal(raster.wastePercent, 8);
   near(raster.eavesLf, 10 * FT, 0.04, "shed eave");
-  near(raster.rakesLf, 2 * slopedRun(6, 9) * FT, 0.04, "shed rakes");
+  // The top of a shed gets drip edge like a rake, not ridge cap: two sloped sides plus the high edge.
+  near(raster.rakesLf, (2 * slopedRun(6, 9) + 10) * FT, 0.04, "shed rakes and high edge");
+  near(raster.dripEdgeLf, (2 * slopedRun(6, 9) + 2 * 10) * FT, 0.04, "shed drip edge");
+  assert.equal(raster.ridgesLf, 0, "a shed has no ridge cap");
   near(raster.totalAreaSqFt, 10 * 6 * Math.hypot(1, 9 / 12) * FT * FT, 0.01, "shed area");
 }
 
