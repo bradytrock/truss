@@ -54,7 +54,7 @@ const job = { id: "j1", code: "BJ1", name: "Springman — 8302 Brentwood", delet
   assert.deepEqual(
     monday.chips.map((chip) => [chip.time, chip.kind, chip.tone, chip.title, chip.who]),
     [
-      ["All day", "Build", "build", "Springman — 8302 Brentwood", "Crew A"],
+      ["All day", "Install", "build", "Springman — 8302 Brentwood", "Crew A"],
       ["2:00", "Inspection", "inspect", "City inspection", "Crew B"],
     ],
   );

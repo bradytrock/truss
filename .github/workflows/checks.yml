@@ -1,0 +1,26 @@
+name: Checks
+
+# Runs on every pull request, and before each deploy (called by the Azure workflow).
+on:
+  pull_request:
+  workflow_call:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Types
+        run: npm run typecheck
+      - name: bootstrap.sql matches the migrations
+        run: npm run check:bootstrap

@@ -15,6 +15,9 @@
     "build": "NODE_OPTIONS=--max-old-space-size=4096 next build --webpack && node scripts/prepare-standalone.mjs",
     "start": "node scripts/start.mjs",
     "lint": "eslint",
+    "test": "node scripts/run-tests.mjs",
+    "typecheck": "next typegen && tsc --noEmit",
+    "check:bootstrap": "python3 scripts/build_bootstrap.py --check",
     "postinstall": "node scripts/allow-dev-origins.mjs"
   },
   "dependencies": {
